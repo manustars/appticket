@@ -4,10 +4,11 @@
 // wait for the answer and the day from which the figures are complete.
 import type { ReactNode } from 'react'
 import {
-  statisticsOverview, statisticsSla, statisticsTeam, statisticsTimes, type StatisticsHours, type StatisticsOverview,
+  statisticsCustomers, statisticsOverview, statisticsSla, statisticsTeam, statisticsTimes, type StatisticsHours, type StatisticsOverview,
   type StatisticsQuery,
 } from './api/client'
 import type { PlainKey } from './i18n/catalog'
+import { StatisticsCustomersTab } from './StatisticsCustomersTab'
 import { StatisticsOverviewTab } from './StatisticsOverviewTab'
 import { StatisticsSlaTab } from './StatisticsSlaTab'
 import { StatisticsTeamTab } from './StatisticsTeamTab'
@@ -19,13 +20,19 @@ interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from'> {
   hours?: StatisticsHours
 }
 
+/** The address of the page filtered on a customer, or on none for '', with all else as it is chosen now. */
+export type OnCustomer = (customer: string) => string
+
 interface Entry<Answer extends Common> {
   /** Its word in the address, `#/statistics/<id>`: links to it are written down, so it does not change. */
   id: string
   label: PlainKey
   read: (query: StatisticsQuery) => Promise<Answer>
-  /** With what it was asked, for a tab that says what the filters leave out. */
-  draw: (answer: Answer, query: StatisticsQuery) => ReactNode
+  /**
+   * With what it was asked, for a tab that says what the filters leave out, and the addresses of the
+   * page on another customer, for one whose rows filter it.
+   */
+  draw: (answer: Answer, query: StatisticsQuery, onCustomer: OnCustomer) => ReactNode
 }
 
 /** What a tab was answered, with its figures ready to be drawn. */
@@ -34,7 +41,7 @@ export interface TabAnswer {
   completeFrom: string | null
   /** Null for a tab without times, which goes by no choice of hours. */
   hours: StatisticsHours | null
-  figures: () => ReactNode
+  figures: (onCustomer: OnCustomer) => ReactNode
 }
 
 export interface StatisticsTab {
@@ -53,7 +60,7 @@ const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): S
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
       hours: answer.hours ?? null,
-      figures: () => draw(answer, query),
+      figures: (onCustomer) => draw(answer, query, onCustomer),
     }
   },
 })
@@ -77,6 +84,12 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     label: 'statistics.times',
     read: statisticsTimes,
     draw: (answer) => <StatisticsTimesTab answer={answer} />,
+  }),
+  tab({
+    id: 'customers',
+    label: 'statistics.customers',
+    read: statisticsCustomers,
+    draw: (answer, query, onCustomer) => <StatisticsCustomersTab answer={answer} query={query} onCustomer={onCustomer} />,
   }),
   tab({
     id: 'team',

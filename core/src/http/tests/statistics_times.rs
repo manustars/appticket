@@ -133,7 +133,7 @@ async fn the_times_count_in_the_hours_of_the_sla_or_by_the_clock(db: PgPool) {
             assert_eq!(coverage[0]["opens"], "08:30", "{hours}");
         }
     }
-    for tab in ["overview", "sla", "times", "team"] {
+    for tab in ["overview", "sla", "times", "customers", "team"] {
         let uri = format!("/api/statistics/{tab}?hours=office");
         let (status, _) = desk.admin().await.call("GET", &uri, None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{tab}");

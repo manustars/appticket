@@ -1,6 +1,8 @@
 // How long tickets take, in words, as the statistics say it: durations in the hours counted, their
 // change against the period before, the bands of their distributions and which hours those are.
-import type { StatisticsHours, StatisticsPartOfTime, StatisticsTicketsInBand, StatisticsTime, StatisticsTimeFigure } from './api/client'
+import type {
+  StatisticsHours, StatisticsLeftOut, StatisticsPartOfTime, StatisticsTicketsInBand, StatisticsTime, StatisticsTimeFigure,
+} from './api/client'
 import type { Slot } from './chart'
 import type { I18n } from './i18n/translate'
 import { hoursAndMinutes } from './queue'
@@ -61,6 +63,15 @@ export function leftOutWords(
     if (responses + solutions === 0) return []
     const counts = { first: formatNumber(responses), solution: formatNumber(solutions) }
     return [t(why === 'before_history' ? 'statistics.times.leftOutHistory' : 'statistics.times.leftOutHours', counts)]
+  })
+}
+
+/** The same of the solutions alone, where no other time is told. */
+export function solutionsLeftOutWords(leftOut: StatisticsLeftOut, { t, formatNumber }: Words): string[] {
+  return (['before_history', 'without_hours'] as const).flatMap((why) => {
+    if (leftOut[why] === 0) return []
+    const counts = { solution: formatNumber(leftOut[why]) }
+    return [t(why === 'before_history' ? 'statistics.customers.leftOutHistory' : 'statistics.customers.leftOutHours', counts)]
   })
 }
 

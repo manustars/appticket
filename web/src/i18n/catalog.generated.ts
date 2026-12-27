@@ -1207,6 +1207,34 @@ export interface Messages {
   "statistics.times.none": { plural: false; placeholders: never; tags: never }
   "statistics.times.noTopic": { plural: false; placeholders: never; tags: never }
   "statistics.times.allTopics": { plural: false; placeholders: "count"; tags: never }
+  "statistics.customers": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.withTicket": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.withAsset": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.fromPortal": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.fromAddons": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.ofOpened": { plural: false; placeholders: "of" | "tickets"; tags: never }
+  "statistics.customers.noneOpenedBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.line": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.byCustomer": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.byCustomerLine": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.byCustomerFiltered": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.noCustomer": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.leftOutHistory": { plural: false; placeholders: "solution"; tags: never }
+  "statistics.customers.leftOutHours": { plural: false; placeholders: "solution"; tags: never }
+  "statistics.customers.byTopic": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.byTopicLine": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.openedLine": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.requesters": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.requester": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.noRequester": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.allRequesters": { plural: false; placeholders: "count"; tags: never }
+  "statistics.customers.cut": { plural: false; placeholders: "listed" | "of"; tags: never }
+  "statistics.customers.assets": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.assetsLine": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.asset": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.kind": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.noAsset": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.allAssets": { plural: false; placeholders: "count"; tags: never }
   "statistics.team": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }

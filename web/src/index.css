@@ -2025,8 +2025,13 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .deadline-rows .tag { justify-self: start; }
 .deadline-rows li > span:last-child { text-align: end; }
 .deadline-rows a, .missed-deadlines a { overflow-wrap: anywhere; }
-/* Else a narrow window would leave the titles hardly a word a line, before the table scrolls. */
+/* The customers whose row filters the page (StatisticsCustomersTab.tsx): the link of each covers its row. */
+.filter-rows tbody tr { position: relative; }
+.filter-rows tbody tr:hover { background: var(--sunk); }
+.filter-rows th a::after { content: ""; position: absolute; inset: 0; }
+/* Else a narrow window would leave the titles hardly a word a line, and break the names of assets, before the table scrolls. */
 .missed-deadlines th:first-child { min-inline-size: 12rem; }
+.most-tickets th:first-child { min-inline-size: 7rem; }
 .deadline-rows a::after { content: ""; position: absolute; inset: 0; }
 .deadline-rows p { margin: 0; overflow-wrap: anywhere; }
 .deadline-rows .instant { position: relative; }

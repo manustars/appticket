@@ -64,6 +64,7 @@ mod services_within_access;
 pub mod session_limits;
 mod slas;
 mod statistics;
+mod statistics_customers;
 mod statistics_deadlines;
 mod statistics_overview;
 mod statistics_sla;

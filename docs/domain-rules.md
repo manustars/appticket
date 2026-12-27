@@ -745,6 +745,21 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   attempt is none. Under a topic, a priority or an origin only one opened from a ticket counts, by
   what that ticket is now, and for a limited agent only while the ticket's customer is within their
   access.
+- Customer by customer, those are told that have a ticket opened or resolved in the period, one open
+  now or a deadline that counts in the period, offboarded ones too: the one with the most tickets
+  opened first, and by name those with as many. The share of deadlines met of a customer is there of
+  first responses and solutions together, against that customer's own share to respect.
+- The customers with a new ticket are those with one opened in the period. The tickets with an asset
+  linked, those from the portal and those from add-ons are each a share of the tickets opened in the
+  period. An asset counts while it is linked, when the figures are read: a ticket with several
+  counts once.
+- By topic, a ticket opened in the period counts under its topic and under each one above it, retired
+  topics too, and those without a topic have a line of their own, the last.
+- The requesters and the assets with the most tickets are those of the tickets opened in the period,
+  as they are when the figures are read: a requester merged into another counts under that one, and
+  one who departed, like a retired asset, is listed and marked. A ticket with several assets counts
+  for each. Each list has 100 rows at most, those with as many tickets by name, and says how many
+  there are in all.
 - Figures that single out a requester, such as those with the most tickets, are no figures per
   agent and are shown as any other.
 - Figures per agent are the ones that single out an agent: a table by agent, a filter by agent,

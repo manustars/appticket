@@ -8065,6 +8065,154 @@
         }
       }
     },
+    "/api/statistics/customers": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "The Customers and assets tab, who and what takes the work: how many customers had a ticket opened in\nthe period, and how many of those tickets have an asset linked, came from the portal or were opened\nby add-ons, each beside the period before; each customer's tickets, usual time to the solution and\nshare of deadlines met; and the tickets opened by topic, with the requesters and the assets that had\nthe most. Only what is of customers within the agent's customer access is counted and named: a filter\non another customer counts none, as one on a customer that does not exist.",
+        "operationId": "statistics_customers",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is\nasked for. Not together with `from` and `to`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The ready-made periods, which end today in the installation's time zone.",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day of the period, `2026-11-27`, in the installation's time zone; together with\n`to`. A period is of at most three years, within the years 2000 to 2999.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day of the period, included.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "A customer's id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "A topic's id, retired ones included: the tickets that have that topic or any topic under it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How soon a ticket needs attention.",
+              "enum": [
+                "low",
+                "normal",
+                "high",
+                "urgent"
+              ]
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a ticket came to be, set as it is opened and never changed: from `mail`, a message received\nby e-mail opened it, by itself or with an agent who opened it from the inbox; from the\n`portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.",
+              "enum": [
+                "mail",
+                "portal",
+                "addon",
+                "agent"
+              ]
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The hours that the times of the tickets are counted in.",
+              "enum": [
+                "sla",
+                "clock"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsCustomers"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/statistics/overview": {
       "get": {
         "tags": [
@@ -16974,6 +17122,40 @@
           }
         }
       },
+      "StatisticsAssetWithTickets": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "retired",
+          "customer_name",
+          "tickets"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "Whether it was retired: it stays on its tickets."
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "StatisticsBucket": {
         "allOf": [
           {
@@ -17048,6 +17230,75 @@
             "description": "The period each figure is compared with."
           }
         }
+      },
+      "StatisticsCustomers": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsCovered"
+          },
+          {
+            "type": "object",
+            "required": [
+              "hours",
+              "with_ticket",
+              "with_asset",
+              "from_portal",
+              "from_addons",
+              "by_customer",
+              "solutions_left_out",
+              "by_topic",
+              "requesters",
+              "assets"
+            ],
+            "properties": {
+              "assets": {
+                "$ref": "#/components/schemas/StatisticsMostAssets"
+              },
+              "by_customer": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsTicketsOfCustomer"
+                },
+                "description": "The customers with a ticket opened or resolved in the period, one open now or a deadline that\ncounts in the period: the one with the most tickets opened first, then by name."
+              },
+              "by_topic": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsOpenedOnTopic"
+                },
+                "description": "The tickets opened in the period by the topic they have now, those with a ticket: the one with\nthe most first. A ticket counts under its topic and under each above it, up to the one the\nfigures are filtered on; those without a topic are last."
+              },
+              "from_addons": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
+                "description": "Those that add-ons opened."
+              },
+              "from_portal": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
+                "description": "Those that requesters opened in the portal."
+              },
+              "hours": {
+                "$ref": "#/components/schemas/StatisticsHours",
+                "description": "The hours that the times to the solution are counted in."
+              },
+              "requesters": {
+                "$ref": "#/components/schemas/StatisticsMostRequesters"
+              },
+              "solutions_left_out": {
+                "$ref": "#/components/schemas/StatisticsLeftOut",
+                "description": "The tickets resolved in the period that are in none of the times above."
+              },
+              "with_asset": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
+                "description": "The tickets opened in the period that link an asset now, one or several."
+              },
+              "with_ticket": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The customers with a ticket opened in the period."
+              }
+            }
+          }
+        ],
+        "description": "The Customers and assets tab of the statistics: who and what takes the work."
       },
       "StatisticsDeadlinesNow": {
         "type": "object",
@@ -17248,6 +17499,50 @@
           }
         }
       },
+      "StatisticsMostAssets": {
+        "type": "object",
+        "description": "The assets linked to the tickets opened in the period.",
+        "required": [
+          "of",
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsAssetWithTickets"
+            },
+            "description": "The first 100 of them: the one with the most tickets first, then by name. A ticket that links\nseveral counts for each."
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are."
+          }
+        }
+      },
+      "StatisticsMostRequesters": {
+        "type": "object",
+        "description": "The requesters of the tickets opened in the period.",
+        "required": [
+          "of",
+          "requesters"
+        ],
+        "properties": {
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are."
+          },
+          "requesters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsRequesterWithTickets"
+            },
+            "description": "The first 100 of them: the one with the most tickets first, then by name or address."
+          }
+        }
+      },
       "StatisticsOpenNow": {
         "type": "object",
         "description": "The tickets open or waiting when the figures are read, whatever the period: they are compared\nwith nothing.",
@@ -17343,6 +17638,30 @@
           "tickets": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "StatisticsOpenedOnTopic": {
+        "type": "object",
+        "description": "The tickets opened with a topic or one under it.",
+        "required": [
+          "tickets"
+        ],
+        "properties": {
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "topic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketTopic",
+                "description": "Null for the tickets without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -17450,6 +17769,52 @@
           }
         ],
         "description": "The first tab of the statistics: how many tickets come in and how many are solved, how many are\nleft open, and what comes in: when, from where and with which priority."
+      },
+      "StatisticsPartOfOpened": {
+        "type": "object",
+        "description": "How many of the tickets opened are of a kind.",
+        "required": [
+          "tickets",
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All the tickets opened."
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The share of them in whole hundredths, rounded down. Null when none was opened."
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatisticsPartOfOpenedFigure": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsPartOfOpened"
+          },
+          {
+            "type": "object",
+            "required": [
+              "before"
+            ],
+            "properties": {
+              "before": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpened"
+              }
+            }
+          }
+        ],
+        "description": "The same over the period, beside the period before."
       },
       "StatisticsPartOfTime": {
         "type": "object",
@@ -17571,6 +17936,45 @@
           },
           "view": {
             "$ref": "#/components/schemas/View"
+          }
+        }
+      },
+      "StatisticsRequesterWithTickets": {
+        "type": "object",
+        "required": [
+          "id",
+          "departed",
+          "customer_name",
+          "tickets"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first registered of their addresses; none for a departed requester whose addresses passed\nto others."
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "departed": {
+            "type": "boolean",
+            "description": "Whether they left their customer."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -18050,6 +18454,62 @@
           }
         ],
         "description": "The tickets counted in a day, a week or a month: those opened and those resolved are, over all\nof them, the figures of the period."
+      },
+      "StatisticsTicketsOfCustomer": {
+        "type": "object",
+        "description": "The tickets of a customer.",
+        "required": [
+          "id",
+          "name",
+          "offboarded",
+          "opened",
+          "resolved",
+          "open_now",
+          "solution",
+          "to_respect_percent",
+          "deadlines"
+        ],
+        "properties": {
+          "deadlines": {
+            "$ref": "#/components/schemas/StatisticsShare",
+            "description": "The deadlines that count in the period, of first responses and of solutions together."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offboarded": {
+            "type": "boolean",
+            "description": "Whether the customer was offboarded: its past stays."
+          },
+          "open_now": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open or waiting when the figures are read, whatever the period."
+          },
+          "opened": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the period."
+          },
+          "resolved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the period, as the Overview counts them."
+          },
+          "solution": {
+            "$ref": "#/components/schemas/StatisticsTime",
+            "description": "The time to the solution of those resolved in the period."
+          },
+          "to_respect_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The share to respect for this customer, in hundredths: its own, or the installation's."
+          }
+        }
       },
       "StatisticsTicketsOverTime": {
         "type": "object",
