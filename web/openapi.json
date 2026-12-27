@@ -8166,7 +8166,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The SLA tab: the shares of first response and of solution deadlines met in the period against the\nshare to respect, each beside the period before, and through the period, by priority and by\ncustomer. Only deadlines of tickets of customers within the agent's customer access are counted:\na filter on another customer counts none, as one on a customer that does not exist.",
+        "summary": "The SLA tab: the shares of first response and of solution deadlines met in the period against the\nshare to respect, each beside the period before, and through the period, by priority and by\ncustomer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the\ninbox messages sorted within the inbox time limit; and, whatever the period, the tickets open now by\ntheir nearest deadline. Only what is of customers within the agent's customer access is counted, and\nof the inbox the messages it showed them: a filter on another customer counts none, as one on a\ncustomer that does not exist.",
         "operationId": "statistics_sla",
         "parameters": [
           {
@@ -16912,6 +16912,27 @@
           "month"
         ]
       },
+      "StatisticsChangedTickets": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsFigure"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "complete_from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The day from which such changes are all known, when the period or the one before starts earlier\nand a ticket counted here is older: those before count for nothing. Null when nothing is missing."
+              }
+            }
+          }
+        ],
+        "description": "Tickets counted from one kind of change in their history."
+      },
       "StatisticsCovered": {
         "type": "object",
         "description": "What the figures of a tab are of, which the read of every tab says beside them.",
@@ -16934,6 +16955,28 @@
           "period_before": {
             "$ref": "#/components/schemas/StatisticsPeriod",
             "description": "The period each figure is compared with."
+          }
+        }
+      },
+      "StatisticsDeadlinesNow": {
+        "type": "object",
+        "description": "The tickets open now with a deadline that has not ended, whatever the period.",
+        "required": [
+          "of",
+          "tickets"
+        ],
+        "properties": {
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are."
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsOpenWithDeadline"
+            },
+            "description": "The first 100 of them: the one whose nearest deadline is due first comes first, one past due\nbefore those to come, and those whose only deadline is stopped come last."
           }
         }
       },
@@ -17058,6 +17101,57 @@
           }
         }
       },
+      "StatisticsMissedDeadline": {
+        "type": "object",
+        "description": "A deadline missed in the period.",
+        "required": [
+          "ticket_number",
+          "title",
+          "customer_name",
+          "priority",
+          "kind",
+          "due_at"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "description": "The customer and the priority the ticket has now."
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ended; null while it has not, and is later by the minute."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TicketDeadlineKind"
+          },
+          "late_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "By how much it was late when it ended, or is now, in seconds: by the clock for one that counted\nat all hours, else in the hours of the SLA the ticket has now, or of the default SLA when it has\nnone, and then 0 when none of them went by since it was due. Null when it cannot be counted in\nthem, as when they are no hours on any day."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "ticket_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "StatisticsOpenNow": {
         "type": "object",
         "description": "The tickets open or waiting when the figures are read, whatever the period: they are compared\nwith nothing.",
@@ -17107,6 +17201,36 @@
             ],
             "format": "int64",
             "description": "The most days ago, included; null for the last band, which has no end."
+          }
+        }
+      },
+      "StatisticsOpenWithDeadline": {
+        "type": "object",
+        "description": "A ticket open now, with the nearest of its deadlines.",
+        "required": [
+          "number",
+          "title",
+          "customer_name",
+          "priority",
+          "deadline"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": "string"
+          },
+          "deadline": {
+            "$ref": "#/components/schemas/TicketDeadline",
+            "description": "Its nearest deadline, or the solution's that is stopped when it has no other."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -17586,7 +17710,12 @@
               "missed",
               "over_time",
               "by_priority",
-              "by_customer"
+              "by_customer",
+              "now",
+              "missed_deadlines",
+              "priority_changed",
+              "reopened",
+              "inbox_sorted"
             ],
             "properties": {
               "by_customer": {
@@ -17617,6 +17746,10 @@
               "first_response": {
                 "$ref": "#/components/schemas/StatisticsShareFigure"
               },
+              "inbox_sorted": {
+                "$ref": "#/components/schemas/StatisticsSortedMessagesFigure",
+                "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted."
+              },
               "met": {
                 "$ref": "#/components/schemas/StatisticsFigure",
                 "description": "The deadlines of both kinds met in the period. They are compared with the period before, as\nthose missed are, only when the help desk had an SLA since it started: earlier no ticket could\nhave a deadline, and that there were fewer would say nothing."
@@ -17625,9 +17758,28 @@
                 "$ref": "#/components/schemas/StatisticsFigure",
                 "description": "The deadlines of both kinds missed in the period."
               },
+              "missed_deadlines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatisticsMissedDeadline"
+                },
+                "description": "The deadlines that `missed` counts, one by one, the latest first: the first 100 of them."
+              },
+              "now": {
+                "$ref": "#/components/schemas/StatisticsDeadlinesNow",
+                "description": "The tickets open now by their nearest deadline."
+              },
               "over_time": {
                 "$ref": "#/components/schemas/StatisticsSharesOverTime",
                 "description": "The same deadlines by when, over the period."
+              },
+              "priority_changed": {
+                "$ref": "#/components/schemas/StatisticsChangedTickets",
+                "description": "The tickets whose priority changed in the period, whether or not they have a deadline: their\ntimes started again."
+              },
+              "reopened": {
+                "$ref": "#/components/schemas/StatisticsChangedTickets",
+                "description": "The tickets that in the period went from resolved back to open, or to waiting."
               },
               "solution": {
                 "$ref": "#/components/schemas/StatisticsShareFigure"
@@ -17641,6 +17793,52 @@
           }
         ],
         "description": "The second tab of the statistics: whether the help desk keeps the times of its SLAs.\n\nA deadline counts where it ended, as met or as missed; one past its due instant that has not ended\ncounts as missed today. One that ended as neither met nor missed is not counted, nor one still\nrunning or stopped. Every deadline counts, also when a ticket has several of a kind, under the\ncustomer, the topic and the priority its ticket has now."
+      },
+      "StatisticsSortedMessages": {
+        "type": "object",
+        "description": "How many of the inbox messages sorted that had a limit were sorted within it.",
+        "required": [
+          "within",
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The messages sorted while an inbox time limit was set and could be counted. One still waiting is\nnot among them, also when it is past the limit."
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The share within the limit in whole hundredths, rounded down. Null when there is no such message."
+          },
+          "within": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatisticsSortedMessagesFigure": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsSortedMessages"
+          },
+          {
+            "type": "object",
+            "required": [
+              "before"
+            ],
+            "properties": {
+              "before": {
+                "$ref": "#/components/schemas/StatisticsSortedMessages"
+              }
+            }
+          }
+        ],
+        "description": "The inbox messages sorted in the period, beside those sorted in the period before."
       },
       "StatisticsSpent": {
         "type": "string",

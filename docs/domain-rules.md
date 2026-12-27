@@ -596,7 +596,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   with no hours on any day no limit can be set, and one set before counts nothing, as while the core
   does not know the installation's country or time zone.
 - The core keeps when each message left the inbox and how, by hand or by accepting a proposal: a
-  ticket opened from it, attached to a ticket, or discarded.
+  ticket opened from it, attached to a ticket, or discarded. With it the core keeps by when the
+  message should have been sorted, by the limit, the default SLA and the settings there were then,
+  so that nothing changed afterwards changes what the statistics say of it. A limit that is not set
+  or cannot be counted keeps no message from being sorted: it is then sorted without one.
 - Managing SLAs needs its permission and access to all customers; it covers the SLAs, the
   installation's country and time zone, the two standard values and the inbox time limit.
   Choosing a customer's SLA, and replacing the standard values on it, needs managing customers
@@ -688,6 +691,26 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   just under the one to respect as respecting it.
 - How many deadlines were met or missed is compared only with a period that starts after the help
   desk's first SLA was made, as no ticket could have a deadline before.
+- The deadlines missed are also listed one by one, the most late first: how late is counted until the
+  deadline ended, or until now for one that has not, by the clock for a time that counts at all hours
+  and else in the coverage of the SLA the ticket has now, or of the default SLA for a ticket without
+  one. None of that coverage may have gone by, and where it has no hours how late is not told.
+- The tickets whose priority changed in the period and those reopened in it are counted apart, each
+  ticket once however many times it was, with or without a deadline. A ticket counts as reopened when
+  it goes from Resolved to Open or to Waiting. Changes of priority are kept from a later release than
+  changes of state: while a ticket counted is older than either, the page says from which day that
+  figure is counted, and does not compare it.
+- The open tickets by their nearest deadline are listed whatever the period, one missed and not ended
+  included; those whose only deadline is stopped come last. This list and that of the deadlines missed
+  have 100 rows at most, and say how many there are in all.
+- An inbox message counts on the day it was sorted, as sorted in time up to the instant it should have
+  been sorted by, that instant included. Only the messages sorted while there was a limit that could be
+  counted are told: not one sorted before the upgrade that brings this, nor one that still waits, also
+  past the limit.
+- A limited agent's figures count, of those messages, the ones the inbox showed them: those attributed to
+  one of their customers as they were sorted. Under a customer, a topic, a priority or an origin a
+  message counts by the ticket it is on now, where the agent may read it, else under the customer it
+  was attributed to as it was sorted, and under no topic, priority or origin.
 - The tickets open now are those open or waiting when the figures are read, whatever the period: the
   open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
   How old they are is told by the days of the installation's time zone since they were opened: today,

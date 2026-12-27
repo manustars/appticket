@@ -6,7 +6,8 @@ const FIRST = 10
 
 /** `all`: what the button that shows every row says. `more`: the button, none for a table that is short. */
 export function useFirstRows<Row>(
-  rows: Row[], all: 'statistics.sla.allCustomers' | 'statistics.times.allTopics',
+  rows: Row[],
+  all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics',
 ): { shown: Row[]; more: ReactNode } {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)

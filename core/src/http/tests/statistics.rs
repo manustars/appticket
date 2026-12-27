@@ -35,7 +35,7 @@ pub(super) struct Desk {
 }
 
 impl Desk {
-    /// The core kept every change of a ticket's state since long before the tickets.
+    /// The core kept every change of a ticket's state and priority since long before the tickets.
     pub(super) async fn new(db: PgPool) -> Desk {
         let state = AppState {
             clock: Clock::test(),
@@ -49,14 +49,26 @@ impl Desk {
         };
         desk.keeps_changes_of_state_since("2020-01-01T09:00:00Z")
             .await;
+        desk.keeps_changes_of_priority_since("2020-01-01T09:00:00Z")
+            .await;
         desk
     }
 
     /// The release that records the changes of a ticket's state was installed at `instant`.
     pub(super) async fn keeps_changes_of_state_since(&self, instant: &str) {
+        self.installed(33, instant).await;
+    }
+
+    /// The release that records the changes of a ticket's priority was installed at `instant`.
+    pub(super) async fn keeps_changes_of_priority_since(&self, instant: &str) {
+        self.installed(76, instant).await;
+    }
+
+    async fn installed(&self, migration: i64, instant: &str) {
         sqlx::query(
-            "UPDATE _sqlx_migrations SET installed_on = $1::text::timestamptz WHERE version = 33",
+            "UPDATE _sqlx_migrations SET installed_on = $2::text::timestamptz WHERE version = $1",
         )
+        .bind(migration)
         .bind(instant)
         .execute(&self.db)
         .await

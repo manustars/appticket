@@ -4,9 +4,11 @@
 //! exists.
 //!
 //! Where a message stands is worked out whenever the inbox is read, from the limit, the default SLA
-//! and the settings as they are then: nothing of it is kept, and no job has to run. That a limit
-//! cannot be counted, as in the coverage of a default SLA with no hours on any day, never keeps
-//! anyone from reading the inbox: its messages are then without it.
+//! and the settings as they are then, and no job has to run. Only as a message leaves the inbox is
+//! kept by when it should have been sorted (`triage`), so that what the statistics say of it does not
+//! change with the limit. That a limit cannot be counted, as in the coverage of a default SLA with no
+//! hours on any day, never keeps anyone from reading the inbox or sorting a message: its messages are
+//! then without it.
 
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -131,12 +133,11 @@ pub struct Counted {
 }
 
 /// The limit as it counts now; none when none is set, or when it cannot be counted.
-pub async fn counted(db: &PgPool) -> Result<Option<Counted>> {
-    let mut db = db.acquire().await?;
+pub async fn counted(db: &mut PgConnection) -> sqlx::Result<Option<Counted>> {
     let (Some(limit), near_below_percent) = stored(&mut *db).await? else {
         return Ok(None);
     };
-    let Ok(by) = counted_by(&mut db).await? else {
+    let Ok(by) = counted_by(db).await? else {
         return Ok(None);
     };
     Ok(working_time(limit).ok().map(|working_time| Counted {
@@ -154,9 +155,14 @@ pub async fn can_be_counted(db: &PgPool, now: OffsetDateTime) -> Result<bool> {
 }
 
 impl Counted {
+    /// By when a message that arrived at `arrived_at` should be sorted; none when it cannot be counted.
+    pub fn due_at(&self, arrived_at: OffsetDateTime) -> Option<OffsetDateTime> {
+        self.by.ends_at(arrived_at, self.working_time).ok()
+    }
+
     /// Where a message that arrived at `arrived_at` stands at `now`; none when it cannot be counted.
     pub fn standing(&self, arrived_at: OffsetDateTime, now: OffsetDateTime) -> Option<Standing> {
-        let due_at = self.by.ends_at(arrived_at, self.working_time).ok()?;
+        let due_at = self.due_at(arrived_at)?;
         let (state, left) = if now > due_at {
             (State::Past, -self.by.between(due_at, now).ok()?)
         } else {

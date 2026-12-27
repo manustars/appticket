@@ -288,9 +288,37 @@ macro_rules! solution_stands {
     };
 }
 
-// After the macros above, which it uses too.
+/// The SQL condition that the deadline `d` counts from the instant `$from` to `$to`, `$now` being the
+/// present: ended as met or missed then, or past its due instant and not ended, when now is then. One not
+/// ended is missed after its due instant, that instant not included, as one ended is. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! deadline_counts {
+    ($from:literal, $to:literal, $now:literal) => {
+        concat!(
+            "(d.outcome IN ('met', 'missed') AND d.ended_at >= ",
+            $from,
+            " AND d.ended_at < ",
+            $to,
+            " OR d.ended_at IS NULL AND d.due_at < ",
+            $now,
+            " AND ",
+            $now,
+            " >= ",
+            $from,
+            " AND ",
+            $now,
+            " < ",
+            $to,
+            ")"
+        )
+    };
+}
+
+// After the macros above, which they use too.
+mod deadlines;
 mod times;
 
+pub use deadlines::{ChangedTickets, DeadlinesNow, MissedDeadline, SortedFigure};
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};
 
@@ -388,7 +416,8 @@ impl Span {
         };
         let complete_from = match from {
             CountedFrom::ChangesOfState(access, filters) => {
-                complete_from(db, &zone, before.from, access, filters).await?
+                let since = migrations::state_changes_kept_since(db).await?;
+                complete_from(db, &zone, before.from, access, filters, since).await?
             }
             CountedFrom::AlwaysKept => None,
         };
@@ -902,17 +931,18 @@ impl Arrived {
     }
 }
 
-/// The first whole day on which the core kept every change of a ticket's state, when it comes after
-/// `first`, the first day counted; none when no ticket counted here is older than that, so that
-/// nothing of theirs is missing.
+/// The first whole day on which the core kept every change of one kind, kept `since` that instant, when
+/// it comes after `first`, the first day counted; none when no ticket counted here is older than that,
+/// so that nothing of theirs is missing.
 async fn complete_from(
     db: &PgPool,
     zone: &TimeZone,
     first: Date,
     access: &CustomerAccess,
     filters: Filters,
+    since: Option<OffsetDateTime>,
 ) -> Result<Option<Date>> {
-    let Some(since) = migrations::state_changes_kept_since(db).await? else {
+    let Some(since) = since else {
         return Ok(None);
     };
     let mut day = zone.day_at(since)?;
@@ -968,6 +998,18 @@ pub struct SlaFigures {
     /// By the customer the ticket has now, those with a deadline that counts in the period: the one
     /// with the most missed first, then by name.
     by_customer: Vec<SharesOfCustomer>,
+    /// The tickets open now by their nearest deadline.
+    now: DeadlinesNow,
+    /// The deadlines that `missed` counts, one by one, the latest first: the first 100 of them.
+    missed_deadlines: Vec<MissedDeadline>,
+    /// The tickets whose priority changed in the period, whether or not they have a deadline: their
+    /// times started again.
+    priority_changed: ChangedTickets,
+    /// The tickets that in the period went from resolved back to open, or to waiting.
+    reopened: ChangedTickets,
+    /// The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them
+    /// within the inbox time limit: the limit there was as each was sorted.
+    inbox_sorted: SortedFigure,
 }
 
 /// The default SLA, for the times it gives each priority.
@@ -1127,10 +1169,14 @@ pub async fn sla(
     now: OffsetDateTime,
 ) -> Result<SlaFigures> {
     let span = Span::asked(db, asked, CountedFrom::AlwaysKept, now).await?;
-    let default_sla = slas::default_now(&mut *db.acquire().await?).await?;
+    let known_from = deadlines::changes_known_from(db, access, filters, &span).await?;
+    // All of one moment, so that the deadlines missed are listed as they are counted; but for where the
+    // deadlines of the open tickets stand, read right after.
+    let mut tx = one_moment(db).await?;
+    let default_sla = slas::default_now(&mut tx).await?;
     let first_sla: Option<OffsetDateTime> =
         sqlx::query_scalar("SELECT min(created_at) FROM sla_versions")
-            .fetch_one(db)
+            .fetch_one(&mut *tx)
             .await?;
     let compared = first_sla.is_some_and(|made| made <= span.before_from);
     // A customer outside the access has no share of its own, as one that does not exist.
@@ -1141,19 +1187,18 @@ pub async fn sla(
     )
     .bind(access.narrowing())
     .bind(filters.customer)
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
     let query = sqlx::query_as(concat!(
-        // One not ended is missed after its due instant, that instant not included, as one ended is.
         "WITH deadlines AS (
              SELECT ",
         bucket_of!("coalesce(d.ended_at, $9)"),
         " AS bucket, t.priority, t.customer_id, d.kind,
                     coalesce(d.outcome, 'missed') = 'met' AS met
              FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
-             WHERE (d.outcome IN ('met', 'missed') AND d.ended_at >= $6 AND d.ended_at < $8
-                    OR d.ended_at IS NULL AND d.due_at < $9 AND $9 >= $6 AND $9 < $8)
-               AND ",
+             WHERE ",
+        deadline_counts!("$6", "$8", "$9"),
+        " AND ",
         ticket_counts!(),
         ")
          SELECT bucket, NULL AS priority, NULL::uuid AS customer_id, kind,
@@ -1170,11 +1215,19 @@ pub async fn sla(
     ));
     let rows: Vec<EndedRow> = counting!(query, access, filters)
         .bind(span.before_from)
-        .bind(span.starts)
+        .bind(&span.starts)
         .bind(span.end)
         .bind(now)
-        .fetch_all(db)
+        .fetch_all(&mut *tx)
         .await?;
+    let by_customer = shares_of_customers(&mut *tx, &rows).await?;
+    let missed_deadlines =
+        deadlines::missed_in_period(&mut tx, access, filters, &span, now).await?;
+    let open = deadlines::open_with_deadlines_first(&mut tx, access, filters).await?;
+    let [priority_changed, reopened] =
+        deadlines::changed_tickets(&mut tx, access, filters, &span, known_from).await?;
+    let inbox_sorted = deadlines::sorted_messages(&mut tx, access, filters, &span).await?;
+    tx.commit().await?;
 
     let in_period = ended(&rows, |row| row.bucket.is_some_and(|bucket| bucket > 0));
     let before = ended(&rows, |row| row.bucket == Some(0));
@@ -1224,12 +1277,20 @@ pub async fn sla(
             buckets,
         },
         by_priority,
-        by_customer: shares_of_customers(db, &rows).await?,
+        by_customer,
+        now: DeadlinesNow::of(db, open, now).await?,
+        missed_deadlines,
+        priority_changed,
+        reopened,
+        inbox_sorted,
     })
 }
 
 /// The customers that `rows` counts deadlines of, the one with the most missed first, then by name.
-async fn shares_of_customers(db: &PgPool, rows: &[EndedRow]) -> Result<Vec<SharesOfCustomer>> {
+async fn shares_of_customers(
+    db: impl PgExecutor<'_>,
+    rows: &[EndedRow],
+) -> Result<Vec<SharesOfCustomer>> {
     let mut of_customers: HashMap<Uuid, EndedOfBoth> = HashMap::new();
     for row in rows {
         if let Some(customer) = row.customer_id {

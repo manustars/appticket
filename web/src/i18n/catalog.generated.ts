@@ -1044,6 +1044,39 @@ export interface Messages {
   "statistics.sla.byCustomerLine": { plural: false; placeholders: never; tags: never }
   "statistics.sla.ownSla": { plural: false; placeholders: "name"; tags: never }
   "statistics.sla.allCustomers": { plural: false; placeholders: "count"; tags: never }
+  "statistics.sla.priorityChanged": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.reopened": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.countedFrom": { plural: false; placeholders: "day"; tags: never }
+  "statistics.sla.inbox": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.inbox.of": { plural: false; placeholders: "of" | "within"; tags: never }
+  "statistics.sla.inbox.none": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.inbox.noneBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.inbox.ofTickets": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.now": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.nowNone": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.nowCut": { plural: false; placeholders: "listed" | "of"; tags: never }
+  "statistics.sla.allNow": { plural: false; placeholders: "count"; tags: never }
+  "statistics.sla.ticketOf": { plural: false; placeholders: "customer" | "priority"; tags: never }
+  "statistics.sla.due": { plural: false; placeholders: "deadline" | "when"; tags: never }
+  "statistics.sla.wasDue": { plural: false; placeholders: "deadline" | "when"; tags: never }
+  "statistics.sla.timeStopped": { plural: false; placeholders: "deadline"; tags: never }
+  "deadline.running": { plural: false; placeholders: never; tags: never }
+  "deadline.at_risk": { plural: false; placeholders: never; tags: never }
+  "deadline.missed": { plural: false; placeholders: never; tags: never }
+  "deadline.stopped": { plural: false; placeholders: never; tags: never }
+  "deadline.met": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missedDeadlines": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missedLine": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missedNone": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.missedCut": { plural: false; placeholders: "listed" | "of"; tags: never }
+  "statistics.sla.allMissed": { plural: false; placeholders: "count"; tags: never }
+  "statistics.sla.ticket": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.deadline": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.lateBy": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.lateSoFar": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.lateOutsideHours": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.lateNotCounted": { plural: false; placeholders: never; tags: never }
   "statistics.firstRows": { plural: false; placeholders: "count"; tags: never }
   "statistics.hours": { plural: false; placeholders: never; tags: never }
   "statistics.hours.sla": { plural: false; placeholders: never; tags: never }

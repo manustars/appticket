@@ -150,8 +150,11 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             assert_eq!(overview["open_now"]["tickets"], tickets.len(), "{filter}");
             let sla = agent.get(&format!("/api/statistics/sla?{filter}")).await;
             assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
-            let customers = sla["by_customer"].as_array().unwrap();
-            assert_eq!(customers.len(), tickets.len(), "{filter}");
+            for list in ["/by_customer", "/now/tickets", "/missed_deadlines"] {
+                let listed = sla.pointer(list).and_then(Value::as_array).unwrap();
+                assert_eq!(listed.len(), tickets.len(), "{list} {filter}");
+            }
+            assert_eq!(sla["now"]["of"], tickets.len(), "{filter}");
             let times = agent.get(&format!("/api/statistics/times?{filter}")).await;
             assert_eq!(
                 times["first_response"]["tickets"],
