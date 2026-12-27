@@ -3,7 +3,7 @@
 // the agents' UI does: a sign-in link opens `#/sign-in/<token>`, which the browser keeps to itself,
 // so that no server or proxy logs the token; a ticket is `#/tickets/<number>`, and the form of a
 // new one `#/tickets/new`.
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
   choosePortalLanguage,
@@ -26,10 +26,13 @@ import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
 import { Toasts } from '../Toast'
+import { useKeyboardPlace } from '../useKeyboardPlace'
 import { useSignOut } from '../useSignOut'
+import { WaitingButton } from '../WaitingButton'
 import { NewPortalTicket } from './NewPortalTicket'
 import { Tickets, type ListFilter, type OfCustomer } from './PortalTickets'
 import { newTicketInAddress, ticketInAddress } from './route'
+import { waysIn } from './waysIn'
 import { createWritings } from './writings'
 
 const linkRoute = '#/sign-in/'
@@ -103,6 +106,8 @@ export function Portal() {
   // first, whoever is signed in, so the core is not asked then.
   const [requester, setRequester] = useState<PortalSession | null | undefined>(
     () => (linkTokenInAddress() === null ? undefined : null))
+  // A link that did not sign in led here to ask for a new one.
+  const [askingAgain, setAskingAgain] = useState(false)
   const [unreachable, setUnreachable] = useState(false)
   // Read while the address still has it: React may call this twice, which reads the same.
   const [providerError] = useState(providerErrorInAddress)
@@ -117,6 +122,7 @@ export function Portal() {
     languageChosenHere = false
     began()
     setToken(null)
+    setAskingAgain(false)
     setRequester(session)
   }, [locale, setLocale, began])
 
@@ -154,9 +160,12 @@ export function Portal() {
   if (requester === undefined) return null
   if (requester === null) {
     if (token !== null) {
-      return <FollowLink key={token} token={token} onSignedIn={signedIn} onAskAgain={() => setToken(null)} />
+      return <FollowLink key={token} token={token} onSignedIn={signedIn} onAskAgain={() => {
+        setToken(null)
+        setAskingAgain(true)
+      }} />
     }
-    return <AskLink ended={ended} providerError={providerError} />
+    return <AskLink ended={ended} providerError={providerError} askingAgain={askingAgain} />
   }
   // The toasts go with the page: none about a ticket is left on, or comes to, the
   // sign-in page once the requester is signed out.
@@ -169,23 +178,21 @@ export function Portal() {
   )
 }
 
-/** The panel of every page before signing in: the portal's name, the page, then the preferences. */
-function SignInPanel({ onSubmit, children }: { onSubmit?: (event: FormEvent) => void; children: ReactNode }) {
+/** The card of every page before signing in: the portal's name, the page, then the preferences. */
+function SignInPanel({ onSubmit, children }: { onSubmit?: (event: FormEvent) => void; children?: ReactNode }) {
   const { t } = useI18n()
-  const content = (
-    <>
-      <h1>{t('portal.title')}</h1>
-      {children}
-      <div className="preferences">
-        <LanguageSwitcher onChoose={() => { languageChosenHere = true }} />
-        <ThemeSwitcher />
-      </div>
-    </>
-  )
   return (
     <main className="center">
-      {onSubmit ? <form className="sign-in" onSubmit={onSubmit}>{content}</form>
-        : <div className="sign-in">{content}</div>}
+      {/* A form also with nothing to send, so that it is the same one, and the preferences in it,
+          when what is above them changes. */}
+      <form className="sign-in" onSubmit={onSubmit ?? ((event) => event.preventDefault())}>
+        <h1>{t('portal.title')}</h1>
+        {children}
+        <div className="preferences">
+          <LanguageSwitcher onChoose={() => { languageChosenHere = true }} />
+          <ThemeSwitcher />
+        </div>
+      </form>
     </main>
   )
 }
@@ -204,10 +211,10 @@ const endedMessagesWithoutLink = {
 } as const
 
 /** The identity provider's way in, the only one, so filled, when the e-mail link is off. */
-function ProviderButton({ label, only }: { label: string; only: boolean }) {
+function ProviderButton({ id, label, only }: { id: string; label: string; only: boolean }) {
   const { t, locale } = useI18n()
   return (
-    <a className={only ? 'button provider only' : 'button provider'}
+    <a id={id} className={only ? 'button provider only' : 'button provider'}
       href={portalIdentityProviderSignIn(requestersLanguage(locale))}>
       {t('signIn.with', { provider: label })}
     </a>
@@ -216,42 +223,55 @@ function ProviderButton({ label, only }: { label: string; only: boolean }) {
 
 /**
  * Asks for a sign-in link, then says it is on its way; beside it, the identity provider for
- * requesters, when the help desk has one. With the e-mail link off, only the provider.
+ * requesters, when the help desk has one. With the e-mail link off, only the provider. The card is
+ * there at once; the ways in, and the words that name them, wait for the core to say which there are.
  */
-function AskLink({ ended, providerError }: { ended: EndReason | null; providerError: ProviderError | null }) {
+function AskLink({ ended, providerError, askingAgain }: {
+  ended: EndReason | null
+  providerError: ProviderError | null
+  /** Asked for by a press on the page before, whose keyboard goes on to the address. */
+  askingAgain: boolean
+}) {
   const { t, locale, errorText } = useI18n()
+  const id = useId()
+  const placeKeyboard = useKeyboardPlace()
   const [address, setAddress] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [startAtAddress, setStartAtAddress] = useState(askingAgain)
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Shown until the person tries again.
   const [shownProviderError, setShownProviderError] = useState(providerError)
-  // The provider's label; null while the core has not said, or has none, or cannot be reached:
-  // the e-mail link is offered all the same.
-  const [provider, setProvider] = useState<string | null>(null)
-  // Whether the e-mail link is on; taken as on until the core says otherwise.
-  const [emailLink, setEmailLink] = useState(true)
+  // undefined: still asking the core; null: no answer.
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof portalSignInOptions>> | null | undefined>(undefined)
 
   useEffect(() => {
     let gone = false
-    portalSignInOptions().then((options) => {
-      if (gone) return
-      setProvider(options.identity_provider?.label ?? null)
-      setEmailLink(options.email_link)
-    }, () => {})
+    portalSignInOptions().then(
+      (answer) => { if (!gone) setOptions(answer) },
+      () => { if (!gone) setOptions(null) })
     return () => { gone = true }
   }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    const from = document.activeElement
+    const goOnAt = (next: string) => { if (from) placeKeyboard(from, `${id}-${next}`) }
     setBusy(true)
     setFailed(null)
     setShownProviderError(null)
     try {
       const outcome = await askSignInLink(address, requestersLanguage(locale))
-      if (outcome === 'sent') setSentTo(address.trim())
-      else if (outcome === 'off') setFailed(t('portal.ask.off'))
-      else setFailed(t('portal.ask.unavailable'))
+      if (outcome === 'sent') {
+        setSentTo(address.trim())
+        goOnAt('sent')
+      } else if (outcome === 'off') {
+        // Switched off since the page asked: it goes on to offer what is left, and says why with it.
+        const left = await portalSignInOptions().catch(() => options)
+        setOptions(left)
+        setFailed(t('portal.ask.off'))
+        goOnAt('provider')
+      } else setFailed(t('portal.ask.unavailable'))
     } catch (error) {
       setFailed(error instanceof Refused ? errorText(error) : t('error.unreachable'))
     } finally {
@@ -262,47 +282,39 @@ function AskLink({ ended, providerError }: { ended: EndReason | null; providerEr
   if (sentTo !== null) {
     return (
       <SignInPanel>
-        <h2>{t('portal.sent.heading')}</h2>
+        <h2 id={`${id}-sent`} className="page-start" tabIndex={-1}>{t('portal.sent.heading')}</h2>
         <p role="status">{t('portal.sent.text', { address: sentTo })}</p>
-        <button type="button" onClick={() => setSentTo(null)}>{t('portal.sent.another')}</button>
+        <button type="button" onClick={() => {
+          setSentTo(null)
+          setStartAtAddress(true)
+        }}>{t('portal.sent.another')}</button>
       </SignInPanel>
     )
   }
-  const onlyProvider = !emailLink && provider !== null
-  const errors = onlyProvider ? providerErrorsWithoutLink : providerErrors
-  const ends = onlyProvider ? endedMessagesWithoutLink : endedMessages
-  const notices = (
-    <>
+  const ways = waysIn(options)
+  if (ways === null) return <SignInPanel />
+  const errors = ways.emailLink ? providerErrors : providerErrorsWithoutLink
+  const ends = ways.emailLink ? endedMessages : endedMessagesWithoutLink
+  const refusal = failed && <p className="error" role="alert">{failed}</p>
+  return (
+    <SignInPanel onSubmit={ways.emailLink ? submit : undefined}>
       {ended && !shownProviderError && <p className="notice" role="status">{t(ends[ended])}</p>}
       {shownProviderError && <p className="error" role="alert">{t(errors[shownProviderError])}</p>}
-    </>
-  )
-  if (onlyProvider) {
-    return (
-      <SignInPanel>
-        {notices}
-        <p className="intro">{t('portal.provider.intro')}</p>
-        <ProviderButton label={provider} only />
-      </SignInPanel>
-    )
-  }
-  return (
-    <SignInPanel onSubmit={submit}>
-      {notices}
-      {provider !== null && (
+      {!ways.emailLink && (refusal || <p className="intro">{t('portal.provider.intro')}</p>)}
+      {ways.provider !== null && <ProviderButton id={`${id}-provider`} label={ways.provider} only={!ways.emailLink} />}
+      {ways.emailLink && (
         <>
-          <ProviderButton label={provider} only={false} />
-          <p className="hint">{t('portal.ask.orLink')}</p>
+          {ways.provider !== null && <p className="hint">{t('portal.ask.orLink')}</p>}
+          <p className="intro">{t('portal.ask.intro')}</p>
+          <label>
+            {t('portal.ask.address')}
+            <input type="email" autoComplete="email" required value={address} readOnly={busy} autoFocus={startAtAddress}
+              onChange={(e) => setAddress(e.target.value)} />
+          </label>
+          {refusal}
+          <WaitingButton type="submit" busy={busy}>{t('portal.ask.submit')}</WaitingButton>
         </>
       )}
-      <p className="intro">{t('portal.ask.intro')}</p>
-      <label>
-        {t('portal.ask.address')}
-        <input type="email" autoComplete="email" required value={address}
-          onChange={(e) => setAddress(e.target.value)} />
-      </label>
-      {failed && <p className="error" role="alert">{failed}</p>}
-      <button type="submit" disabled={busy}>{t('portal.ask.submit')}</button>
     </SignInPanel>
   )
 }
@@ -317,6 +329,8 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   onAskAgain: () => void
 }) {
   const { t, locale } = useI18n()
+  const id = useId()
+  const placeKeyboard = useKeyboardPlace()
   const [outcome, setOutcome] = useState<'refused' | 'notFromOwnPages' | 'unreachable' | null>(null)
   const [busy, setBusy] = useState(false)
   // The identity provider's label when the e-mail link is off, so the only way in, as the core
@@ -325,6 +339,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    const from = document.activeElement
     setBusy(true)
     setOutcome(null)
     try {
@@ -333,9 +348,10 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
       else {
         // Without the options, the refusal offers a new link, as it does with the link on.
         const options = await portalSignInOptions().catch(() => null)
-        const label = options?.identity_provider?.label ?? null
-        setOnlyProvider(options && !options.email_link ? label : null)
+        const ways = waysIn(options)
+        setOnlyProvider(ways && !ways.emailLink ? ways.provider : null)
         setOutcome('refused')
+        if (from) placeKeyboard(from, `${id}-next`)
       }
     } catch (error) {
       setOutcome(notFromOwnPages(error) ? 'notFromOwnPages' : 'unreachable')
@@ -348,7 +364,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
     return (
       <SignInPanel>
         <p className="error" role="alert">{t('portal.follow.refusedWithoutLink')}</p>
-        <ProviderButton label={onlyProvider} only />
+        <ProviderButton id={`${id}-next`} label={onlyProvider} only />
       </SignInPanel>
     )
   }
@@ -356,7 +372,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
     return (
       <SignInPanel>
         <p className="error" role="alert">{t('portal.follow.refused')}</p>
-        <button type="button" onClick={onAskAgain}>{t('portal.follow.askAgain')}</button>
+        <button type="button" className="primary" id={`${id}-next`} onClick={onAskAgain}>{t('portal.follow.askAgain')}</button>
       </SignInPanel>
     )
   }
@@ -365,7 +381,7 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
       <p className="intro">{t('portal.follow.intro')}</p>
       {outcome === 'notFromOwnPages' && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
       {outcome === 'unreachable' && <p className="error" role="alert">{t('error.unreachable')}</p>}
-      <button type="submit" disabled={busy}>{t('portal.follow.submit')}</button>
+      <WaitingButton type="submit" busy={busy}>{t('portal.follow.submit')}</WaitingButton>
     </SignInPanel>
   )
 }

@@ -1,10 +1,12 @@
 /* The portal's own layout. Every colour is one of the theme's (index.css), on the backgrounds the
    agents' UI puts it on, so that scripts/contrast.mjs checks the portal's pairs too. */
 
-/* The pages before signing in are the agents' sign-in panel (.center, .sign-in in index.css); the
-   panel's second heading, a card's title, and its introduction, here. */
+/* The pages before signing in are the agents' sign-in card (.center, .sign-in in index.css); the
+   card's second heading, a card's title, its sentences, which may hold a long address, and its
+   buttons, all as tall as the one that sends, here. */
 .sign-in h2 { margin: 0; font-size: 1.0667rem; }
-.sign-in p { margin: 0; }
+.sign-in p { margin: 0; overflow-wrap: anywhere; }
+.sign-in button { padding: 0.55rem 0.8rem; }
 
 /* Signed in: the bar, and the page under it. The bar has the look of the agents' (.bar in
    index.css), and holds the portal's name, the preferences, who is signed in and the way out. A
@@ -131,8 +133,14 @@
 .portal-message-head time { margin-left: auto; }
 .portal-message > p { margin: 0.35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* A new ticket, and a message under a ticket's conversation: the agents' stacked form, its buttons
-   at the end of the last line. */
+/* A new ticket: the agents' stacked form in a card, its fields never wider than the card, whatever
+   name is chosen in them, and their text the page's size, as in the sign-in card. */
+.card.portal-new-ticket { padding: 1rem 1.1rem; }
+.portal-new-ticket :is(.stacked, label, .topic-field) { grid-template-columns: minmax(0, 1fr); }
+.portal-new-ticket .stacked { gap: 0.9rem; }
+.portal-new-ticket :is(input, select, textarea) { width: 100%; font-size: 1rem; }
+.portal-new-ticket :is(.hint, .error, .warning) { margin: 0; overflow-wrap: anywhere; }
+/* Its buttons, and that of a message under a ticket's conversation, at the end of the last line. */
 .portal-new-ticket-foot, .portal-write-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .portal-write .warning { margin: 0; }
 @media (width < 600px) {
