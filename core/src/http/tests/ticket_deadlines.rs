@@ -2071,6 +2071,49 @@ async fn a_ticket_s_sla_says_the_times_of_its_priority(db: PgPool) {
         .await;
 }
 
+/// A deadline to come says how much of its time is left as it counts it: in the coverage, where a
+/// night takes nothing of it, or by the clock at all hours. One stopped, missed or met says nothing,
+/// nor does one whose time left cannot be counted.
+#[sqlx::test]
+async fn a_deadline_to_come_says_how_much_of_its_time_is_left(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let night = json!({"solution": {"amount": 20, "unit": "hours"}});
+    let on_call = desk.customer_with("Oakmont", "On call", night).await;
+    let standard = make(&desk.admin, "Standard", solution_in(10, "hours", false)).await;
+    let choice = json!({"choice": "named", "sla_id": standard});
+    desk.chooses(choice).await;
+    let only = CustomerAccess::Only([desk.brightfield, on_call].into());
+    let limited = agent_with(&db, "lin@northgate.test", &[], &only)
+        .await
+        .in_state(desk.state.clone());
+    let in_coverage = desk.opens(desk.brightfield).await;
+    let by_the_clock = desk.opens(on_call).await;
+    let left = async |number: i64| {
+        // The row of the list says the same.
+        stands(&limited, number).await;
+        let ticket = limited.get(&format!("/api/tickets/{number}")).await;
+        ticket["deadlines"][0]["seconds_left"].clone()
+    };
+    assert_eq!(left(in_coverage).await, 10 * 3600);
+    assert_eq!(left(by_the_clock).await, 20 * 3600);
+    // From closing time, at 18:00 in Rome, until 8:30 the coverage's stays at two hours.
+    for evening in ["2026-03-02T17:00:00Z", "2026-03-03T03:00:00Z"] {
+        desk.at(evening);
+        assert_eq!(left(in_coverage).await, 2 * 3600, "{evening}");
+    }
+    assert_eq!(left(by_the_clock).await, 2 * 3600);
+
+    desk.waits_for(in_coverage, "customer", None).await;
+    assert_eq!(left(in_coverage).await, Value::Null, "stopped");
+    desk.admin.moves(in_coverage, "open").await;
+    desk.at("2026-03-03T05:00:01Z");
+    assert_eq!(left(by_the_clock).await, Value::Null, "missed");
+    forget_the_time_zone(&db).await;
+    assert_eq!(left(in_coverage).await, Value::Null, "not countable");
+    desk.admin.moves(in_coverage, "resolved").await;
+    assert_eq!(left(in_coverage).await, Value::Null, "met");
+}
+
 /// A priority the SLA gives no time for leaves the ticket without a deadline, but for one missed
 /// already, and one that has a time starts it, also on a ticket that had none; a first response an
 /// agent gave while the ticket had no deadline for it is not asked for again.

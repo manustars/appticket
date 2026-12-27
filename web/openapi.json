@@ -19428,6 +19428,14 @@
             "type": "boolean",
             "description": "Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed\none included, the one due first; when both are due at the same instant, the first response's.\nA stopped one never is, and no deadline of a ticket is when all have ended, as on a closed\nticket."
           },
+          "seconds_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much of its time is left, in whole seconds, counted as the deadline is: in the coverage\nof the ticket's SLA, or by the clock for a priority that counts at all hours. Null unless the\ndeadline is running or at risk, and while what is left cannot be counted."
+          },
           "state": {
             "$ref": "#/components/schemas/TicketDeadlineState"
           }

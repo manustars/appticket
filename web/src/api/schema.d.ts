@@ -6903,6 +6903,13 @@ export interface components {
              *     ticket.
              */
             nearest: boolean;
+            /**
+             * Format: int64
+             * @description How much of its time is left, in whole seconds, counted as the deadline is: in the coverage
+             *     of the ticket's SLA, or by the clock for a priority that counts at all hours. Null unless the
+             *     deadline is running or at risk, and while what is left cannot be counted.
+             */
+            seconds_left?: number | null;
             state: components["schemas"]["TicketDeadlineState"];
         };
         /**
