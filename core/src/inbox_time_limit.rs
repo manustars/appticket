@@ -114,7 +114,7 @@ fn working_time(limit: Amount) -> std::result::Result<Duration, String> {
 /// The error of the database is apart from that of a coverage the core cannot count in, as with a
 /// time zone it does not know, for who goes on without the limit.
 async fn counted_by(db: &mut PgConnection) -> sqlx::Result<Result<CountedBy>> {
-    let Some(content) = crate::slas::default_content(db).await? else {
+    let Some((_, content)) = crate::slas::default_now(db).await? else {
         return Ok(Ok(CountedBy::TheClock));
     };
     Ok(crate::slas::stored_settings(db)

@@ -11,7 +11,7 @@ import type { I18n } from './i18n/translate'
 import { timeLimitWords } from './inboxLimitWords'
 import { Problem } from './Problem'
 import { adminHref } from './route'
-import { useSession } from './session'
+import { canInstallationWide, useSession } from './session'
 import { closedDaysWords, coverageHoursWords, timeWords } from './slaWords'
 import { Tag } from './Tag'
 import { useToast } from './toastContext'
@@ -69,8 +69,7 @@ function countingWords(
 
 /** Who sets the limit: agents who manage SLAs and have access to all customers. */
 function useSetsLimit() {
-  const { can, allCustomers } = useSession()
-  return allCustomers && can('slas.manage')
+  return canInstallationWide(useSession(), 'slas.manage')
 }
 
 /** Above the messages: the limit, in which hours it counts and, for who sets it, where to. */

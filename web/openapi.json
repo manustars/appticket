@@ -7879,7 +7879,7 @@
         "tags": [
           "slas"
         ],
-        "summary": "Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the\ndefault: until then it is refused with the `code` `default_sla_retired`. One retired already is\nrefused with `sla_already_retired`.",
+        "summary": "Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the\ndefault: until then it is refused with the `code` `retiring_default_sla`. One retired already is\nrefused with `sla_already_retired`.",
         "operationId": "retire_sla",
         "parameters": [
           {
@@ -15177,7 +15177,7 @@
           "agreed_date_past",
           "retired_sla_as_default",
           "sla_already_retired",
-          "default_sla_retired",
+          "retiring_default_sla",
           "unknown_time_zone",
           "share_to_respect_out_of_range",
           "at_risk_out_of_range",

@@ -17,7 +17,7 @@ const said = (code: Refused['code']) => {
 
 describe('what a refusal says', () => {
   it.each([
-    ['default_sla_retired', 'The default SLA cannot be retired: make another SLA the default first.',
+    ['retiring_default_sla', 'The default SLA cannot be retired: make another SLA the default first.',
       'Lo SLA predefinito non può essere dismesso: prima rendi predefinito un altro SLA.'],
     ['sla_already_retired', 'The SLA is already retired.', 'Lo SLA è già dismesso.'],
     ['retired_sla_as_default', 'A retired SLA cannot be the default.', 'Uno SLA dismesso non può essere quello predefinito.'],

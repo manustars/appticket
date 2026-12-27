@@ -32,7 +32,7 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   // The administration's SLA tab, and the last two a customer's page too.
   retired_sla_as_default: 'error.retiredSlaAsDefault',
   sla_already_retired: 'error.slaAlreadyRetired',
-  default_sla_retired: 'error.defaultSlaRetired',
+  retiring_default_sla: 'error.retiringDefaultSla',
   unknown_time_zone: 'error.unknownTimeZone',
   share_to_respect_out_of_range: 'error.shareToRespectOutOfRange',
   at_risk_out_of_range: 'error.atRiskOutOfRange',

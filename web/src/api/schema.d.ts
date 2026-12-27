@@ -2619,7 +2619,7 @@ export interface paths {
         put?: never;
         /**
          * Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the
-         *     default: until then it is refused with the `code` `default_sla_retired`. One retired already is
+         *     default: until then it is refused with the `code` `retiring_default_sla`. One retired already is
          *     refused with `sla_already_retired`.
          */
         post: operations["retire_sla"];
@@ -5212,7 +5212,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "retired_sla_as_default" | "sla_already_retired" | "default_sla_retired" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */

@@ -26,6 +26,7 @@ import { CompactSelect } from './CompactSelect'
 import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
 import { Problem } from './Problem'
+import { RowProblem } from './RowProblem'
 import { Segmented } from './Segmented'
 import { covers, roleLabel, useSession, type Session } from './session'
 import { Tag } from './Tag'
@@ -63,9 +64,6 @@ function canGive(session: Session, role: Role): boolean {
   if (role.administrator) return session.agent.administrator
   return covers(session.agent.permissions, role.permissions)
 }
-
-/** Brings a refusal into view as it comes, when its row is the last one in the window. */
-const showWhole = (refusal: HTMLElement | null) => refusal?.scrollIntoView({ block: 'nearest' })
 
 export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatTime } = useI18n()
@@ -283,7 +281,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
                       {t(signsInWith(a))}
                       {/* One's own password is changed from one's account. */}
                       {may && !own && !a.deactivated_at && (
-                        <span className="sign-in-actions">
+                        <span className="cell-actions">
                           <button type="button" className="link" disabled={action.busy} onClick={() => reset(a)}>
                             {t('agents.resetPassword')}
                           </button>
@@ -318,13 +316,7 @@ export function AdminAgents({ onSignedOut }: { onSignedOut: () => void }) {
                       )}
                     </td>
                   </tr>
-                  {actionOf(a.id).error !== null && !accessOpen && (
-                    <tr className="row-error">
-                      <td colSpan={6}>
-                        <div ref={showWhole}><Problem error={action.error} /></div>
-                      </td>
-                    </tr>
-                  )}
+                  {!accessOpen && <RowProblem error={actionOf(a.id).error} columns={6} />}
                   {accessOpen && (
                     <tr>
                       <td colSpan={6}>

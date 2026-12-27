@@ -36,8 +36,9 @@ const MAX_NAME: usize = 100;
 /// what one request makes the core keep.
 const MAX_CLOSED_DAYS: usize = 1000;
 
-/// Why an SLA, or one of the settings that go with the SLAs, does not change as asked: each has a
-/// code of its own in the API, for the UI to say it in the agent's language.
+/// Why an SLA, one of the settings that go with the SLAs or a customer's own value in place of a
+/// standard one does not change as asked: each has a code of its own in the API, for the UI to say
+/// it in the agent's language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlaRefused {
     /// The SLA to make the default is retired.
@@ -45,7 +46,7 @@ pub enum SlaRefused {
     /// The SLA to retire is retired already.
     AlreadyRetired,
     /// The SLA to retire is the default.
-    DefaultRetired,
+    RetiringDefault,
     /// The time-zone database has no time zone of that name.
     UnknownTimeZone,
     /// The share of deadlines to respect is not from 1 to 100.
@@ -59,7 +60,7 @@ impl fmt::Display for SlaRefused {
         f.write_str(match self {
             SlaRefused::RetiredAsDefault => "a retired SLA cannot be the default",
             SlaRefused::AlreadyRetired => "the SLA is already retired",
-            SlaRefused::DefaultRetired => {
+            SlaRefused::RetiringDefault => {
                 "the default SLA cannot be retired: make another SLA the default first"
             }
             SlaRefused::UnknownTimeZone => {
@@ -171,24 +172,27 @@ pub(crate) fn check_threshold(percent: i16) -> Result<()> {
 }
 
 /// Changes the installation's country, time zone and standard values. What was worked out before
-/// stays as it was: nothing is counted again.
+/// stays as it was: nothing is counted again. The time zone there is passes also when the core no
+/// longer knows it, as after its database of time zones changed, so that the other values can change.
 pub async fn change_settings(db: &PgPool, settings: &Settings) -> Result<()> {
-    if TimeZone::named(&settings.time_zone).is_none() {
-        return Err(SlaRefused::UnknownTimeZone.into());
-    }
     check_share(settings.deadlines_to_respect_percent)?;
     check_threshold(settings.at_risk_below_percent)?;
-    sqlx::query(
+    let changed = sqlx::query(
         "UPDATE installation_settings
          SET country = $1, time_zone = $2, deadlines_to_respect_percent = $3,
-             at_risk_below_percent = $4",
+             at_risk_below_percent = $4
+         WHERE $5 OR time_zone = $2",
     )
     .bind(settings.country.code())
     .bind(&settings.time_zone)
     .bind(settings.deadlines_to_respect_percent)
     .bind(settings.at_risk_below_percent)
+    .bind(TimeZone::named(&settings.time_zone).is_some())
     .execute(db)
     .await?;
+    if changed.rows_affected() == 0 {
+        return Err(SlaRefused::UnknownTimeZone.into());
+    }
     Ok(())
 }
 
@@ -616,18 +620,19 @@ pub async fn list(db: &PgPool, access: &CustomerAccess) -> Result<Vec<Sla>> {
         .collect()
 }
 
-/// What the default SLA says now; nothing while no SLA exists.
-pub(crate) async fn default_content(db: &mut PgConnection) -> sqlx::Result<Option<Content>> {
-    let version: Option<Uuid> = sqlx::query_scalar(
-        "SELECT v.id FROM slas s JOIN sla_versions v ON v.sla_id = s.id
+/// The name of the default SLA and what it says now; nothing while no SLA exists.
+pub(crate) async fn default_now(db: &mut PgConnection) -> sqlx::Result<Option<(String, Content)>> {
+    let default: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT s.name, v.id FROM slas s JOIN sla_versions v ON v.sla_id = s.id
          WHERE s.is_default ORDER BY v.number DESC LIMIT 1",
     )
     .fetch_optional(&mut *db)
     .await?;
-    let Some(version) = version else {
+    let Some((name, version)) = default else {
         return Ok(None);
     };
-    Ok(contents(db, &[version]).await?.remove(&version))
+    let content = contents(db, &[version]).await?.remove(&version);
+    Ok(content.map(|content| (name, content)))
 }
 
 /// What each of `versions` says. All of a version is written with it and never changes, so that
@@ -979,7 +984,7 @@ pub async fn retire(db: &PgPool, id: Uuid, now: OffsetDateTime) -> Result<()> {
         return Err(SlaRefused::AlreadyRetired.into());
     }
     if standing.is_default {
-        return Err(SlaRefused::DefaultRetired.into());
+        return Err(SlaRefused::RetiringDefault.into());
     }
     sqlx::query("UPDATE slas SET retired_at = $2 WHERE id = $1")
         .bind(id)
