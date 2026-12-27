@@ -28,19 +28,19 @@ export function Conversation({ ticket, history }: {
       <ol role="list">
         {conversationOf(ticket.timeline, history).map((item, i) => item.kind === 'change'
           // Two changes can have one instant, as those an upgrade found recorded: their place tells them apart.
-          ? <Change key={`change-${item.at}-${i}`} change={item.change} />
+          ? <Change key={`change-${item.at}-${i}`} change={item.change} ticket={ticket} />
           : <Entry key={`${item.entry.kind}-${item.entry.id}`} entry={item.entry} requester={ticket.requester} />)}
       </ol>
     </Card>
   )
 }
 
-/** A change of the ticket, in one quiet line: what it did and when. */
-function Change({ change }: { change: ShownChange }) {
+/** A change of the ticket, in one quiet line: what it did, who or what made it, and when. */
+function Change({ change, ticket }: { change: ShownChange; ticket: TicketDetail }) {
   const { t } = useI18n()
   return (
     <li className="conversation-change">
-      {changeWords(change.change, t)}{' '}
+      {changeWords(change, ticket, t)}{' '}
       <ShortInstant at={change.at} />
     </li>
   )

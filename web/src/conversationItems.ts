@@ -1,20 +1,21 @@
 // What the open ticket's conversation holds, apart from how it is drawn (Conversation.tsx): what was
 // written on the ticket and the changes of its history, in the order they came; and the words for a
 // change.
+import { addonName } from './addon'
 import type { TicketChange, TicketDetail, TimelineEntry } from './api/client'
 import type { I18n } from './i18n/translate'
 
 type Changed = TicketChange['change']
 
-/** A change of the history that the conversation shows: of state, or of customer. */
-export type ShownChange = TicketChange & { change: Extract<Changed, { kind: 'state' | 'customer' }> }
+/** A change of the history that the conversation shows: of state, of priority, or of customer. */
+export type ShownChange = TicketChange & { change: Exclude<Changed, { kind: 'waiting_reason' }> }
 
 export type ConversationItem =
   | { kind: 'entry'; at: string; entry: TimelineEntry }
   | { kind: 'change'; at: string; change: ShownChange }
 
 const isShown = (change: TicketChange): change is ShownChange =>
-  change.change.kind === 'state' || change.change.kind === 'customer'
+  change.change.kind === 'state' || change.change.kind === 'priority' || change.change.kind === 'customer'
 
 /** An instant's digits under the second, up to nanoseconds: the core leaves out those that are 0 at the end. */
 const fraction = (at: string) => (/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(9, '0')
@@ -45,10 +46,56 @@ export function conversationOf(timeline: readonly TimelineEntry[], history: read
   return items
 }
 
-/** What a change did, in a few words. A customer outside the agent's customer access has no name. */
-export function changeWords(change: ShownChange['change'], t: I18n['t']): string {
-  if (change.kind === 'state') return t('entry.stateChanged', { state: t(`state.${change.new}`) })
-  return change.new ? t('entry.customerChanged', { customer: change.new.name }) : t('entry.customerChangedOutsideAccess')
+/** What the words for a change need of its ticket. */
+type OfTicket = Pick<TicketDetail, 'timeline'> & { requester?: Pick<NonNullable<TicketDetail['requester']>, 'addresses'> | null }
+
+/**
+ * A change in one sentence: what it changed, from what to what, and who or what made it, as far as
+ * the ticket tells. Whoever made it is left out where the history gives none that is known here, as
+ * a core newer than this page can, rather than guessed.
+ */
+export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTicket, t: I18n['t']): string {
+  if (change.kind === 'customer') return moveWords(change, by, t)
+  if (change.kind === 'priority') {
+    const values = { old: t(`priority.${change.old}`), new: t(`priority.${change.new}`) }
+    return by.kind === 'agent' ? t('entry.priorityChanged.agent', { ...values, name: by.agent.name }) : t('entry.priorityChanged', values)
+  }
+  const values = { old: t(`state.${change.old}`), new: t(`state.${change.new}`) }
+  if (by.kind === 'agent') return t('entry.stateChanged.agent', { ...values, name: by.agent.name })
+  if (by.kind === 'addon' && by.addon) {
+    return t('entry.stateChanged.addon', { ...values, name: addonName(by.addon, by.display_name) })
+  }
+  if (by.kind === 'message') {
+    const message = messageOf(by.message_id, ticket.timeline)
+    if (!message) return t('entry.stateChanged.message', values)
+    return writtenByRequester(message.from_address, ticket.requester) ? t('entry.stateChanged.requester', values)
+      : t('entry.stateChanged.sender', { ...values, name: message.from_name || message.from_address })
+  }
+  return t('entry.stateChanged', values)
+}
+
+/**
+ * The message that made a change. The history names none that the ticket does not show the agent, and
+ * can be read before the ticket is read again with a message just received.
+ */
+function messageOf(id: string | null | undefined, timeline: readonly TimelineEntry[]) {
+  const entry = timeline.find((written) => written.id === id)
+  return entry?.kind === 'message' ? entry : undefined
+}
+
+/** A move to another customer. One outside the agent's customer access has no name, and is said so. */
+function moveWords(
+  { old: from, new: to }: Extract<Changed, { kind: 'customer' }>, by: TicketChange['made_by'], t: I18n['t'],
+): string {
+  if (by.kind !== 'agent') {
+    if (from && to) return t('entry.customerChanged', { old: from.name, new: to.name })
+    if (from) return t('entry.customerChanged.toOutside', { old: from.name })
+    return to ? t('entry.customerChanged.fromOutside', { new: to.name }) : t('entry.customerChanged.bothOutside')
+  }
+  const { name } = by.agent
+  if (from && to) return t('entry.customerChanged.agent', { name, old: from.name, new: to.name })
+  if (from) return t('entry.customerChanged.agent.toOutside', { name, old: from.name })
+  return to ? t('entry.customerChanged.agent.fromOutside', { name, new: to.name }) : t('entry.customerChanged.agent.bothOutside', { name })
 }
 
 /**

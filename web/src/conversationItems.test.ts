@@ -6,7 +6,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { changeWords, conversationOf, writtenByRequester } from './conversationItems'
+import { changeWords, conversationOf, writtenByRequester, type ShownChange } from './conversationItems'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {}).t
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {}).t
@@ -43,26 +43,141 @@ describe('the conversation of a ticket', () => {
       .toEqual([change, 'later'])
   })
 
-  it('leaves out the changes that are not of state or of customer', () => {
+  it('keeps the order two changes of one instant were made in, after the message of that instant', () => {
+    const at = '2026-12-01T09:00:00Z'
     const history: TicketChange[] = [
+      { at, made_by: nora, change: { kind: 'priority', old: 'low', new: 'high' } },
+      { at, made_by: nora, change: { kind: 'customer', old: null, new: oakmont } },
+    ]
+    const kinds = conversationOf([note('reply', at)], history)
+      .map((item) => (item.kind === 'change' ? item.change.change.kind : item.entry.id))
+    expect(kinds).toEqual(['reply', 'customer', 'priority'])
+  })
+
+  it('has the changes of state, of priority and of customer, not those of what a waiting ticket waits for', () => {
+    const history: TicketChange[] = [
+      { at: '2026-12-01T12:00:00Z', made_by: nora, change: { kind: 'waiting_reason', old: { reason: 'customer' }, new: { reason: 'third_party' } } },
+      state('2026-12-01T11:00:00Z', 'open', 'waiting'),
       { at: '2026-12-01T10:00:00Z', made_by: nora, change: { kind: 'priority', old: 'low', new: 'high' } },
       { at: '2026-12-01T09:00:00Z', made_by: nora, change: { kind: 'customer', old: null, new: oakmont } },
     ]
-    expect(order([], history)).toEqual(['2026-12-01T09:00:00Z'])
+    expect(order([], history)).toEqual(['2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z'])
   })
 })
 
-describe('a change, in one line', () => {
-  it('says the state the ticket went to', () => {
-    const change = { kind: 'state', old: 'open', new: 'waiting' } as const
-    expect(changeWords(change, english)).toBe('State changed to Waiting')
-    expect(changeWords(change, inItalian)).toBe('Nuovo stato: In attesa')
+describe('a change, in one sentence', () => {
+  const received = (id: string, from_name: string, from_address: string) => ({
+    kind: 'message', id, direction: 'inbound', from_name, from_address, body_text: 'It jams again.',
+    created_at: '2026-12-01T09:00:00Z', automatic: false, written_in_portal: false, gave_up: false,
+  }) as TimelineEntry
+  const ticket = {
+    timeline: [
+      note('n1', '2026-12-01T08:00:00Z'), received('m1', 'Ines Barlow', 'ines@example.com'),
+      received('m2', 'Tom Reed', 'tom@example.com'), received('m3', '', 'desk@example.com'),
+    ],
+    requester: { addresses: ['ines@example.com'] },
+  }
+  type MadeBy = TicketChange['made_by']
+  const said = (change: ShownChange['change'], made_by: MadeBy, of: Parameters<typeof changeWords>[1] = ticket) =>
+    [english, inItalian].map((t) => changeWords({ at: '2026-12-01T09:00:00Z', made_by, change }, of, t))
+  const reopened = { kind: 'state', old: 'waiting', new: 'open' } as const
+  const addon = (name: string, display_name: string | null): MadeBy => ({ kind: 'addon', addon: name, display_name })
+  const message = (message_id: string | null): MadeBy => ({ kind: 'message', message_id })
+  const brightfield = { id: 'c1', name: 'Brightfield' }
+
+  it('says the states and the agent who changed them, by name', () => {
+    expect(said({ kind: 'state', old: 'resolved', new: 'closed' }, nora)).toEqual([
+      'Nora changed the state from Resolved to Closed', 'Nora ha portato il ticket dallo stato Risolto allo stato Chiuso',
+    ])
   })
 
-  it('says the customer the ticket moved to, or that the agent has no access to it', () => {
-    expect(changeWords({ kind: 'customer', old: null, new: oakmont }, english)).toBe('Moved to Oakmont')
-    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, english)).toBe('Moved to a customer outside your customer access')
-    expect(changeWords({ kind: 'customer', old: oakmont, new: null }, inItalian)).toBe('Spostato a un cliente fuori dal tuo accesso ai clienti')
+  it('says a change to Waiting alike with a reason and, from before reasons were asked for, without one', () => {
+    const words = ['Nora changed the state from Open to Waiting', 'Nora ha portato il ticket dallo stato Aperto allo stato In attesa']
+    expect(said({ kind: 'state', old: 'open', new: 'waiting', waiting_reason: 'customer' }, nora)).toEqual(words)
+    expect(said({ kind: 'state', old: 'open', new: 'waiting', waiting_reason: null, agreed_date: null }, nora)).toEqual(words)
+  })
+
+  it('names an add-on as agents read it everywhere', () => {
+    expect(said({ kind: 'state', old: 'open', new: 'resolved' }, addon('zabbix-main', 'Zabbix'))).toEqual([
+      'The add-on Zabbix changed the state from Open to Resolved', "L'add-on Zabbix ha portato il ticket dallo stato Aperto allo stato Risolto",
+    ])
+    expect(said(reopened, addon('monitor', null))[0]).toBe('The add-on Monitor changed the state from Waiting to Open')
+  })
+
+  it('says that a message of the requester made the change', () => {
+    expect(said(reopened, message('m1'))).toEqual([
+      'A message from the requester changed the state from Waiting to Open',
+      'Un messaggio del richiedente ha portato il ticket dallo stato In attesa allo stato Aperto',
+    ])
+  })
+
+  it('names who else wrote the message, by the address without a name, and never calls them the requester', () => {
+    expect(said(reopened, message('m2'))).toEqual([
+      'A message from Tom Reed changed the state from Waiting to Open',
+      'Un messaggio di Tom Reed ha portato il ticket dallo stato In attesa allo stato Aperto',
+    ])
+    expect(said(reopened, message('m3'))[0]).toBe('A message from desk@example.com changed the state from Waiting to Open')
+    // As once the ticket moved to another customer without its requester.
+    expect(said(reopened, message('m1'), { ...ticket, requester: null })[0]).toBe('A message from Ines Barlow changed the state from Waiting to Open')
+  })
+
+  it('does not say whose message it was when the ticket does not show it, or not yet', () => {
+    const words = [
+      'A received message changed the state from Waiting to Open',
+      'Un messaggio ricevuto ha portato il ticket dallo stato In attesa allo stato Aperto',
+    ]
+    expect(said(reopened, message(null))).toEqual(words)
+    expect(said(reopened, message('later'))).toEqual(words)
+  })
+
+  it('says the priorities and the agent who changed them', () => {
+    expect(said({ kind: 'priority', old: 'normal', new: 'high' }, nora)).toEqual([
+      'Nora changed the priority from Normal to High', 'Nora ha portato il ticket dalla priorità Normale alla priorità Alta',
+    ])
+  })
+
+  it('says the customers of a move, but no name of one outside the customer access', () => {
+    expect(said({ kind: 'customer', old: brightfield, new: oakmont }, nora)).toEqual([
+      'Nora moved the ticket from Brightfield to Oakmont', 'Nora ha spostato il ticket dal cliente Brightfield al cliente Oakmont',
+    ])
+    expect(said({ kind: 'customer', old: brightfield, new: null }, nora)).toEqual([
+      'Nora moved the ticket from Brightfield to a customer outside your customer access',
+      'Nora ha spostato il ticket dal cliente Brightfield a un cliente fuori dal tuo accesso ai clienti',
+    ])
+    expect(said({ kind: 'customer', old: null, new: oakmont }, nora)).toEqual([
+      'Nora moved the ticket to Oakmont from a customer outside your customer access',
+      'Nora ha spostato il ticket al cliente Oakmont da un cliente fuori dal tuo accesso ai clienti',
+    ])
+    expect(said({ kind: 'customer', old: null, new: null }, nora)).toEqual([
+      'Nora moved the ticket between two customers outside your customer access',
+      'Nora ha spostato il ticket tra due clienti fuori dal tuo accesso ai clienti',
+    ])
+  })
+
+  it('leaves out who made it when that is not known here, as with a core newer than the page', () => {
+    const unknown = { kind: 'something newer' } as unknown as MadeBy
+    expect(said(reopened, unknown)).toEqual([
+      'The state changed from Waiting to Open', 'Il ticket è passato dallo stato In attesa allo stato Aperto',
+    ])
+    expect(said(reopened, addon('', null))[0]).toBe('The state changed from Waiting to Open')
+    expect(said({ kind: 'priority', old: 'low', new: 'urgent' }, unknown)).toEqual([
+      'The priority changed from Low to Urgent', 'Il ticket è passato dalla priorità Bassa alla priorità Urgente',
+    ])
+    expect(said({ kind: 'customer', old: brightfield, new: oakmont }, unknown)).toEqual([
+      'The ticket moved from Brightfield to Oakmont', 'Il ticket è stato spostato dal cliente Brightfield al cliente Oakmont',
+    ])
+    expect(said({ kind: 'customer', old: brightfield, new: null }, unknown)).toEqual([
+      'The ticket moved from Brightfield to a customer outside your customer access',
+      'Il ticket è stato spostato dal cliente Brightfield a un cliente fuori dal tuo accesso ai clienti',
+    ])
+    expect(said({ kind: 'customer', old: null, new: oakmont }, unknown)).toEqual([
+      'The ticket moved to Oakmont from a customer outside your customer access',
+      'Il ticket è stato spostato al cliente Oakmont da un cliente fuori dal tuo accesso ai clienti',
+    ])
+    expect(said({ kind: 'customer', old: null, new: null }, unknown)).toEqual([
+      'The ticket moved between two customers outside your customer access',
+      'Il ticket è stato spostato tra due clienti fuori dal tuo accesso ai clienti',
+    ])
   })
 })
 
