@@ -214,9 +214,6 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
     }
   }
 
-  // Nothing yet, as while the core is asked who is signed in: a card that grew with its fields
-  // would jump, as it stands in the middle of the page.
-  if (options === undefined) return null
   return (
     <main className="center">
       <form className="sign-in" onSubmit={submit}>
@@ -232,7 +229,7 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
             {localSignIn && <p className="hint">{t('signIn.orPassword')}</p>}
           </>
         )}
-        {!localSignIn && provider === null && (
+        {options !== undefined && !localSignIn && provider === null && (
           <p className="error" role="alert">{t('signIn.noWayIn')}</p>
         )}
         {localSignIn && (
