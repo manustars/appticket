@@ -13,6 +13,7 @@ import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { PartBox } from './PartBox'
+import { onlyOfTickets } from './route'
 import { ShareCell, Verdict } from './ShareCell'
 import { MissedDeadlines, OpenByDeadline } from './SlaDeadlines'
 import { timeWords } from './slaWords'
@@ -33,7 +34,7 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
     <>
       <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
       <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
-      <InboxBox figure={answer.inbox_sorted} byTicket={Boolean(query.topic || query.priority || query.origin || query.agent)} />
+      <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />
     </>
   )
   if (!defaultSla) {

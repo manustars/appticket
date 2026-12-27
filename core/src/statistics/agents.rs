@@ -9,10 +9,12 @@ use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Filters, Reader, Span, one_moment};
+use super::{Filters, Reader, Span, complete_from, one_moment};
 use crate::error::{Result, rule};
 use crate::figures_per_agent::{self, FiguresPerAgent};
+use crate::migrations;
 use crate::roles::Permission;
+use crate::slas::written_day;
 // `ticket_counts!` expands to it.
 use crate::topics::topic_or_under;
 
@@ -42,37 +44,55 @@ pub(super) fn may_filter_on(
     }
 }
 
-/// An agent the statistics can be filtered on.
+/// An agent, as the figures that single one out name them.
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
 #[schema(as = StatisticsAgent)]
-pub struct AgentToFilterOn {
+pub struct Agent {
     id: Uuid,
     name: String,
     /// Whether they were deactivated: the closed tickets they had stay theirs.
     deactivated: bool,
 }
 
+/// By name, `only` that agent or, with none, every agent: those who are not deactivated, and the
+/// deactivated ones among `with_a_ticket`.
+async fn by_name(
+    db: &mut PgConnection,
+    only: Option<Uuid>,
+    with_a_ticket: Vec<Uuid>,
+) -> Result<Vec<Agent>> {
+    Ok(sqlx::query_as(
+        "SELECT a.id, a.name, a.deactivated_at IS NOT NULL AS deactivated FROM agents a
+         WHERE ($1::uuid IS NULL OR a.id = $1)
+           AND (a.deactivated_at IS NULL OR a.id = ANY($2))
+         ORDER BY lower(a.name), a.id",
+    )
+    .bind(only)
+    .bind(with_a_ticket)
+    .fetch_all(db)
+    .await?)
+}
+
 /// The agents `reader` can filter the statistics on, by name: none while figures per agent are off;
 /// themself; and with the permission every agent who is not deactivated, and of those who are the ones
 /// a ticket within the customer access is assigned to, which names them already.
-pub async fn agents_to_filter_on(db: &PgPool, reader: Reader<'_>) -> Result<Vec<AgentToFilterOn>> {
+pub async fn agents_to_filter_on(db: &PgPool, reader: Reader<'_>) -> Result<Vec<Agent>> {
     let mut tx = one_moment(db).await?;
     if !figures_per_agent::state(&mut *tx).await?.on {
         return Ok(Vec::new());
     }
-    let agents = sqlx::query_as(
-        "SELECT a.id, a.name, a.deactivated_at IS NOT NULL AS deactivated FROM agents a
-         WHERE a.id = $2
-            OR $3 AND (a.deactivated_at IS NULL
-                       OR a.id IN (SELECT t.assignee_id FROM tickets t
-                                   WHERE $1::uuid[] IS NULL OR t.customer_id = ANY($1)))
-         ORDER BY lower(a.name), a.id",
-    )
-    .bind(reader.access.narrowing())
-    .bind(reader.agent)
-    .bind(reader.sees_others())
-    .fetch_all(&mut *tx)
-    .await?;
+    let agents = if reader.sees_others() {
+        let with_a_ticket = sqlx::query_scalar(
+            "SELECT DISTINCT t.assignee_id FROM tickets t
+             WHERE t.assignee_id IS NOT NULL AND ($1::uuid[] IS NULL OR t.customer_id = ANY($1))",
+        )
+        .bind(reader.access.narrowing())
+        .fetch_all(&mut *tx)
+        .await?;
+        by_name(&mut tx, None, with_a_ticket).await?
+    } else {
+        by_name(&mut tx, Some(reader.agent), Vec::new()).await?
+    };
     tx.commit().await?;
     Ok(agents)
 }
@@ -88,14 +108,17 @@ pub struct LoadByAgent {
     /// The tickets assigned to nobody. Null without that permission, and when the figures are filtered
     /// on an agent.
     unassigned: Option<Load>,
+    /// The day from which the tickets resolved are complete, when the period starts earlier and a ticket
+    /// counted here is older: one resolved before is not among them. Null when none is missing.
+    #[schema(format = Date)]
+    resolved_complete_from: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsLoadOfAgent)]
 pub struct LoadOfAgent {
-    id: Uuid,
-    name: String,
-    deactivated: bool,
+    #[serde(flatten)]
+    agent: Agent,
     #[serde(flatten)]
     load: Load,
 }
@@ -176,26 +199,20 @@ pub(super) async fn load_by_agent(
     let load_of = |assignee: Option<Uuid>| loads.get(&assignee).copied().unwrap_or_default();
 
     let with_a_ticket: Vec<Uuid> = loads.keys().copied().flatten().collect();
-    let agents: Vec<AgentToFilterOn> = sqlx::query_as(
-        "SELECT a.id, a.name, a.deactivated_at IS NOT NULL AS deactivated FROM agents a
-         WHERE ($1::uuid IS NULL OR a.id = $1)
-           AND (a.deactivated_at IS NULL OR a.id = ANY($2))
-         ORDER BY lower(a.name), a.id",
-    )
-    .bind(filters.agent)
-    .bind(with_a_ticket)
-    .fetch_all(db)
-    .await?;
+    let agents = by_name(&mut *db, filters.agent, with_a_ticket).await?;
+    // Of the period alone, as these are compared with none.
+    let first = span.zone.day_at(span.starts[0])?;
+    let since = migrations::state_changes_kept_since(&mut *db).await?;
+    let complete_from = complete_from(db, &span.zone, first, reader.access, filters, since).await?;
     Ok(Some(LoadByAgent {
         agents: agents
             .into_iter()
             .map(|agent| LoadOfAgent {
                 load: load_of(Some(agent.id)),
-                id: agent.id,
-                name: agent.name,
-                deactivated: agent.deactivated,
+                agent,
             })
             .collect(),
         unassigned: filters.agent.is_none().then(|| load_of(None)),
+        resolved_complete_from: complete_from.map(written_day),
     }))
 }

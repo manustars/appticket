@@ -72,12 +72,14 @@ impl Team {
         for customer in [desk.brightfield, oakmont] {
             assigned(desk.opens(customer, "2026-03-03T09:00:00Z").await, nina).await;
         }
-        // Dora's, open; one that nobody had, resolved; and Omar's, closed.
+        // Dora's, open; two that nobody has, one resolved and one of Oakmont, open; and
+        // Omar's, closed.
         let open = desk.opens(desk.brightfield, "2026-03-03T09:00:00Z").await;
         assigned(open, dora).await;
         let nobody_s = desk.opens(desk.brightfield, "2026-03-03T09:00:00Z").await;
         desk.moves(nobody_s, &[("resolved", "2026-03-03T10:00:00Z")])
             .await;
+        desk.opens(oakmont, "2026-03-03T09:00:00Z").await;
         let closed = desk.opens(oakmont, "2026-03-03T09:00:00Z").await;
         assigned(closed, omar).await;
         let ends = [
@@ -236,7 +238,7 @@ async fn with_the_permission_every_agent_has_a_row_by_name(db: PgPool) {
             ("omar", [0, 0, 0, 1]),
         ];
         assert_eq!(rows(&answer), expected);
-        assert_eq!(load(&answer["by_agent"]["unassigned"]), [0, 0, 0, 1]);
+        assert_eq!(load(&answer["by_agent"]["unassigned"]), [1, 1, 0, 1]);
         let deactivated = answer["by_agent"]["agents"].as_array().unwrap().iter();
         let deactivated: Vec<_> = deactivated.map(|row| row["deactivated"] == true).collect();
         assert_eq!(deactivated, [false, false, false, false, true]);
@@ -343,6 +345,36 @@ async fn a_ticket_counts_for_the_agent_it_is_assigned_to_now(db: PgPool) {
     let answer = tab(&admin, "team", "").await;
     assert_eq!(rows(&answer)[0], ("dora", [1, 1, 0, 2]));
     assert_eq!(rows(&answer)[3], ("nina", [3, 2, 1, 0]));
+}
+
+/// The tickets resolved by agent are known only from when the core keeps changes of state: over a
+/// period that starts earlier the table says from which day they are complete, while one of the tickets
+/// it counts is that old. It is said of them alone, as the other figures of the tab miss nothing, and
+/// they are compared with no period before.
+#[sqlx::test]
+async fn the_tickets_resolved_by_agent_say_from_when_they_are_complete(db: PgPool) {
+    let team = Team::new(db).await;
+    // After the first of Nina's tickets was opened, and before every other.
+    team.desk
+        .keeps_changes_of_state_since("2026-03-03T07:30:00Z")
+        .await;
+    let of = async |name: &str, query: &str| {
+        let uri = format!("/api/statistics/team?{query}");
+        let answer = team.agent(name).await.get(&uri).await;
+        assert_eq!(answer["complete_from"], Value::Null, "{name} {query}");
+        answer["by_agent"].clone()
+    };
+    assert_eq!(of("marco", DAY).await, Value::Null);
+    team.turned(true).await;
+    let said = "resolved_complete_from";
+    let next_day = "from=2026-03-04&to=2026-03-04";
+    for name in ["marco", "dora", "lena", "nina"] {
+        assert_eq!(of(name, DAY).await[said], "2026-03-04", "{name}");
+        assert_eq!(of(name, next_day).await[said], Value::Null, "{name}");
+    }
+    // None of Dora's tickets is that old.
+    let of_dora = format!("{DAY}&agent={}", team.dora);
+    assert_eq!(of("marco", &of_dora).await[said], Value::Null);
 }
 
 #[sqlx::test]

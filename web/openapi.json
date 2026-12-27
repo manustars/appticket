@@ -8603,7 +8603,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted\nand the remote sessions opened in the period, each beside the period before and by its kinds. Only\nwhile figures per agent are on, also the tickets of each agent that the reading one may see: their\nown and, with the permission to see the figures of other agents, everyone's. Only\nwhat is of customers within the agent's customer access is counted: a filter on another customer\ncounts none, as one on a customer that does not exist. What is of no ticket is not counted while a\ntopic, a priority, an origin or an agent is filtered on.",
+        "summary": "The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted\nand the remote sessions opened in the period, each beside the period before and by its kinds. Only\nwhile figures per agent are on, also the tickets of each agent that the reading one may see: their\nown and, with the permission to see the figures of other agents, everyone's. Only what is of\ncustomers within the agent's customer access is counted: a filter on another customer counts none,\nas one on a customer that does not exist. What is of no ticket is not counted while a topic, a\npriority, an origin or an agent is filtered on.",
         "operationId": "statistics_team",
         "parameters": [
           {
@@ -17228,7 +17228,7 @@
       },
       "StatisticsAgent": {
         "type": "object",
-        "description": "An agent the statistics can be filtered on.",
+        "description": "An agent, as the figures that single one out name them.",
         "required": [
           "id",
           "name",
@@ -17643,6 +17643,14 @@
             },
             "description": "By name, never by a figure: the agent who reads alone or, with the permission to see the figures\nof other agents, every agent who is not deactivated, also with no ticket, and the deactivated ones\nwith a ticket counted here. Only the one the figures are filtered on, when they are."
           },
+          "resolved_complete_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day from which the tickets resolved are complete, when the period starts earlier and a ticket\ncounted here is older: one resolved before is not among them. Null when none is missing."
+          },
           "unassigned": {
             "oneOf": [
               {
@@ -17659,27 +17667,10 @@
       "StatisticsLoadOfAgent": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/StatisticsLoad"
+            "$ref": "#/components/schemas/StatisticsAgent"
           },
           {
-            "type": "object",
-            "required": [
-              "id",
-              "name",
-              "deactivated"
-            ],
-            "properties": {
-              "deactivated": {
-                "type": "boolean"
-              },
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "name": {
-                "type": "string"
-              }
-            }
+            "$ref": "#/components/schemas/StatisticsLoad"
           }
         ]
       },

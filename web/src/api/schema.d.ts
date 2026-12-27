@@ -2777,10 +2777,10 @@ export interface paths {
          * The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
          *     and the remote sessions opened in the period, each beside the period before and by its kinds. Only
          *     while figures per agent are on, also the tickets of each agent that the reading one may see: their
-         *     own and, with the permission to see the figures of other agents, everyone's. Only
-         *     what is of customers within the agent's customer access is counted: a filter on another customer
-         *     counts none, as one on a customer that does not exist. What is of no ticket is not counted while a
-         *     topic, a priority, an origin or an agent is filtered on.
+         *     own and, with the permission to see the figures of other agents, everyone's. Only what is of
+         *     customers within the agent's customer access is counted: a filter on another customer counts none,
+         *     as one on a customer that does not exist. What is of no ticket is not counted while a topic, a
+         *     priority, an origin or an agent is filtered on.
          */
         get: operations["statistics_team"];
         put?: never;
@@ -5934,7 +5934,7 @@ export interface components {
             /** @enum {string} */
             kind: "addon";
         };
-        /** @description An agent the statistics can be filtered on. */
+        /** @description An agent, as the figures that single one out name them. */
         StatisticsAgent: {
             /** @description Whether they were deactivated: the closed tickets they had stay theirs. */
             deactivated: boolean;
@@ -6142,14 +6142,15 @@ export interface components {
              *     with a ticket counted here. Only the one the figures are filtered on, when they are.
              */
             agents: components["schemas"]["StatisticsLoadOfAgent"][];
+            /**
+             * Format: date
+             * @description The day from which the tickets resolved are complete, when the period starts earlier and a ticket
+             *     counted here is older: one resolved before is not among them. Null when none is missing.
+             */
+            resolved_complete_from?: string | null;
             unassigned?: components["schemas"]["StatisticsLoad"] | null;
         };
-        StatisticsLoadOfAgent: components["schemas"]["StatisticsLoad"] & {
-            deactivated: boolean;
-            /** Format: uuid */
-            id: string;
-            name: string;
-        };
+        StatisticsLoadOfAgent: components["schemas"]["StatisticsAgent"] & components["schemas"]["StatisticsLoad"];
         /** @description A deadline missed in the period. */
         StatisticsMissedDeadline: {
             /** @description Whether that is by the clock. */

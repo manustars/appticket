@@ -779,17 +779,20 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - The figures of an agent are those of the tickets assigned to them when the figures are read, whoever
   wrote on them, resolved them, sorted their messages, decided on their proposals or opened their
   remote sessions. What is on no ticket is no agent's.
-- The filter by agent applies to the whole page. It offers every agent themself and, to who has the
-  permission, every agent who is not deactivated and the deactivated ones that a ticket within the
-  customer access is still assigned to. Without the permission a filter on any other agent is refused,
-  in the same words whether they exist or not; so is any filter on an agent, whatever the role, while
-  figures per agent are off. With the permission, a filter on an agent who does not exist counts
-  nothing, as one on a deactivated agent with no such ticket.
+- The filter by agent applies to the whole page: every figure is then of that agent's tickets, how
+  long the first response and the solution took and the deadlines met and missed included. It offers
+  every agent themself and, to who has the permission, every agent who is not deactivated and the
+  deactivated ones that a ticket within the customer access is still assigned to. Without the
+  permission a filter on any other agent is refused, in the same words whether they exist or not; so
+  is any filter on an agent, whatever the role, while figures per agent are off. With the
+  permission, a filter on an agent who does not exist counts nothing, as one on a deactivated agent
+  with no such ticket.
 - The Team tab tells of each agent how many tickets they have open now, of these how many wait for the
   help desk and how many are waiting, and how many resolved in the period. An agent without the
   permission sees their own row alone; one with it a row for every agent who is not deactivated, also
-  with no ticket, for the deactivated ones with a ticket counted, and for the unassigned tickets. No
-  time is told by agent.
+  with no ticket, for the deactivated ones with a ticket counted, and for the unassigned tickets. The
+  table tells no time. It says from which day the tickets resolved are complete, as said above, by the
+  period alone.
 - Agents are never ranked: no figure orders them from best to worst. They are in the order of their
   names.
 - An export is made by the core, one row per ticket, under the same rules as the page it comes

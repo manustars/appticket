@@ -283,8 +283,8 @@ of their customer access.
 _Avoid_: Analytics, metrics, dashboard, KPI
 
 **Figures per agent**:
-Statistics that single out an agent, such as the tickets each one resolved; they are off until
-the help desk turns them on.
+Statistics that single out an agent, such as the tickets assigned to each one; they are off
+until the help desk turns them on.
 _Avoid_: Agent performance, productivity, ranking, leaderboard
 
 ## What tickets refer to

@@ -13,7 +13,7 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
 use crate::statistics::{
-    self, AgentToFilterOn, Asked, CustomersFigures, Filters, Hours, Overview, Reader, SlaFigures,
+    self, Agent, Asked, CustomersFigures, Filters, Hours, Overview, Reader, SlaFigures,
     TeamFigures, TimesFigures,
 };
 use crate::tickets::{Priority, TicketOrigin};
@@ -308,10 +308,10 @@ async fn statistics_customers(
 /// The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
 /// and the remote sessions opened in the period, each beside the period before and by its kinds. Only
 /// while figures per agent are on, also the tickets of each agent that the reading one may see: their
-/// own and, with the permission to see the figures of other agents, everyone's. Only
-/// what is of customers within the agent's customer access is counted: a filter on another customer
-/// counts none, as one on a customer that does not exist. What is of no ticket is not counted while a
-/// topic, a priority, an origin or an agent is filtered on.
+/// own and, with the permission to see the figures of other agents, everyone's. Only what is of
+/// customers within the agent's customer access is counted: a filter on another customer counts none,
+/// as one on a customer that does not exist. What is of no ticket is not counted while a topic, a
+/// priority, an origin or an agent is filtered on.
 #[utoipa::path(get, path = "/api/statistics/team", tag = "statistics",
     params(StatisticsFilter),
     responses((status = OK, body = TeamFigures), (status = BAD_REQUEST, body = Problem),
@@ -346,11 +346,11 @@ async fn statistics_team(
 /// the agent who asks and, with the permission to see the figures of other agents, every agent who is
 /// not deactivated and the deactivated ones a ticket within the customer access is assigned to.
 #[utoipa::path(get, path = "/api/statistics/agents", tag = "statistics",
-    responses((status = OK, body = Vec<AgentToFilterOn>), (status = UNAUTHORIZED, body = Problem)))]
+    responses((status = OK, body = Vec<Agent>), (status = UNAUTHORIZED, body = Problem)))]
 async fn statistics_agents(
     State(state): State<AppState>,
     agent: SignedIn,
-) -> Result<Json<Vec<AgentToFilterOn>>, ApiError> {
+) -> Result<Json<Vec<Agent>>, ApiError> {
     Ok(Json(
         statistics::agents_to_filter_on(&state.db, reader(&agent)).await?,
     ))

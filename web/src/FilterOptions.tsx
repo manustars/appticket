@@ -1,7 +1,7 @@
 // The options of the selects that narrow a page to a customer, a topic or an agent, those with only a past
 // apart from the others: an offboarded customer keeps its tickets and assets, a retired topic its tickets and
-// a deactivated agent the closed ones, so they can be picked too. What the address asks for and the list does not have, as a customer outside the
-// agent's customer access, has an option of its own, called `unknown`.
+// a deactivated agent the closed ones, so they can be picked too. What the address asks for and the list does
+// not have, as a customer outside the agent's customer access, has an option of its own, called `unknown`.
 import type { CustomerSummary, StatisticsAgent, Topic } from './api/client'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
