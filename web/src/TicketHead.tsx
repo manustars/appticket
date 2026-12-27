@@ -1,5 +1,6 @@
-// The top of the open ticket on the bench: what it is of, the band that says whose turn it is, and
-// the compact controls that change it (.turn-band and .ticket-controls in index.css).
+// The top of the open ticket on the bench: what it is of, the band that says whose turn it is, its
+// deadline, and the compact controls that change it (.turn-band, .ticket-deadline and
+// .ticket-controls in index.css).
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
   getSlaSettings,
@@ -13,11 +14,13 @@ import {
 } from './api/client'
 import { CompactSelect } from './CompactSelect'
 import { dayIn } from './dates'
+import { ticketDeadline } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { isLongWait, turnWords, whenWords } from './queue'
 import { customerHref, ticketHref } from './route'
 import { useSession } from './session'
+import { StandingIcon } from './StandingTag'
 import { TicketStateMark } from './StateMark'
 import { mayAssign as mayAssignTo, type Change } from './ticketChanges'
 import { TopicPath, TopicPicker } from './TopicPicker'
@@ -87,6 +90,17 @@ export function TurnBand({ ticket, now, write, onWrite }: {
         </div>
       )}
     </div>
+  )
+}
+
+/** The ticket's nearest deadline, or why there is none to come, with the time its SLA gives its priority. */
+export function DeadlineLine({ ticket, now }: { ticket: TicketDetail; now: number }) {
+  const { standing, words, sla } = ticketDeadline(ticket, now, useI18n())
+  return (
+    <p className={standing ? `ticket-deadline ${standing}` : 'ticket-deadline'}>
+      {standing && <StandingIcon standing={standing} />}
+      <span>{standing ? <strong>{words}</strong> : words}{sla && <> <span className="muted">{sla}</span></>}</span>
+    </p>
   )
 }
 

@@ -863,6 +863,8 @@ fn the_specification_describes_the_sla_and_the_deadlines_for_agents() {
     let required = schemas["TicketDeadline"]["required"].as_array().unwrap();
     assert!(required.contains(&json!("nearest")), "{required:?}");
     assert!(!required.contains(&json!("due_at")), "{required:?}");
+    let required = schemas["TicketSla"]["required"].as_array().unwrap();
+    assert!(required.contains(&json!("times")), "{required:?}");
     for schema in [
         &schemas["AgentTicket"]["allOf"][1],
         &schemas["TicketSummary"],
@@ -2019,6 +2021,54 @@ async fn a_change_of_priority_takes_the_ticket_s_sla_as_it_reads(db: PgPool) {
     assert_eq!(desk.stands(number).await, edited);
     desk.gives(without, "high").await;
     assert_eq!(desk.stands(without).await, "no SLA");
+}
+
+/// A ticket's SLA is given with the times it gives the ticket's priority, as the version the ticket
+/// took reads: whatever was edited since, until the priority changes. An agent limited to some
+/// customers reads them on the tickets of those alone.
+#[sqlx::test]
+async fn a_ticket_s_sla_says_the_times_of_its_priority(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    let mut content = office_hours();
+    content["times"]["low"] = json!({});
+    content["times"]["high"] = json!({"solution": {"amount": 6, "unit": "hours"},
+                                      "at_all_hours": true});
+    let standard = make(&desk.admin, "Standard", content.clone()).await;
+    let number = desk.opens(desk.brightfield).await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let elsewhere = desk.opens(oakmont).await;
+    let only = CustomerAccess::Only([desk.brightfield].into());
+    let limited = agent_with(&db, "lin@northgate.test", &[], &only)
+        .await
+        .in_state(desk.state.clone());
+    content["times"]["normal"]["solution"] = json!({"amount": 1, "unit": "hours"});
+    desk.edits(&standard, content).await;
+
+    let times = async || {
+        // The row of the list says the same.
+        stands(&limited, number).await;
+        limited.get(&format!("/api/tickets/{number}")).await["sla"]["times"].clone()
+    };
+    let four_hours = json!({"amount": 4, "unit": "hours"});
+    let three_days = json!({"amount": 3, "unit": "working_days"});
+    let normal = json!({"first_response": four_hours, "solution": three_days,
+                        "at_all_hours": false});
+    assert_eq!(times().await, normal);
+    let high = json!({"first_response": null, "solution": {"amount": 6, "unit": "hours"},
+                      "at_all_hours": true});
+    desk.gives(number, "high").await;
+    assert_eq!(times().await, high);
+    let none = json!({"first_response": null, "solution": null, "at_all_hours": false});
+    desk.gives(number, "low").await;
+    assert_eq!(times().await, none);
+    desk.gives(number, "normal").await;
+    let one_hour = json!({"amount": 1, "unit": "hours"});
+    assert_eq!(times().await["solution"], one_hour);
+
+    let uri = format!("/api/tickets/{elsewhere}");
+    limited
+        .does("GET", &uri, json!({}), StatusCode::NOT_FOUND)
+        .await;
 }
 
 /// A priority the SLA gives no time for leaves the ticket without a deadline, but for one missed

@@ -328,6 +328,13 @@ describe('the open ticket as its page has just read it, on the queue', () => {
     expect(open.open?.rows.at(-1)).toMatchObject({ number: 4, waiting_reason: null, agreed_date: null })
   })
 
+  it('takes its deadlines and its SLA as they are now', () => {
+    const times = { first_response: null, solution: { amount: 4, unit: 'hours' as const }, at_all_hours: false }
+    const sla = { id: 's', name: 'Standard', version: 2, times }
+    const deadlines = [{ kind: 'solution' as const, state: 'running' as const, due_at: ago(-4 * hour), nearest: true }]
+    expect(withTicket(readings, page(row(3, 'open', 3 * hour), { sla, deadlines })).open?.rows[0]).toMatchObject({ sla, deadlines })
+  })
+
   it('loses the assignee it no longer has', () => {
     const held: Readings = { open: { rows: [{ ...row(3, 'open'), assignee_name: 'Marco Reyes' }], next: null } }
     expect(withTicket(held, page(row(3, 'open'))).open?.rows[0].assignee_name).toBe(null)

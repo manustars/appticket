@@ -436,6 +436,27 @@ impl PriorityTimes {
     }
 }
 
+/// The times of a priority as a version of an SLA keeps them (`sla_version_times`).
+#[derive(sqlx::FromRow)]
+struct TimesRow {
+    first_response_amount: Option<i32>,
+    first_response_unit: Option<Unit>,
+    solution_amount: Option<i32>,
+    solution_unit: Option<Unit>,
+    at_all_hours: bool,
+}
+
+impl From<TimesRow> for PriorityTimes {
+    fn from(row: TimesRow) -> PriorityTimes {
+        let first_response = row.first_response_amount.zip(row.first_response_unit);
+        PriorityTimes {
+            first_response: first_response.map(Amount::of),
+            solution: row.solution_amount.zip(row.solution_unit).map(Amount::of),
+            at_all_hours: row.at_all_hours,
+        }
+    }
+}
+
 /// The times of an SLA, by priority. A priority left out has no time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = SlaTimes)]
@@ -751,16 +772,14 @@ pub(crate) async fn contents(
     .bind(versions)
     .fetch_all(&mut *db)
     .await?;
-    type TimesRow = (
-        Uuid,
-        Priority,
-        Option<i32>,
-        Option<Unit>,
-        Option<i32>,
-        Option<Unit>,
-        bool,
-    );
-    let times: Vec<TimesRow> = sqlx::query_as(
+    #[derive(sqlx::FromRow)]
+    struct OfPriority {
+        version_id: Uuid,
+        priority: Priority,
+        #[sqlx(flatten)]
+        times: TimesRow,
+    }
+    let times: Vec<OfPriority> = sqlx::query_as(
         "SELECT version_id, priority, first_response_amount, first_response_unit,
                 solution_amount, solution_unit, at_all_hours
          FROM sla_version_times WHERE version_id = ANY($1)",
@@ -790,21 +809,16 @@ pub(crate) async fn contents(
             });
         }
     }
-    for (version, priority, first_amount, first_unit, solution_amount, solution_unit, all) in times
-    {
-        if let Some(content) = contents.get_mut(&version) {
-            *content.times.of_mut(priority) = PriorityTimes {
-                first_response: first_amount.zip(first_unit).map(Amount::of),
-                solution: solution_amount.zip(solution_unit).map(Amount::of),
-                at_all_hours: all,
-            };
+    for row in times {
+        if let Some(content) = contents.get_mut(&row.version_id) {
+            *content.times.of_mut(row.priority) = row.times.into();
         }
     }
     Ok(contents)
 }
 
 /// The SLA a ticket took, in the version it took.
-#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TicketSla {
     pub id: Uuid,
     /// Its name now.
@@ -812,6 +826,9 @@ pub struct TicketSla {
     /// The number of the version the ticket took: what the SLA said then holds for the ticket,
     /// whatever was edited since, until its priority changes or it moves to another customer.
     pub version: i32,
+    /// The times that version gives the ticket's priority. A time given is no deadline by itself:
+    /// a ticket an agent opened by hand has none of the first response, for one.
+    pub times: PriorityTimes,
 }
 
 /// The SLA of each of `tickets` that has one.
@@ -819,14 +836,20 @@ pub async fn of_tickets(db: &PgPool, tickets: &[Uuid]) -> Result<HashMap<Uuid, T
     #[derive(sqlx::FromRow)]
     struct Row {
         ticket_id: Uuid,
+        id: Uuid,
+        name: String,
+        version: i32,
         #[sqlx(flatten)]
-        sla: TicketSla,
+        times: TimesRow,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT t.id AS ticket_id, s.id, s.name, v.number AS version
+        "SELECT t.id AS ticket_id, s.id, s.name, v.number AS version,
+                g.first_response_amount, g.first_response_unit, g.solution_amount, g.solution_unit,
+                coalesce(g.at_all_hours, false) AS at_all_hours
          FROM tickets t
          JOIN sla_versions v ON v.id = t.sla_version_id
          JOIN slas s ON s.id = v.sla_id
+         LEFT JOIN sla_version_times g ON g.version_id = v.id AND g.priority = t.priority
          WHERE t.id = ANY($1)",
     )
     .bind(tickets)
@@ -834,7 +857,15 @@ pub async fn of_tickets(db: &PgPool, tickets: &[Uuid]) -> Result<HashMap<Uuid, T
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| (row.ticket_id, row.sla))
+        .map(|row| {
+            let sla = TicketSla {
+                id: row.id,
+                name: row.name,
+                version: row.version,
+                times: row.times.into(),
+            };
+            (row.ticket_id, sla)
+        })
         .collect())
 }
 

@@ -353,8 +353,7 @@ export const turnWords = (ticket: Turn, now: number, locale: Locale, t: I18n['t'
  * turn is the same, else where the order of the bench puts it in the group of its state. It leaves
  * the queue where that state is not asked for, and where its place is after the last row of a group
  * with more to read, as it would when read again. A problem of its assets, which only the list says,
- * and its SLA and deadlines, which no row shows yet, stay as the row had them. A ticket the queue has
- * no row for changes nothing: whether it belongs there is the core's to say. Nor does one read before
+ * stays as the row had it. A ticket the queue has no row for changes nothing: whether it belongs there is the core's to say. Nor does one read before
  * its row was, which the row is newer than: so the same call puts the ticket back over an older answer
  * that lands after it.
  */
@@ -378,6 +377,8 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     requester_departed: ticket.requester?.departed ?? false,
     assignee_name: ticket.assignee?.name ?? null,
     sites: ticket.sites,
+    sla: ticket.sla,
+    deadlines: ticket.deadlines,
     turn_since: ticket.turn_since,
     updated_at: ticket.updated_at,
   }

@@ -558,6 +558,11 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - The nearest deadline of a ticket is, of those that have not ended, the one due first, also once
   it is missed; when both are due at the same instant it is the first response's. One that is
   stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
+- The bench tells how much is left until a deadline at risk, and how late a missed one is, by the
+  clock, so that the words stay right as time passes; the statistics count lateness in the hours of
+  the SLA. Whether a deadline is at risk or missed is the core's to say. Between two readings the
+  agent's clock can only show as missed one whose due instant it is past, never take back one the
+  core says is missed.
 - A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
   priority, a move, a reopening.
 - Closing a ticket without resolving it, or one nobody replied to, ends the deadlines that have not
