@@ -3,9 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
   getSlaSettings,
-  setAssignee,
   setPriority,
-  setState,
   setTopic,
   type AgentEntry,
   type Priority,
@@ -21,8 +19,10 @@ import { isLongWait, turnWords, whenWords } from './queue'
 import { customerHref, ticketHref } from './route'
 import { useSession } from './session'
 import { TicketStateMark } from './StateMark'
+import { mayAssign as mayAssignTo, type Change } from './ticketChanges'
 import { TopicPath, TopicPicker } from './TopicPicker'
 import { useLoad } from './useAction'
+import { useShortcuts } from './useShortcuts'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
@@ -48,7 +48,8 @@ export function TicketAbout({ ticket }: { ticket: TicketDetail }) {
 /**
  * Whose turn it is on the ticket and since when, in the words and from the instant its row on the
  * queue has, with the exact time within reach of the keyboard, which a row cannot give. `write`
- * says what the agent may write now, as the composer does; null where there is no composer.
+ * says what the agent may write now, as the composer does; null where there is no composer. R and N
+ * do what the two buttons do, and nothing while a button cannot be pressed.
  */
 export function TurnBand({ ticket, now, write, onWrite }: {
   ticket: TicketDetail
@@ -61,6 +62,10 @@ export function TurnBand({ ticket, now, write, onWrite }: {
   const { t, rich, locale } = useI18n()
   const { key, time } = turnWords(ticket, now, locale, t)
   const open = ticket.state === 'open'
+  useShortcuts({
+    r: write?.reply ? () => onWrite('reply') : undefined,
+    n: write?.note ? () => onWrite('note') : undefined,
+  })
   return (
     <div className={isLongWait(ticket, now) ? 'turn-band long' : 'turn-band'}>
       <p>
@@ -73,8 +78,12 @@ export function TurnBand({ ticket, now, write, onWrite }: {
       </p>
       {write && (
         <div className="turn-actions">
-          <button type="button" disabled={!write.reply} onClick={() => onWrite('reply')}>{t('bench.band.reply')}</button>
-          <button type="button" disabled={!write.note} onClick={() => onWrite('note')}>{t('bench.band.note')}</button>
+          <button type="button" disabled={!write.reply} aria-keyshortcuts="R" onClick={() => onWrite('reply')}>
+            {t('bench.band.reply')}<kbd aria-hidden="true">{t('key.r')}</kbd>
+          </button>
+          <button type="button" disabled={!write.note} aria-keyshortcuts="N" onClick={() => onWrite('note')}>
+            {t('bench.band.note')}<kbd aria-hidden="true">{t('key.n')}</kbd>
+          </button>
         </div>
       )}
     </div>
@@ -86,7 +95,7 @@ export function TurnBand({ ticket, now, write, onWrite }: {
  * has: a change refused leaves it so. Waiting, chosen, asks what the ticket waits for before
  * anything changes. Only what the agent's role allows can be changed, and nothing on a closed ticket.
  */
-export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOut }: {
+export function TicketControls({ ticket, now, agents, busy, onChange, onUndoableChange, onSignedOut }: {
   ticket: TicketDetail
   /** The instant that says which day today is. */
   now: number
@@ -96,22 +105,17 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
   busy: boolean
   /** Runs a change and reads the ticket again; resolves to whether the core took it. */
   onChange: (change: () => Promise<void>) => Promise<boolean>
+  /** The same for a change of state or of assignee, which a toast then names and offers to undo. */
+  onUndoableChange: (change: Change) => Promise<boolean>
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
-  const { agent, can } = useSession()
+  const session = useSession()
   const { number, topic } = ticket
-  const canWork = can('tickets.work')
+  const canWork = session.can('tickets.work')
   const closed = ticket.state === 'closed'
   const assigneeId = ticket.assignee?.id ?? null
-  /**
-   * Whether the agent may make `target` the assignee (null: nobody). Taking the ticket, or giving
-   * back one's own, is working on it; anything else is assigning it to others.
-   */
-  const mayAssign = (target: string | null) => {
-    const own = target === null ? assigneeId === null || assigneeId === agent.id : target === agent.id
-    return can(own ? 'tickets.work' : 'tickets.assign')
-  }
+  const mayAssign = (target: string | null) => mayAssignTo(target, assigneeId, session)
   // The agents the role lets the agent pick, and the current assignee whoever it is.
   const assignable = agents.filter((a) => a.id === assigneeId || mayAssign(a.id))
   const canChangeAssignee = mayAssign(null) || agents.some((a) => a.id !== assigneeId && mayAssign(a.id))
@@ -131,7 +135,7 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
     setAsking(state === 'waiting')
     if (state === 'waiting') return
     if (state === 'closed' && !window.confirm(t('ticket.confirmClose', { number }))) return
-    void onChange(() => setState(number, { state }))
+    void onUndoableChange({ state: { state } })
   }
 
   return (
@@ -147,7 +151,7 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
           {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
         </CompactSelect>
         <CompactSelect label={t('ticket.assignee')} value={assigneeId ?? ''} disabled={closed || !canChangeAssignee}
-          busy={busy} onChange={(id) => void onChange(() => setAssignee(number, id || null))}>
+          busy={busy} onChange={(id) => void onUndoableChange({ assignee: agents.find((a) => a.id === id) ?? null })}>
           {(assigneeId === null || mayAssign(null)) && <option value="">{t('ticket.unassigned')}</option>}
           {/* The current assignee stays visible even before the agents list arrives. */}
           {ticket.assignee && !agents.some((a) => a.id === assigneeId) && (
@@ -170,7 +174,7 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onSignedOu
         <WaitingQuestion now={now} busy={busy} onSignedOut={onSignedOut} onCancel={endQuestion}
           onAnswer={async (reason, date) => {
             const change = { state: 'waiting' as const, waiting_reason: reason, agreed_date: date }
-            if (await onChange(() => setState(number, change))) endQuestion()
+            if (await onUndoableChange({ state: change })) endQuestion()
           }} />
       )}
     </>

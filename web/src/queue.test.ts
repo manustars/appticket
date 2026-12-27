@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
-  withoutBarFilters, withPage, withTicket, type Readings,
+  changedGroup, chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
+  withoutBarFilters, withPage, withTicket, type Group, type Readings,
 } from './queue'
 import { parseRoute, ticketsHref, type TicketFilters } from './route'
 import type { Catalog } from './i18n/catalog'
@@ -550,5 +550,72 @@ describe('what an empty queue says', () => {
     for (const asked of ['customer=c1', 'assignee=me&customer=c1', 'assignee=none&customer=c1']) {
       expect(says(asked)).toEqual(says(`state=all&${asked}`).map((words, language) => words + closed[language]))
     }
+  })
+})
+
+describe('the row the keys go to', () => {
+  const groups: Group[] = [
+    { name: 'open', rows: [row(1, 'open'), row(2, 'open')], more: null },
+    { name: 'waiting', rows: [], more: null },
+    { name: 'resolved', rows: [row(3, 'resolved'), row(4, 'resolved')], more: null },
+  ]
+  /** The ticket gone to from `from`, or what is read on first. */
+  const goes = (from: Parameters<typeof step>[1], by: 1 | -1, among = groups) => {
+    const to = step(among, from, by)
+    return to && ('open' in to ? to.open.number : to.read)
+  }
+
+  it('is the one after or before the open ticket, across groups and over an empty one', () => {
+    expect(goes({ ticket: 1, place: 0 }, 1)).toBe(2)
+    expect(goes({ ticket: 2, place: 1 }, 1)).toBe(3)
+    expect(goes({ ticket: 3, place: 2 }, -1)).toBe(2)
+  })
+
+  it('is none past the ends', () => {
+    expect(goes({ ticket: 4, place: 3 }, 1)).toBeNull()
+    expect(goes({ ticket: 1, place: 0 }, -1)).toBeNull()
+    expect(goes({ ticket: null, place: null }, 1, [])).toBeNull()
+  })
+
+  it('waits for the rest of a group that is not read whole, rather than going over it', () => {
+    const [first, ...others] = groups
+    const partly = [{ ...first, more: 'open' as const }, ...others]
+    expect(goes({ ticket: 1, place: 0 }, 1, partly)).toBe(2)
+    expect(goes({ ticket: 2, place: 1 }, 1, partly)).toBe('open')
+    expect(goes({ ticket: 3, place: 2 }, -1, partly)).toBe(2)
+  })
+
+  it('is the first one down when the open ticket never had a row, and none up', () => {
+    expect(goes({ ticket: 9, place: null }, 1)).toBe(1)
+    expect(goes({ ticket: null, place: null }, 1)).toBe(1)
+    expect(goes({ ticket: 9, place: null }, -1)).toBeNull()
+  })
+
+  it('is the one that took the place of the open ticket, or the one before it, when it left the queue', () => {
+    expect(goes({ ticket: 9, place: 1 }, 1)).toBe(2)
+    expect(goes({ ticket: 9, place: 1 }, -1)).toBe(1)
+    expect(goes({ ticket: 9, place: 0 }, -1)).toBeNull()
+    // It was the last: nothing is after it.
+    expect(goes({ ticket: 9, place: 4 }, 1)).toBeNull()
+    expect(goes({ ticket: 9, place: 4 }, -1)).toBe(4)
+  })
+
+  it('goes by the row the ticket has now, not by where it was', () => {
+    expect(goes({ ticket: 3, place: 0 }, 1)).toBe(4)
+  })
+})
+
+describe('the rows that changed group', () => {
+  const inGroups = (open: number[], resolved: number[]): Group[] => [
+    { name: 'open', rows: open.map((number) => row(number, 'open')), more: null },
+    { name: 'resolved', rows: resolved.map((number) => row(number, 'resolved')), more: null },
+  ]
+
+  it('are those in another group than before', () => {
+    expect(changedGroup(inGroups([1, 2], [3]), inGroups([1], [2, 3]))).toEqual([2])
+  })
+
+  it('are none when a row comes, goes or changes place in its group', () => {
+    expect(changedGroup(inGroups([1, 2], [3]), inGroups([2, 1, 4], []))).toEqual([])
   })
 })

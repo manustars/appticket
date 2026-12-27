@@ -81,8 +81,18 @@ export interface Messages {
   "key.down": { plural: false; placeholders: never; tags: never }
   "key.enter": { plural: false; placeholders: never; tags: never }
   "key.escape": { plural: false; placeholders: never; tags: never }
+  "key.question": { plural: false; placeholders: never; tags: never }
+  "key.j": { plural: false; placeholders: never; tags: never }
+  "key.k": { plural: false; placeholders: never; tags: never }
+  "key.r": { plural: false; placeholders: never; tags: never }
+  "key.n": { plural: false; placeholders: never; tags: never }
   "shortcuts.title": { plural: false; placeholders: never; tags: never }
   "shortcuts.everywhere": { plural: false; placeholders: never; tags: never }
+  "shortcuts.onBench": { plural: false; placeholders: never; tags: never }
+  "shortcuts.next": { plural: false; placeholders: never; tags: never }
+  "shortcuts.previous": { plural: false; placeholders: never; tags: never }
+  "shortcuts.reply": { plural: false; placeholders: never; tags: never }
+  "shortcuts.note": { plural: false; placeholders: never; tags: never }
   "shortcuts.inPanel": { plural: false; placeholders: never; tags: never }
   "shortcuts.inComposer": { plural: false; placeholders: never; tags: never }
   "shortcuts.move": { plural: false; placeholders: never; tags: never }
@@ -283,6 +293,21 @@ export interface Messages {
   "bench.group.orMore": { plural: false; placeholders: "count"; tags: never }
   "bench.group.none": { plural: false; placeholders: never; tags: never }
   "bench.more": { plural: false; placeholders: never; tags: never }
+  "bench.keys.move": { plural: false; placeholders: never; tags: never }
+  "bench.keys.reply": { plural: false; placeholders: never; tags: never }
+  "bench.keys.note": { plural: false; placeholders: never; tags: never }
+  "bench.keys.all": { plural: false; placeholders: never; tags: never }
+  "toast.withButton": { plural: false; placeholders: "action"; tags: never }
+  "undo.label": { plural: false; placeholders: never; tags: never }
+  "undo.state": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.closed": { plural: false; placeholders: "number"; tags: never }
+  "undo.assigned": { plural: false; placeholders: "name" | "number"; tags: never }
+  "undo.unassigned": { plural: false; placeholders: "number"; tags: never }
+  "undo.stateBack": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.assignedBack": { plural: false; placeholders: "name" | "number"; tags: never }
+  "undo.unassignedBack": { plural: false; placeholders: "number"; tags: never }
+  "undo.changedSince": { plural: false; placeholders: "number"; tags: never }
+  "undo.failed": { plural: false; placeholders: "error" | "number"; tags: never }
   "bench.loading": { plural: false; placeholders: never; tags: never }
   "bench.noTicket": { plural: false; placeholders: never; tags: never }
   "bench.row.for": { plural: false; placeholders: "wait"; tags: never }

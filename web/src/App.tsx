@@ -24,6 +24,7 @@ import { AssetPage } from './AssetPage'
 import { Bar } from './Bar'
 import { Bench } from './Bench'
 import { CustomerPage, Customers } from './Customers'
+import type { FindOpen } from './Find'
 import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
@@ -51,6 +52,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { RequesterPage } from './Requester'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
+import { useUndo } from './useUndo'
 
 function App() {
   // undefined: still asking the core; null: nobody signed in.
@@ -296,7 +298,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const [newTicket, setNewTicket] = useState(0)
   if (newTicket > 0 && !onList && route.view !== 'ticket') setNewTicket(0)
   const askNewTicket = useCallback((open: boolean) => setNewTicket((asked) => (open ? asked + 1 : 0)), [])
-  // Where the panel that finds things leads: the page's start says its name and takes the keyboard,
+  const [find, setFind] = useState<FindOpen>(null)
+  // Where the panel that finds things leads, and the key for the next ticket where the queue is not shown: the page's start says its name and takes the keyboard,
   // as the control that had it may be gone with the page before.
   const [ledTo, setLedTo] = useState('')
   const pageStart = useRef<HTMLParagraphElement>(null)
@@ -373,6 +376,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   usePoll(refresh)
 
   const changed = useCallback(() => void refresh(), [refresh])
+  const undo = useUndo(session, changed, onSignedOut)
   // Held in state, not a ref: pages draw their head once the shell's element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
 
@@ -382,7 +386,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
         <>
           <Bar section={sectionOf(route)} accountCurrent={route.view === 'account'} listHref={listHref}
             tickets={tickets?.length ?? null} inbox={inbox?.length ?? null}
-            onAction={(action) => actions[action]()} onOpen={open} onLeave={leave} onSignedOut={onSignedOut} />
+            find={find} onFind={setFind} onAction={(action) => actions[action]()} onOpen={open} onLeave={leave} onSignedOut={onSignedOut} />
           <main>
             {/* Not the page itself, which a press on any of its words would then focus; empty again
                 once the keyboard goes on, as the page has its own heading. */}
@@ -421,7 +425,9 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 // The list's address and a ticket's are the same bench: going from one to the other
                 // keeps the queue as it is read and the ticket as it is open.
                 <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
-                  inbox={inbox?.length ?? null} newTicket={newTicket} onNewTicket={askNewTicket} onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
+                  inbox={inbox?.length ?? null} newTicket={newTicket} onNewTicket={askNewTicket} onFilters={changeFilters}
+                  onOpen={open} onShortcuts={() => setFind('shortcuts')} undoing={undo.undoing} onUndoable={undo.changed}
+                  onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>
           </main>

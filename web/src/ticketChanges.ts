@@ -1,0 +1,67 @@
+// The two changes of a ticket that can be undone, its state and its assignee, in their parts that
+// ask the core nothing: who may make them, what undoing one puts back, and whether the ticket is
+// still as the change left it (useUndo.ts runs them).
+import type { StateChange, TicketDetail } from './api/client'
+import type { Session } from './session'
+
+/** Whose a ticket is, by id and name; null for nobody. */
+export type Assignee = { id: string; name: string } | null
+
+/** A change of state, as the core is asked for it, or of assignee. */
+export type Change = { state: StateChange } | { assignee: Assignee }
+
+/** What a ticket has of what these changes change. */
+export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'turn_since' | 'assignee'>
+
+/**
+ * Whether the agent may make `to` the assignee of a ticket that has `now` (each by id, null for
+ * nobody). Taking the ticket, or giving back one's own, is working on it; anything else is
+ * assigning it to others.
+ */
+export function mayAssign(to: string | null, now: string | null, { agent, can }: { agent: { id: string }; can: Session['can'] }): boolean {
+  const own = to === null ? now === null || now === agent.id : to === agent.id
+  return can(own ? 'tickets.work' : 'tickets.assign')
+}
+
+/** Whether the ticket has what `change` asks for. */
+const has = (ticket: Standing, change: Change): boolean => ('state' in change
+  ? ticket.state === change.state.state
+    && (ticket.waiting_reason ?? null) === (change.state.waiting_reason ?? null)
+    && (ticket.agreed_date ?? null) === (change.state.agreed_date ?? null)
+  : (ticket.assignee?.id ?? null) === (change.assignee?.id ?? null))
+
+/**
+ * The change that puts back what the ticket had `before` this one, or null where there is none to
+ * offer: closing is final, an assignee can be one the agent's role does not let them put back, as
+ * who only works tickets and took one from another agent, and what the ticket had already, by
+ * somebody else's change, was not changed.
+ */
+export function undoOf(change: Change, before: Standing, session: Parameters<typeof mayAssign>[2]): Change | null {
+  if (has(before, change)) return null
+  if ('state' in change) {
+    if (change.state.state === 'closed') return null
+    const { state, waiting_reason = null, agreed_date = null } = before
+    return { state: { state, waiting_reason, agreed_date } }
+  }
+  const to = before.assignee ?? null
+  return mayAssign(to?.id ?? null, change.assignee?.id ?? null, session) ? { assignee: to } : null
+}
+
+/** What a change left on the ticket. */
+export interface Left {
+  change: Change
+  /** Since when the turn the change began is on; null when not known. */
+  turnSince: string | null
+}
+
+/** What `change` left, by the ticket as `read` after it: null where that failed. */
+export const leftBy = (change: Change, read: Standing | null): Left =>
+  ({ change, turnSince: read && has(read, change) ? read.turn_since : null })
+
+/**
+ * Whether `now` the ticket is still as the change left it, so that undoing it takes back nothing
+ * that somebody else did since. A state is not when its turn began again, as when the ticket was
+ * reopened and resolved again, or its requester wrote.
+ */
+export const stillAsLeft = ({ change, turnSince }: Left, now: Standing): boolean =>
+  has(now, change) && ('assignee' in change || turnSince === null || turnSince === now.turn_since)
