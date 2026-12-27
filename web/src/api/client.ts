@@ -648,9 +648,9 @@ export async function renameSla(id: string, name: string): Promise<void> {
   await call('PUT', `${slaPath(id)}/name`, request)
 }
 
-/** Gives the SLA a new version, which says `content`: the tickets that have one before keep it. */
-export async function editSla(id: string, content: SlaContent): Promise<void> {
-  await call('POST', `${slaPath(id)}/versions`, content)
+/** Gives the SLA a new version, which says `content`: the tickets that have one before keep it. Returns its id. */
+export async function editSla(id: string, content: SlaContent): Promise<string> {
+  return (await json<Schemas['Created']>('POST', `${slaPath(id)}/versions`, content)).id
 }
 
 /** Makes the SLA the default, in place of the one that is. */

@@ -3,10 +3,12 @@
 import { describe, expect, it } from 'vitest'
 import type { DayOfCoverage, SlaContent } from './api/client'
 import {
-  contentOf, draftOf, emptyDraft, firstContent, followSla, placeOf, problemsOf, saysTheSame, withClosedDay, worthOf,
-  type SlaDraft, type Weekday,
+  contentOf, draftOf, emptyContent, firstContent, followSla, isBehind, placeOf, problemsOf, savedOver, saysTheSame, timeKinds,
+  withClosedDay, worthOf, type SlaDraft, type Weekday,
 } from './slaDraft'
-import { week } from './slaWords'
+import { priorities, week } from './slaWords'
+
+const emptyDraft = draftOf(emptyContent)
 
 const on = (days: readonly Weekday[], opens: string, closes: string): DayOfCoverage[] =>
   days.map((day) => ({ day, opens, closes }))
@@ -47,7 +49,7 @@ describe('an SLA in the form', () => {
   })
 
   it('reads what the description of the API lets a request leave out as nothing', () => {
-    expect(draftOf({ coverage: [], national_holidays_closed: false })).toEqual(emptyDraft)
+    expect(emptyDraft).toEqual(draftOf(covering([])))
   })
 
   it('leaves out a day without coverage, whatever its own hours were', () => {
@@ -103,7 +105,7 @@ describe('what a working day and a week are worth', () => {
     ['hours that close when they open', on(['monday'], '09:00', '09:00'), null],
     ['hours not typed yet', on(['monday'], '09:00', ''), null],
   ])('%s', (_, coverage, worth) => {
-    expect(worthOf(draftOf(covering(coverage)))).toEqual(worth)
+    expect(worthOf(coverage)).toEqual(worth)
   })
 })
 
@@ -142,6 +144,14 @@ describe('what is put right before the core is asked', () => {
 
 describe('where a refusal of the core shows', () => {
   const draft = withDraft({ own: { friday: { opens: '08:30', closes: '13:00' } } })
+  it('beside its field, whichever part of the SLA the core names', () => {
+    const fields = [
+      'name', 'closed_days', ...week.map((day) => `coverage.${day}`),
+      ...priorities.flatMap((priority) => timeKinds.map((kind) => `times.${priority}.${kind}`)),
+    ]
+    expect(fields.filter((field) => placeOf(field, draft) === null)).toEqual([])
+  })
+
   it.each([
     ['name', 'name'],
     ['closed_days', 'closed_days'],
@@ -186,5 +196,24 @@ describe('the other closed days', () => {
   it('stay in order, each once', () => {
     expect(withClosedDay(['2027-06-29', '2027-12-24'], '2027-08-16')).toEqual(['2027-06-29', '2027-08-16', '2027-12-24'])
     expect(withClosedDay(['2027-06-29'], '2027-06-29')).toBeNull()
+  })
+})
+
+describe('what was saved, until the list says it', () => {
+  it('is behind while the list says what was replaced, and not once it says anything else', () => {
+    const saved = savedOver(null, 'v1', 'v2', 'the second')
+    expect(saved.now).toBe('the second')
+    expect(['v1', 'v2', 'another agent\'s'].map((id) => isBehind(saved, id))).toEqual([true, false, false])
+  })
+
+  it('holds over a list read between two saves', () => {
+    const saved = savedOver(savedOver(null, 'v1', 'v2', 'the second'), 'v2', 'v3', 'the third')
+    expect(saved.now).toBe('the third')
+    expect(['v1', 'v2', 'v3'].map((id) => isBehind(saved, id))).toEqual([true, true, false])
+  })
+
+  it('is caught up with a name given back', () => {
+    const saved = savedOver(savedOver(null, 'Standard', 'Premium', 'Premium'), 'Premium', 'Standard', 'Standard')
+    expect(['Premium', 'Standard'].map((name) => isBehind(saved, name))).toEqual([true, false])
   })
 })

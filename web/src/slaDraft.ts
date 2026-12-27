@@ -3,12 +3,13 @@
 // when another agent changes the SLA meanwhile. What can be counted is the core's to say: here is only
 // what the form cannot send, and the length of the days as the core counts it (working_time.rs).
 import type { DayOfCoverage, Priority, SlaContent, SlaTime } from './api/client'
-import { priorities, week } from './slaWords'
+import { priorities, timesOf, week } from './slaWords'
 
 export type Weekday = (typeof week)[number]
 export type Hours = Pick<DayOfCoverage, 'opens' | 'closes'>
 export type TimeUnit = SlaTime['unit']
-export const timeUnits: readonly TimeUnit[] = ['minutes', 'hours', 'working_days']
+/** Written as the set of them all, so that one the core adds fails type-checking here until it is listed. */
+export const timeUnits = Object.keys({ minutes: true, hours: true, working_days: true } satisfies Record<TimeUnit, true>) as TimeUnit[]
 
 /** The two times of a priority, as the core names them. */
 export const timeKinds = ['first_response', 'solution'] as const
@@ -46,14 +47,8 @@ const noTime: TimeDraft = { amount: '', unit: 'hours' }
 const forEach = <Name extends string, T>(names: readonly Name[], of: (name: Name) => T) =>
   Object.fromEntries(names.map((name) => [name, of(name)])) as Record<Name, T>
 
-export const emptyDraft: SlaDraft = {
-  days: [],
-  hours: { opens: '', closes: '' },
-  own: {},
-  nationalHolidaysClosed: false,
-  closedDays: [],
-  times: forEach(priorities, () => ({ first_response: noTime, solution: noTime, at_all_hours: false })),
-}
+/** What an SLA made from nothing starts from. */
+export const emptyContent: SlaContent = { coverage: [], national_holidays_closed: false }
 
 const weekdays = week.slice(0, 5)
 const time = (amount: number, unit: TimeUnit): SlaTime => ({ amount, unit })
@@ -75,7 +70,7 @@ const sameHours = (a: Hours, b: Hours) => a.opens === b.opens && a.closes === b.
 
 /** An SLA in the form: the hours that most days have are those they share, and the other days differ. */
 export function draftOf(content: SlaContent): SlaDraft {
-  const { coverage, national_holidays_closed: nationalHolidaysClosed, closed_days: closedDays = [], times } = content
+  const { coverage, national_holidays_closed: nationalHolidaysClosed, closed_days: closedDays = [] } = content
   const having = (hours: Hours) => coverage.filter((day) => sameHours(day, hours)).length
   const shared = coverage.reduce<DayOfCoverage | null>(
     (most, day) => (most && having(most) >= having(day) ? most : day), null)
@@ -83,25 +78,25 @@ export function draftOf(content: SlaContent): SlaDraft {
     given ? { amount: String(given.amount), unit: given.unit } : noTime
   return {
     days: week.filter((day) => coverage.some((c) => c.day === day)),
-    hours: shared ? { opens: shared.opens, closes: shared.closes } : emptyDraft.hours,
+    hours: shared ? { opens: shared.opens, closes: shared.closes } : { opens: '', closes: '' },
     own: Object.fromEntries(coverage
       .filter((day) => shared && !sameHours(day, shared))
       .map(({ day, opens, closes }) => [day, { opens, closes }])),
     nationalHolidaysClosed,
     closedDays,
     times: forEach(priorities, (priority) => {
-      const given = times?.[priority]
+      const given = timesOf(content, priority)
       return {
-        first_response: typed(given?.first_response),
-        solution: typed(given?.solution),
-        at_all_hours: given?.at_all_hours ?? false,
+        first_response: typed(given.first_response),
+        solution: typed(given.solution),
+        at_all_hours: given.at_all_hours ?? false,
       }
     }),
   }
 }
 
 /** The days with coverage, each with its hours, from Monday. */
-const coverageOf = ({ days, hours, own }: SlaDraft): DayOfCoverage[] =>
+export const coverageOf = ({ days, hours, own }: SlaDraft): DayOfCoverage[] =>
   week.filter((day) => days.includes(day)).map((day) => ({ day, ...(own[day] ?? hours) }))
 
 /** What the draft says, for the core; only once nothing is to put right (`problemsOf`). */
@@ -182,17 +177,23 @@ function minutesOf({ opens, closes }: Hours): number | null {
  * What a working day is worth, the hours of the longest day of the coverage, and how much coverage a
  * week without closed days has, both in minutes; null while no day has hours, or some are not right.
  */
-export function worthOf(draft: SlaDraft): { day: number; week: number } | null {
-  const days = coverageOf(draft).map(minutesOf)
+export function worthOf(coverage: readonly DayOfCoverage[]): { day: number; week: number } | null {
+  const days = coverage.map(minutesOf)
   if (days.length === 0 || days.some((day) => day === null)) return null
   const minutes = days.map((day) => day ?? 0)
   return { day: Math.max(...minutes), week: minutes.reduce((sum, day) => sum + day, 0) }
 }
 
-/** Edits of an SLA that is there, and the version of it they were started on. */
+/** A version of an SLA, or what one to make starts from. */
+export interface Base {
+  id: string
+  content: SlaContent
+}
+
+/** The agent's edits, and what they were started on. */
 export interface Edits {
   draft: SlaDraft
-  from: { id: string; content: SlaContent }
+  from: Base
 }
 
 /**
@@ -200,7 +201,7 @@ export interface Edits {
  * something to save, and whether another agent changed it since the edits were started, whose version
  * saving would replace. Edits that come to nothing give way to the other agent's.
  */
-export function followSla(edits: Edits | null, now: Edits['from']): { draft: SlaDraft; changed: boolean; overtaken: boolean } {
+export function followSla(edits: Edits | null, now: Base): { draft: SlaDraft; changed: boolean; overtaken: boolean } {
   const latest = draftOf(now.content)
   if (!edits) return { draft: latest, changed: false, overtaken: false }
   const changed = !saysTheSame(edits.draft, latest)
@@ -212,3 +213,17 @@ export function followSla(edits: Edits | null, now: Edits['from']): { draft: Sla
 /** The closed days with one more, in order; null when it is among them already. */
 export const withClosedDay = (days: readonly string[], day: string): string[] | null =>
   days.includes(day) ? null : [...days, day].sort()
+
+/** What was saved here and a list read before does not say yet, and what it took the place of. */
+export interface Saved<T> {
+  now: T
+  /** The names, or the ids of the versions, of what it replaced, also by saves the list has not caught up with. */
+  over: readonly string[]
+}
+
+/** `now`, known as `key`, saved over `replaced`, after `before` if the list had not caught up with it. */
+export const savedOver = <T>(before: Saved<T> | null, replaced: string, key: string, now: T): Saved<T> =>
+  ({ now, over: [...(before?.over ?? []), replaced].filter((other) => other !== key) })
+
+/** Whether the list still says what was replaced; anything else is what was saved, or came after it. */
+export const isBehind = (saved: Saved<unknown>, given: string): boolean => saved.over.includes(given)
