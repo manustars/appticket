@@ -252,7 +252,8 @@ button.instant {
   color: var(--accent);
 }
 .sign-in a.provider:hover { background: var(--accent); color: var(--on-accent); }
-/* Filled when it is the only way in, as the portal's while the e-mail link is off. */
+/* Filled when it is the only way in, as the portal's while the e-mail link is off, and the agents'
+   while signing in with a password is. */
 .sign-in a.provider.only { background: var(--accent); color: var(--on-accent); }
 .sign-in a.provider.only:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .sign-in button[type='submit'] { padding: 0.55rem 0.8rem; }
@@ -1733,16 +1734,30 @@ tr.addon-state p { margin: 0.2rem 0; }
 .access-choice { display: grid; justify-items: start; gap: 0.3rem; }
 .access-choice p { margin: 0; font-weight: 600; }
 
-/* Importing: the preview before the import, and the reason of each row left out. */
 /* The file fields' buttons (with every button, at the top) sit inside their field, a step in. */
 input[type='file'] { padding: 0.35rem; }
 input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3rem 0.8rem; }
-.import-actions, .import-left-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 0.75rem; }
-/* Labels and reasons wrap anywhere, long addresses included; the line and the outcome stay whole. */
-.import-rows td.wrap { white-space: normal; overflow-wrap: anywhere; }
+/* Importing (Import.tsx): the files to choose, then the preview and the import, then a card for each
+   file, whose table takes the width there is. What is read in lines keeps to the page's measure, and
+   the files stand two by two where there is room, in the order they are taken. */
+.page.import-page { max-width: var(--page-wide); }
+.import-page :is(.description, .hint) { max-width: var(--page-measure); }
+.import-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 0.8rem 1.5rem; }
+.import-files > label { align-content: start; }
+.import-files .hint { overflow-wrap: anywhere; }
+.import-page .card > button { justify-self: start; }
+.import-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.2rem; }
+/* The same columns in every file's table. Labels and reasons wrap anywhere, long addresses included;
+   the line and the outcome stay whole. */
+.import-rows th { white-space: normal; }
+@media (width >= 600px) {
+  .import-rows th:first-child { width: 4rem; }
+  .import-rows th:nth-child(3) { width: 9rem; }
+  .import-rows th:last-child { width: 45%; }
+}
+.import-rows td.wrap { min-width: 6rem; white-space: normal; overflow-wrap: anywhere; }
 .import-rows tr.outcome-left_out td:last-child { color: var(--danger); }
 .import-rows tr.outcome-unchanged td { color: var(--muted); }
-.import-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
 
 /* The shared pieces: what every screen is drawn with, each built once. Those with rules further up,
    where the screens that had them first are: the page head (PageHead.tsx, .page-head), the card

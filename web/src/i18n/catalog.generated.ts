@@ -618,7 +618,9 @@ export interface Messages {
   "import.title": { plural: false; placeholders: never; tags: never }
   "import.needsAllCustomers": { plural: false; placeholders: never; tags: never }
   "import.intro": { plural: false; placeholders: never; tags: never }
-  "import.files": { plural: false; placeholders: never; tags: never }
+  "import.step.files": { plural: false; placeholders: never; tags: never }
+  "import.step.preview": { plural: false; placeholders: never; tags: never }
+  "import.previewHint": { plural: false; placeholders: never; tags: never }
   "import.file.customers": { plural: false; placeholders: never; tags: never }
   "import.file.sites": { plural: false; placeholders: never; tags: never }
   "import.file.requesters": { plural: false; placeholders: never; tags: never }

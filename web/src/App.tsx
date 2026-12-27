@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Account } from './Account'
 import { Admin } from './Admin'
@@ -51,9 +51,11 @@ import { chooseTheme, otherTheme } from './theme'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { Toasts } from './Toast'
 import { RequesterPage } from './Requester'
+import { useKeyboardPlace } from './useKeyboardPlace'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
 import { useUndo } from './useUndo'
+import { WaitingButton } from './WaitingButton'
 
 function App() {
   // undefined: still asking the core; null: nobody signed in.
@@ -179,18 +181,19 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
   const [options, setOptions] = useState<SignInOptions | null | undefined>(undefined)
   const provider = options?.identity_provider?.label ?? null
   const localSignIn = options === null || options?.local_sign_in === true
+  const id = useId()
+  const placeKeyboard = useKeyboardPlace()
 
-  const askOptions = useCallback(() => {
-    signInOptions().then(setOptions, () => setOptions(null))
-  }, [])
+  const askOptions = useCallback(() => signInOptions().then(setOptions, () => setOptions(null)), [])
 
   useEffect(() => {
     dropProviderErrorFromAddress()
-    askOptions()
+    void askOptions()
   }, [askOptions])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    const from = document.activeElement
     setBusy(true)
     setFailed(null)
     try {
@@ -200,8 +203,9 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
         if (agent) onSignedIn(agent)
       } else {
         setFailed(outcome)
-        // Switched off since the page asked: it now offers what is left.
-        if (outcome === 'localSignInOff') askOptions()
+        // Switched off since the page asked: it now offers what is left, and the keyboard, which was
+        // in the fields, goes on from there.
+        if (outcome === 'localSignInOff') void askOptions().then(() => { if (from) placeKeyboard(from, `${id}-provider`) })
       }
     } catch (error) {
       setFailed(notFromOwnPages(error) ? 'notFromOwnPages' : 'unreachable')
@@ -210,6 +214,9 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
     }
   }
 
+  // Nothing yet, as while the core is asked who is signed in: a card that grew with its fields
+  // would jump, as it stands in the middle of the page.
+  if (options === undefined) return null
   return (
     <main className="center">
       <form className="sign-in" onSubmit={submit}>
@@ -218,13 +225,14 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
         {providerError && <p className="error" role="alert">{t(providerErrors[providerError])}</p>}
         {provider !== null && (
           <>
-            <a className="button provider" href={identityProviderSignIn} onClick={rememberWhereSignInStarted}>
+            <a id={`${id}-provider`} className={localSignIn ? 'button provider' : 'button provider only'}
+              href={identityProviderSignIn} onClick={rememberWhereSignInStarted}>
               {t('signIn.with', { provider })}
             </a>
             {localSignIn && <p className="hint">{t('signIn.orPassword')}</p>}
           </>
         )}
-        {options !== undefined && !localSignIn && provider === null && (
+        {!localSignIn && provider === null && (
           <p className="error" role="alert">{t('signIn.noWayIn')}</p>
         )}
         {localSignIn && (
@@ -250,7 +258,7 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
                     : t('error.unreachable')}
           </p>
         )}
-        {localSignIn && <button type="submit" disabled={busy}>{t('signIn.submit')}</button>}
+        {localSignIn && <WaitingButton type="submit" busy={busy}>{t('signIn.submit')}</WaitingButton>}
         <div className="preferences">
           <LanguageSwitcher />
           <ThemeSwitcher />
