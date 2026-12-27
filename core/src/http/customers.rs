@@ -40,6 +40,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(add_domain))
         .routes(routes!(remove_domain))
         .routes(routes!(add_requester))
+        .routes(routes!(find_requesters))
         .routes(routes!(get_requester, update_requester))
         .routes(routes!(depart))
         .routes(routes!(bring_back_requester))
@@ -257,6 +258,42 @@ async fn add_requester(
     Ok((
         StatusCode::CREATED,
         Json(CreatedRequester { id: requester }),
+    ))
+}
+
+/// What to find requesters by.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct RequesterSearch {
+    /// Text found in the requester's name or in any of their addresses.
+    // Optional only so that a request without it is refused with a Problem body.
+    #[param(required, value_type = String)]
+    q: Option<String>,
+}
+
+/// The requesters within the agent's customer access whose name or one of whose addresses has the
+/// text `q` in it, at most 20: those who have not departed first, by name.
+#[utoipa::path(get, path = "/api/requesters", tag = "customers", params(RequesterSearch),
+    responses((status = OK, body = Vec<requesters::FoundRequester>),
+        (status = BAD_REQUEST, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
+async fn find_requesters(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(search): Query<RequesterSearch>,
+) -> Result<Json<Vec<requesters::FoundRequester>>, ApiError> {
+    // The database holds no text with a NUL in it, and refuses to look for one.
+    let text = search
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && !text.contains('\0'))
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                "q must say what to find in requesters' names and addresses".into(),
+            )
+        })?;
+    Ok(Json(
+        requesters::find(&state.db, text, &agent.customer_access).await?,
     ))
 }
 

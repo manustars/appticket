@@ -2052,6 +2052,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requesters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requesters within the agent's customer access whose name or one of whose addresses has the
+         *     text `q` in it, at most 20: those who have not departed first, by name.
+         */
+        get: operations["find_requesters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requesters/{id}": {
         parameters: {
             query?: never;
@@ -4514,6 +4534,20 @@ export interface components {
             number: number;
             /** @description Empty when the ticket's customer is outside the agent's customer access. */
             title?: string | null;
+        };
+        /** @description A requester as found by a text in their name or addresses. */
+        FoundRequester: {
+            /**
+             * @description The first registered of their addresses the text is in, else the first of all; none for a
+             *     departed requester whose addresses passed to others.
+             */
+            address?: string | null;
+            customer_name: string;
+            /** @description Whether they left their customer. */
+            departed: boolean;
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
         };
         /** @description A password made by the core, shown once to the agent who asked for it. */
         GeneratedPassword: {
@@ -11905,6 +11939,44 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    find_requesters: {
+        parameters: {
+            query: {
+                /** @description Text found in the requester's name or in any of their addresses. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundRequester"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

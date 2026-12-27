@@ -1,8 +1,31 @@
-// The sections of the bar (Bar.tsx): which one a page belongs to, and how far their box scrolls to
+// The sections of the bar (Bar.tsx): which an agent sees, which one a page belongs to, and how far their box scrolls to
 // keep one in view in a window too narrow for them all, and at which ends they go on out of view.
-import type { Route } from './route'
+import { allowedAdminTabs } from './adminTabs'
+import type { Key } from './i18n/catalog'
+import {
+  adminHref, assetsHref, customersHref, inboxHref, servicesHref, statisticsHref, ticketsHref, type Route,
+} from './route'
+import type { Session } from './session'
 
 export type Section = 'tickets' | 'inbox' | 'assets' | 'customers' | 'services' | 'statistics' | 'admin'
+
+/** The sections in the bar's order. The tickets' address is the list's without filters. */
+const sections = [
+  { section: 'tickets', label: 'desk.tickets', href: ticketsHref() },
+  { section: 'inbox', label: 'desk.inbox', href: inboxHref },
+  { section: 'assets', label: 'desk.assets', href: assetsHref() },
+  { section: 'customers', label: 'desk.customers', href: customersHref },
+  { section: 'services', label: 'desk.services', href: servicesHref },
+  { section: 'statistics', label: 'desk.statistics', href: statisticsHref() },
+  { section: 'admin', label: 'desk.admin', href: adminHref() },
+] as const satisfies readonly { section: Section; label: Key; href: string }[]
+
+/**
+ * The sections the agent sees, in the bar and among the commands (findRules.ts): all but the
+ * administration when they may see none of its tabs.
+ */
+export const allowedSections = (session: Pick<Session, 'can' | 'allCustomers'>): readonly (typeof sections)[number][] =>
+  allowedAdminTabs(session).length > 0 ? sections : sections.filter(({ section }) => section !== 'admin')
 
 /** The section the page is in; none for the agent's account, which their menu leads to. */
 export function sectionOf(route: Route): Section | null {

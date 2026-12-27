@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { listCustomers, openTicket } from './api/client'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
@@ -17,9 +17,11 @@ interface Common {
 }
 
 /** Opens a ticket by hand, e.g. after a phone call, for a customer the agent chooses, then shows it. */
-export function NewTicket({ customerId: initial, onCancel, onOpened, onSignedOut }: Common & {
+export function NewTicket({ customerId: initial, asked, onCancel, onOpened, onSignedOut }: Common & {
   /** The customer to start from, if any; ignored unless it can get tickets. */
   customerId: string
+  /** Changes each time the form is asked for, also while it is open: it then takes the keyboard. */
+  asked: number
 }) {
   const { t } = useI18n()
   const customers = useLoad(loadCustomers, onSignedOut)
@@ -27,7 +29,7 @@ export function NewTicket({ customerId: initial, onCancel, onOpened, onSignedOut
   // Only a customer that gets tickets can be chosen; an offboarded one from the filter is dropped.
   const customerId = customers.data?.some((c) => c.id === chosen) ? chosen : ''
   return (
-    <TicketForm customerId={customerId} loadError={customers.error} onCancel={onCancel} onOpened={onOpened}
+    <TicketForm customerId={customerId} asked={asked} loadError={customers.error} onCancel={onCancel} onOpened={onOpened}
       onSignedOut={onSignedOut}
       chooser={
         <label>
@@ -74,8 +76,10 @@ export function NewTicketOnAsset({ asset, onCancel, onSignedOut }: Common & { as
 }
 
 /** The form of a new ticket, for the customer `customerId` ('' while none is chosen). */
-function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, loadError = null, onCancel, onOpened, onSignedOut }: Common & {
+function TicketForm({ customerId, asked = 1, assetIds = [], holder = '', fixed, chooser, loadError = null, onCancel, onOpened, onSignedOut }: Common & {
   customerId: string
+  /** The title takes the keyboard when it changes, as when the form opens. */
+  asked?: number
   /** The assets linked as the ticket is opened. */
   assetIds?: string[]
   /** The address of the holder of the asset it is opened on: the requester to start from. */
@@ -98,6 +102,8 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
   // have been retired since the list was read.
   const [refusals, setRefusals] = useState(0)
   const id = useId()
+  const titleField = useRef<HTMLInputElement>(null)
+  useEffect(() => titleField.current?.focus(), [asked])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -129,7 +135,7 @@ function TicketForm({ customerId, assetIds = [], holder = '', fixed, chooser, lo
           {chooser}
           <label className="wide">
             {t('newTicket.title')}
-            <input required value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
+            <input required value={title} ref={titleField} onChange={(e) => setTitle(e.target.value)} />
           </label>
         </div>
         <div className="topic-field">
