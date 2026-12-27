@@ -2,7 +2,7 @@
 // nearest one, and those missed in the period with by how much. Each leads to its ticket on the bench.
 import type { StatisticsSla, TicketDeadline } from './api/client'
 import { Card } from './Card'
-import { dueWords, lateWords } from './deadlineWords'
+import { dueWords, lateWords, standings } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { ticketHref } from './route'
@@ -10,7 +10,6 @@ import { StandingTag } from './StandingTag'
 import { useFirstRows } from './useFirstRows'
 import { useNow } from './useNow'
 
-const standings = { running: 'running', at_risk: 'near', missed: 'past', stopped: 'stopped', met: 'met' } as const
 const kinds = { first_response: 'statistics.sla.firstResponse', solution: 'statistics.sla.solution' } as const
 
 /** Where a deadline stands: an icon and its word. */

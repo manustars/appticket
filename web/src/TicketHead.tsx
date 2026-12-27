@@ -25,6 +25,7 @@ import { TicketStateMark } from './StateMark'
 import { mayAssign as mayAssignTo, type Change } from './ticketChanges'
 import { TopicPath, TopicPicker } from './TopicPicker'
 import { useLoad } from './useAction'
+import { useDeadlineNow } from './useDeadlineNow'
 import { useShortcuts } from './useShortcuts'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
@@ -95,7 +96,7 @@ export function TurnBand({ ticket, now, write, onWrite }: {
 
 /** The ticket's nearest deadline, or why there is none to come, with the time its SLA gives its priority. */
 export function DeadlineLine({ ticket, now }: { ticket: TicketDetail; now: number }) {
-  const { standing, words, sla } = ticketDeadline(ticket, now, useI18n())
+  const { standing, words, sla } = ticketDeadline(ticket, useDeadlineNow(ticket, now), useI18n())
   return (
     <p className={standing ? `ticket-deadline ${standing}` : 'ticket-deadline'}>
       {standing && <StandingIcon standing={standing} />}

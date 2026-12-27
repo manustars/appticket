@@ -1241,13 +1241,14 @@ export interface Messages {
   "deadline.of.solution": { plural: false; placeholders: never; tags: never }
   "deadline.byTime": { plural: false; placeholders: "deadline" | "time"; tags: never }
   "deadline.byDay": { plural: false; placeholders: "deadline" | "when"; tags: never }
-  "deadline.byAtRisk": { plural: false; placeholders: "by"; tags: never }
+  "deadline.byWithLeft": { plural: false; placeholders: "by" | "time"; tags: never }
   "deadline.in": { plural: false; placeholders: "deadline" | "time"; tags: never }
   "deadline.lateBy": { plural: false; placeholders: "deadline" | "time"; tags: never }
   "deadline.sentence": { plural: false; placeholders: "words"; tags: never }
   "deadline.sentence.left": { plural: false; placeholders: "by" | "time"; tags: never }
+  "deadline.sentence.leftInHours": { plural: false; placeholders: "by" | "time"; tags: never }
   "deadline.sentence.seconds": { plural: false; placeholders: "by"; tags: never }
-  "deadline.sentence.late": { plural: false; placeholders: "deadline" | "time" | "when"; tags: never }
+  "deadline.sentence.late": { plural: false; placeholders: "late" | "when"; tags: never }
   "deadline.stopped.solution": { plural: false; placeholders: never; tags: never }
   "deadline.stopped.customer": { plural: false; placeholders: never; tags: never }
   "deadline.stopped.thirdParty": { plural: false; placeholders: never; tags: never }
@@ -1257,6 +1258,7 @@ export interface Messages {
   "deadline.none": { plural: false; placeholders: never; tags: never }
   "deadline.noSla": { plural: false; placeholders: never; tags: never }
   "deadline.slaGives": { plural: false; placeholders: "name" | "priority" | "times"; tags: never }
+  "deadline.slaGivesAtAllHours": { plural: false; placeholders: "name" | "priority" | "times"; tags: never }
   "statistics.sla.missedDeadlines": { plural: false; placeholders: never; tags: never }
   "statistics.sla.missedLine": { plural: false; placeholders: never; tags: never }
   "statistics.sla.missedNone": { plural: false; placeholders: never; tags: never }

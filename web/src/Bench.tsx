@@ -26,6 +26,7 @@ import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
 import { useToast } from './toastContext'
 import { useLoad } from './useAction'
+import { useDeadlineNow } from './useDeadlineNow'
 import { useFilterChoices, type FilterChoices } from './useFilterChoices'
 import { useMovingRows } from './useMovingRows'
 import { useNow } from './useNow'
@@ -412,9 +413,7 @@ function QueueRow({ row, open, withAssignee, now }: {
   withAssignee: boolean
   now: number
 }) {
-  const i18n = useI18n()
-  const { t, locale, formatTime } = i18n
-  const deadline = rowDeadline(row.deadlines, now, i18n)
+  const { t, locale, formatTime } = useI18n()
   const who = row.requester_name?.trim() || row.requester_email
     || (row.opened_by_addon ? addonName(row.opened_by_addon, row.opened_by_addon_display_name) : null)
   // Open or waiting: there is work left on the ticket.
@@ -441,7 +440,7 @@ function QueueRow({ row, open, withAssignee, now }: {
         {row.priority === 'high' && <Tag tone="warn">{t('priority.high')}</Tag>}
         {row.priority === 'urgent' && <Tag tone="danger">{t('priority.urgent')}</Tag>}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
-        {deadline && <StandingTag standing={deadline.standing}>{deadline.words}</StandingTag>}
+        <DeadlineTag row={row} now={now} />
         {/* Nobody assigned asks for attention while there is work left on the ticket. */}
         {waits && !row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
         {withAssignee && row.assignee_name && (
@@ -451,6 +450,19 @@ function QueueRow({ row, open, withAssignee, now }: {
         )}
       </span>
     </a>
+  )
+}
+
+/** The ticket's nearest deadline on its row; nothing without one. That it is at risk is read aloud too. */
+function DeadlineTag({ row, now }: { row: TicketSummary; now: number }) {
+  const i18n = useI18n()
+  const deadline = rowDeadline(row, useDeadlineNow(row, now), i18n)
+  if (!deadline) return null
+  return (
+    <StandingTag standing={deadline.standing}>
+      {deadline.standing === 'near' && <span className="visually-hidden">{i18n.t('deadline.at_risk')}: </span>}
+      {deadline.words}
+    </StandingTag>
   )
 }
 

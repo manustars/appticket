@@ -68,6 +68,10 @@ pub struct TicketDeadline {
     /// before.
     #[serde(with = "time::serde::rfc3339::option")]
     pub due_at: Option<OffsetDateTime>,
+    /// How much of its time is left, in whole seconds, counted as the deadline is: in the coverage
+    /// of the ticket's SLA, or by the clock for a priority that counts at all hours. Null unless the
+    /// deadline is running or at risk, and while what is left cannot be counted.
+    pub seconds_left: Option<i64>,
     pub state: State,
     /// Whether it is the nearest of the ticket's deadlines: of those that have not ended, a missed
     /// one included, the one due first; when both are due at the same instant, the first response's.
@@ -557,28 +561,27 @@ pub async fn of_tickets(
     }
     let mut deadlines: HashMap<Uuid, Vec<TicketDeadline>> = HashMap::new();
     for row in rows {
+        // Counted only for a deadline still to come.
+        let left = row.due_at.filter(|_| to_come(&row)).and_then(|due_at| {
+            let counted_by = if row.at_all_hours {
+                Some(&CountedBy::TheClock)
+            } else {
+                row.version.and_then(|version| coverages.get(&version))
+            };
+            counted_by.and_then(|by| by.between(now, due_at).ok())
+        });
         let state = match (row.outcome, row.due_at) {
             (Some(Outcome::Met), _) => State::Met,
             (Some(Outcome::Missed), _) => State::Missed,
             (None, None) => State::Stopped,
             (None, Some(due_at)) if now > due_at => State::Missed,
-            (None, Some(due_at)) => {
-                let counted_by = if row.at_all_hours {
-                    Some(&CountedBy::TheClock)
-                } else {
-                    row.version.and_then(|version| coverages.get(&version))
-                };
-                let left = counted_by.and_then(|by| by.between(now, due_at).ok());
-                match left {
-                    Some(left)
-                        if is_at_risk(left, row.working_seconds, row.at_risk_below_percent) =>
-                    {
-                        State::AtRisk
-                    }
-                    // Also when what is left cannot be counted: the due instant still holds.
-                    _ => State::Running,
+            (None, Some(_)) => match left {
+                Some(left) if is_at_risk(left, row.working_seconds, row.at_risk_below_percent) => {
+                    State::AtRisk
                 }
-            }
+                // Also when what is left cannot be counted: the due instant still holds.
+                _ => State::Running,
+            },
         };
         let due = due_first(&row);
         deadlines
@@ -587,6 +590,7 @@ pub async fn of_tickets(
             .push(TicketDeadline {
                 kind: row.kind,
                 due_at: row.due_at,
+                seconds_left: left.map(Duration::whole_seconds),
                 state,
                 nearest: due.is_some() && nearest.get(&row.ticket_id) == due.as_ref(),
             });
