@@ -1,7 +1,7 @@
 // A card: what a page groups together, on the surface, with a hairline border, the cards' radius
 // and the one soft shadow under it (.card in index.css). A page is drawn as cards; a table that is
 // a card's child scrolls inside it when the window is narrower than the table.
-import { useId, type ReactNode } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 
 interface Props {
   /** The card's heading, an h2 that names the card's section. Without it, or a label, the card is a plain box. */
@@ -17,17 +17,19 @@ interface Props {
   actions?: ReactNode
   /** A class of the screen's own, beside the card's. */
   className?: string
+  /** The card's section, only with a title: given, the keyboard can be sent to it when what it was on goes away. */
+  ref?: Ref<HTMLElement>
   children: ReactNode
 }
 
-export function Card({ title, label, line, actions, className, children }: Props) {
+export function Card({ title, label, line, actions, className, ref, children }: Props) {
   const id = useId()
   const classes = className ? `card ${className}` : 'card'
   if (title === undefined) {
     return label ? <section className={classes} aria-label={label}>{children}</section> : <div className={classes}>{children}</div>
   }
   return (
-    <section className={classes} aria-labelledby={id}>
+    <section className={classes} aria-labelledby={id} ref={ref} tabIndex={ref ? -1 : undefined}>
       {actions
         ? <div className="card-head"><h2 id={id}>{title}</h2><div>{actions}</div></div>
         : <h2 id={id}>{title}</h2>}

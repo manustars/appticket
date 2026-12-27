@@ -404,7 +404,7 @@ export interface Messages {
   "move.willUnlinkWithRequester": { plural: false; placeholders: never; tags: never }
   "links.assets": { plural: false; placeholders: never; tags: never }
   "links.services": { plural: false; placeholders: never; tags: never }
-  "links.noServices": { plural: false; placeholders: never; tags: never }
+  "links.linkService": { plural: false; placeholders: never; tags: never }
   "links.addAsset": { plural: false; placeholders: "customer"; tags: never }
   "links.addService": { plural: false; placeholders: "customer"; tags: never }
   "links.loading": { plural: false; placeholders: never; tags: never }
@@ -512,7 +512,7 @@ export interface Messages {
   "assetList.retiredToo": { plural: false; placeholders: never; tags: never }
   "service.choose": { plural: false; placeholders: never; tags: never }
   "parent.title": { plural: false; placeholders: never; tags: never }
-  "parent.none": { plural: false; placeholders: never; tags: never }
+  "parent.attachOpen": { plural: false; placeholders: never; tags: never }
   "parent.number": { plural: false; placeholders: never; tags: never }
   "parent.attach": { plural: false; placeholders: never; tags: never }
   "parent.attachHint": { plural: false; placeholders: never; tags: never }
@@ -526,6 +526,7 @@ export interface Messages {
   "parent.confirmResolve": { plural: true; placeholders: "count" | "number"; tags: never }
   "parent.resolved": { plural: true; placeholders: "count"; tags: never }
   "parent.writtenTo": { plural: true; placeholders: "count"; tags: never }
+  "parent.announcements": { plural: false; placeholders: never; tags: never }
   "parent.announce": { plural: false; placeholders: never; tags: never }
   "parent.announcement": { plural: false; placeholders: never; tags: never }
   "parent.announceHint": { plural: false; placeholders: never; tags: never }

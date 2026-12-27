@@ -1,20 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
   getDraft,
   getTicket,
   getTicketHistory,
   listAssignableAgents,
-  listCustomers,
-  listCustomerServices,
-  moveTicket,
   Unauthorized,
   type AgentEntry,
-  type CustomerEntry,
   type DraftMode,
-  type Moved,
   type OwnRefresh,
-  type Service,
   type TicketChange,
   type TicketDetail,
   type TicketSummary,
@@ -27,15 +21,11 @@ import { Conversation } from './Conversation'
 import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
 import { ReplyDrafts, TicketProposals } from './Proposals'
-import { FollowedTicket } from './FollowedTicket'
-import { originWords } from './origin'
 import { RequesterCard } from './RequesterCard'
 import { useSession } from './session'
+import { TicketDetails } from './TicketDetails'
 import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
-import { TicketFamily, TicketServices } from './TicketLinks'
-import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
-import { useMovePreview } from './movePreview'
-import { useLoad } from './useAction'
+import { TicketFamily, TicketFollows, TicketServices } from './TicketLinks'
 import { usePoll } from './usePoll'
 
 interface Props {
@@ -68,7 +58,7 @@ function keepingTyping(change: () => void) {
 }
 
 export function TicketView({ number, backHref, now, row, onRead, onChanged, onSignedOut }: Props) {
-  const { t, formatTime, errorText } = useI18n()
+  const { t, errorText } = useI18n()
   const { can, allCustomers } = useSession()
   const canWork = can('tickets.work')
   const [ticket, setTicket] = useState<TicketDetail | null>(null)
@@ -84,18 +74,11 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   const historyAgain = useRef<{ ownRefresh: OwnRefresh } | null>(null)
   // The agents the ticket can be assigned to: those with access to its customer.
   const [agents, setAgents] = useState<AgentEntry[]>([])
-  // Customers that can get tickets, for moving the ticket to one of them.
-  const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
   // A failed change of the controls under the title, or a failed read of the agents to assign: shown
-  // under them. A failed move, or a failed read of the customers to move to: shown in the details. A
-  // failed read of the agent's draft: shown by the composer.
+  // under them. A failed read of the agent's draft: shown by the composer.
   const [controlError, setControlError] = useState<unknown>(null)
-  const [actionError, setActionError] = useState<unknown>(null)
   const [draftError, setDraftError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const [moving, setMoving] = useState(false)
-  // What the last move did: how many tickets it took along, how many links it removed.
-  const [moved, setMoved] = useState<Moved | null>(null)
   // Only the latest load may update the view: a slow poll must not overwrite a newer answer.
   const latest = useRef(0)
   // The composer's text and mode live here, so that an accepted draft reply can be put into it.
@@ -120,7 +103,6 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   // What says that nothing can be written: the keyboard goes there when a draft's band goes away.
   const notice = useRef<HTMLParagraphElement>(null)
   const context = useRef<HTMLElement>(null)
-  const id = useId()
 
   const fail = useCallback((error: unknown, show: (error: unknown) => void) => {
     if (error instanceof Unauthorized) onSignedOut()
@@ -210,10 +192,6 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
     return () => { gone = true }
   }, [number, fail, known, keep, askCaret])
 
-  useEffect(() => {
-    listCustomers().then(setCustomers, (error) => fail(error, setActionError))
-  }, [fail])
-
   // The agents with access to the ticket's customer, read again when the ticket moves to another.
   const customerId = ticket?.customer.id
   useEffect(() => {
@@ -232,19 +210,26 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
   }, [load, onChanged])
 
   /**
-   * After a change of the ticket's linked assets, or a decision on one of its proposals. A
-   * proposal decided on and an asset unlinked go away with the button that was pressed: the
-   * keyboard then goes on from `part`, the part of the context it was in, or from the whole context
-   * when that went too, rather than from the top of the page.
+   * After a change made in the context: when what the keyboard was on went away with it, or cannot be
+   * pressed any more, the keyboard goes on from the first of `parts` that is still there and takes
+   * it, or from the whole context, rather than from the top of the page. It is looked at once what
+   * the change did is drawn, which an effect is.
    */
-  const contextChanged = useCallback(async (part?: HTMLElement | null) => {
+  const [keyboardParts, setKeyboardParts] = useState<(HTMLElement | null | undefined)[] | null>(null)
+  const keepKeyboard = useCallback((...parts: (HTMLElement | null | undefined)[]) => setKeyboardParts(parts), [])
+  useEffect(() => {
+    if (!keyboardParts) return
+    const focused = document.activeElement
+    if (focused && focused !== document.body && !focused.matches(':disabled')) return
+    const next = keyboardParts.find((part) => part?.isConnected && !part.matches(':disabled')) ?? context.current
+    next?.focus({ preventScroll: true })
+  }, [keyboardParts])
+
+  /** After a change made by one of the context's cards; `parts` as for `keepKeyboard`. */
+  const contextChanged = useCallback(async (...parts: (HTMLElement | null | undefined)[]) => {
     await changed()
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      const next = part?.isConnected ? part : context.current
-      next?.focus({ preventScroll: true })
-    })
-  }, [changed])
+    keepKeyboard(...parts)
+  }, [changed, keepKeyboard])
 
   /**
    * Runs a change, then reloads the ticket and the lists. Returns whether it succeeded; `show` shows
@@ -369,173 +354,11 @@ export function TicketView({ number, backHref, now, row, onRead, onChanged, onSi
         <AssetsOnTicket ticket={ticket} onChanged={contextChanged} onAttempted={changed} onSignedOut={onSignedOut} />
         <TicketProposals ticket={ticket} onChanged={contextChanged} onSignedOut={onSignedOut} />
 
-        <section className="panel" aria-labelledby={`${id}-details`}>
-          <h2 id={`${id}-details`}>{t('ticket.details')}</h2>
-          <dl className="label-values">
-            <div>
-              <dt>{t('ticket.customer')}</dt>
-              <dd>
-                {ticket.customer.name}{' '}
-                {/* Offered only when there is another customer to move it to: an agent whose customer
-                    access holds this customer alone has none. */}
-                {!closed && !moving && can('tickets.move') && customers?.some((c) => c.id !== ticket.customer.id) && (
-                  <button type="button" className="link" disabled={busy} onClick={() => setMoving(true)}>
-                    {t('ticket.changeCustomer')}
-                  </button>
-                )}
-              </dd>
-            </div>
-            {/* A requester has their card above. */}
-            {!requester && (
-              <div>
-                <dt>{t('ticket.requester')}</dt>
-                <dd><span className="muted">{t('ticket.noRequester')}</span></dd>
-              </div>
-            )}
-            <div>
-              <dt>{t('ticket.opened')}</dt>
-              <dd className="when">
-                {formatTime(ticket.created_at)} {originWords(ticket, t)}
-              </dd>
-            </div>
-            {ticket.follows && (
-              <div>
-                <dt>{t('ticket.follows')}</dt>
-                <dd><FollowedTicket followed={ticket.follows} /></dd>
-              </div>
-            )}
-            {ticket.followed_by.length > 0 && (
-              <div>
-                <dt>{t('ticket.followedBy')}</dt>
-                <dd>
-                  <ul className="items">
-                    {ticket.followed_by.map((following) => (
-                      <li key={following.number}><FollowedTicket followed={following} /></li>
-                    ))}
-                  </ul>
-                </dd>
-              </div>
-            )}
-          </dl>
-          {moving && (
-            <MoveCustomer ticket={ticket} customers={customers} busy={busy} onCancel={() => setMoving(false)}
-              onSignedOut={onSignedOut}
-              onMove={async (customerId, requesterMove) => {
-                let result: Moved | null = null
-                const ok = await change(async () => {
-                  result = await moveTicket(number, customerId, requesterMove)
-                }, setActionError)
-                if (ok) {
-                  setMoving(false)
-                  setMoved(result)
-                }
-              }} />
-          )}
-          {moved !== null && (
-            <p className="done" role="status">
-              {moved.moved > 1 ? t('ticket.movedWithRequester', { count: moved.moved }) : t('ticket.moved')}
-              {moved.unlinked > 0 && <> {t('ticket.unlinked', { count: moved.unlinked })}</>}
-            </p>
-          )}
-          {actionError !== null && <p className="error" role="alert">{errorText(actionError)}</p>}
-        </section>
-
-        <TicketServices ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
-        <TicketFamily ticket={ticket} onChanged={changed} onSignedOut={onSignedOut} />
+        <TicketDetails ticket={ticket} busy={busy} onChange={change} keepKeyboard={keepKeyboard} onSignedOut={onSignedOut} />
+        <TicketFollows ticket={ticket} />
+        <TicketServices ticket={ticket} onChanged={contextChanged} onSignedOut={onSignedOut} />
+        <TicketFamily ticket={ticket} onChanged={contextChanged} onSignedOut={onSignedOut} />
       </section>
     </div>
-  )
-}
-
-/** Moves the ticket to the right customer, and says what happens to the requester. */
-function MoveCustomer({ ticket, customers, busy, onCancel, onMove, onSignedOut }: {
-  ticket: TicketDetail
-  customers: CustomerEntry[] | null
-  busy: boolean
-  onCancel: () => void
-  onMove: (customerId: string, requester: 'move' | 'remove') => Promise<void>
-  onSignedOut: () => void
-}) {
-  const { t, errorText } = useI18n()
-  const [customerId, setCustomerId] = useState('')
-  const [requesterMove, setRequesterMove] = useState<'move' | 'remove'>('move')
-  const id = useId()
-  const requester = ticket.requester
-  const others = requester ? requester.ticket_count - 1 : 0
-  // A requester who moves too takes their other tickets along, with those tickets' links, and
-  // leaves their site.
-  const withRequester = !!requester && requesterMove === 'move'
-  const linked = ticket.assets.length + ticket.services.length > 0
-  // What the chosen customer uses decides which linked services stay.
-  const loadUsed = useCallback(
-    (): Promise<Service[]> =>
-      (linked && customerId && !withRequester ? listCustomerServices(customerId) : Promise.resolve([])),
-    [linked, customerId, withRequester])
-  const used = useLoad(loadUsed, onSignedOut)
-  const preview = useMovePreview(withRequester && requester ? requester.id : null, customerId, onSignedOut)
-  const target = customers?.find((c) => c.id === customerId)
-  // What the move unlinks, once the chosen customer's services (or the requester's preview) are in.
-  const unlinks = !target ? null
-    : withRequester
-      ? preview.data
-      : (used.data
-        ? { assets: ticket.assets, services: ticket.services.filter((s) => !used.data?.some((u) => u.id === s.id)) }
-        : null)
-  const error = used.error ?? preview.error
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (customerId) void onMove(customerId, requesterMove)
-  }
-
-  return (
-    <form className="move" onSubmit={submit}>
-      <label htmlFor={`${id}-customer`}>{t('move.to')}</label>
-      <select id={`${id}-customer`} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-        <option value="">{t('customer.choose')}</option>
-        {customers?.filter((c) => c.id !== ticket.customer.id).map((c) => (
-          <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-        ))}
-      </select>
-      {requester && (
-        <fieldset>
-          <legend>{t('move.requesterBelongs', { email: requester.email, customer: ticket.customer.name })}</legend>
-          <label>
-            <input type="radio" name={`${id}-requester`} checked={requesterMove === 'move'}
-              onChange={() => setRequesterMove('move')} />
-            {others > 0
-              ? t('move.requesterTooWithTickets', { count: others })
-              : t('move.requesterToo')}
-          </label>
-          <label>
-            <input type="radio" name={`${id}-requester`} checked={requesterMove === 'remove'}
-              onChange={() => setRequesterMove('remove')} />
-            {t('move.requesterStays', { customer: ticket.customer.name })}
-          </label>
-        </fieldset>
-      )}
-      {withRequester && target && preview.data && (
-        <RequesterMoveWarnings preview={preview.data} from={ticket.customer.name} to={target.name}
-          heading={others > 0 ? t('move.willUnlinkWithRequester') : t('move.willUnlink')} />
-      )}
-      {!withRequester && target && unlinks && (
-        <UnlinkWarning from={ticket.customer.name} to={target.name} assets={unlinks.assets}
-          services={unlinks.services} heading={t('move.willUnlink')} />
-      )}
-      {target && unlinks ? (
-        linked && unlinks.assets.length + unlinks.services.length === 0 && (
-          <div className="warning" role="note"><p>{t('move.keepsLinks', { customer: target.name })}</p></div>
-        )
-      ) : linked && (
-        <div className="warning" role="note">
-          <p>{t('move.linksWarning', { customer: ticket.customer.name })}</p>
-        </div>
-      )}
-      {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
-      <div className="move-foot">
-        <button type="button" onClick={onCancel}>{t('move.cancel')}</button>
-        <button type="submit" disabled={busy || !customerId}>{t('move.submit')}</button>
-      </div>
-    </form>
   )
 }
