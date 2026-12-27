@@ -2,7 +2,7 @@
 //! deadlines met are to be read (docs/domain-rules.md, "Statistics").
 
 use serde::Serialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use super::{Figure, Filters, Span, complete_from};
@@ -40,10 +40,10 @@ pub(super) async fn changed_tickets(
                 count(DISTINCT ticket_id) FILTER (WHERE NOT of_priority AND in_period),
                 count(DISTINCT ticket_id) FILTER (WHERE NOT of_priority AND NOT in_period)
          FROM (
-             SELECT h.ticket_id, h.changed_at >= $7 AS in_period,
+             SELECT h.ticket_id, h.changed_at >= $8 AS in_period,
                     h.new_priority IS NOT NULL AS of_priority
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.changed_at >= $6 AND h.changed_at < $8
+             WHERE h.changed_at >= $7 AND h.changed_at < $9
                AND (h.new_priority IS NOT NULL
                     OR h.old_state = 'resolved' AND ",
         still_open!("h.new_state"),
@@ -71,16 +71,16 @@ pub(super) async fn changed_tickets(
 
 /// From which day [`changed_tickets`] knows each of the two, when it is not all along.
 pub(super) async fn changes_known_from(
-    db: &PgPool,
+    db: &mut PgConnection,
     access: &CustomerAccess,
     filters: Filters,
     span: &Span,
 ) -> Result<[Option<time::Date>; 2]> {
     let first = span.zone.day_at(span.before_from)?;
-    let priority = migrations::priority_changes_kept_since(db).await?;
-    let state = migrations::state_changes_kept_since(db).await?;
+    let priority = migrations::priority_changes_kept_since(&mut *db).await?;
+    let state = migrations::state_changes_kept_since(&mut *db).await?;
     Ok([
-        complete_from(db, &span.zone, first, access, filters, priority).await?,
-        complete_from(db, &span.zone, first, access, filters, state).await?,
+        complete_from(&mut *db, &span.zone, first, access, filters, priority).await?,
+        complete_from(&mut *db, &span.zone, first, access, filters, state).await?,
     ])
 }

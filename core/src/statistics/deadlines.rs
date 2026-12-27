@@ -78,7 +78,7 @@ pub(super) async fn open_with_deadlines_first(
         still_open!("t.state"),
         " AND ",
         ticket_counts!(),
-        " ORDER BY due.due_at NULLS LAST, t.number LIMIT $6
+        " ORDER BY due.due_at NULLS LAST, t.number LIMIT $7
          ) first JOIN tickets t ON t.id = first.id JOIN customers c ON c.id = t.customer_id
          ORDER BY first.due_at NULLS LAST, t.number"
     ));
@@ -188,11 +188,11 @@ pub(super) async fn missed_in_period(
     }
     let (_, mut counters) = counting_in(db, Hours::Sla, span.end).await?;
     let query = sqlx::query_as(concat!(
-        "SELECT d.id, d.due_at, coalesce(d.ended_at, $8) AS late_until, d.at_all_hours,
+        "SELECT d.id, d.due_at, coalesce(d.ended_at, $9) AS late_until, d.at_all_hours,
                 d.sla_version_id AS version
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
          WHERE ",
-        deadline_counts!("$6", "$7", "$8"),
+        deadline_counts!("$7", "$8", "$9"),
         " AND d.outcome IS DISTINCT FROM 'met' AND ",
         ticket_counts!()
     ));

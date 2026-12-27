@@ -2057,6 +2057,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 :is(.share-cards, .statistics-figures) > .card { grid-template-columns: minmax(0, 1fr); }
 :is(.share-cards, .statistics-figures) > .card > button { justify-self: start; }
 .statistics-figures > .card .share-table th:first-child { inline-size: 40%; }
+/* The unassigned tickets, under those of each agent (StatisticsTeamTab.tsx): a row that leads nowhere. */
+.statistics-figures > .card .share-table tfoot :is(th, td) { border-top: 1px solid var(--line); border-bottom: 0; }
+.statistics-figures > .card .share-table tfoot th { color: var(--text); font-size: inherit; font-weight: 400; }
 /* The open tickets by their nearest deadline (SlaDeadlines.tsx): where it stands, the ticket, whose link
    covers its row, and when it is due, one under the other where they do not fit in a line. */
 .deadline-rows { list-style: none; margin: 0; padding: 0; }

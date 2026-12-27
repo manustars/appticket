@@ -2671,6 +2671,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The agents the statistics can be filtered on, by name: none while figures per agent are off, else
+         *     the agent who asks and, with the permission to see the figures of other agents, every agent who is
+         *     not deactivated and the deactivated ones a ticket within the customer access is assigned to.
+         */
+        get: operations["statistics_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/statistics/customers": {
         parameters: {
             query?: never;
@@ -2754,10 +2775,12 @@ export interface paths {
         };
         /**
          * The Team tab, how the help desk works as a whole: the tickets open now, the proposals accepted
-         *     and the remote sessions opened in the period, each beside the period before and by its kinds. It
-         *     names no agent. Only what is of customers within the agent's customer access is counted: a
-         *     filter on another customer counts none, as one on a customer that does not exist. What is of no
-         *     ticket is not counted while a topic, a priority or an origin is filtered on.
+         *     and the remote sessions opened in the period, each beside the period before and by its kinds. Only
+         *     while figures per agent are on, also the tickets of each agent that the reading one may see: their
+         *     own and, with the permission to see the figures of other agents, everyone's. Only
+         *     what is of customers within the agent's customer access is counted: a filter on another customer
+         *     counts none, as one on a customer that does not exist. What is of no ticket is not counted while a
+         *     topic, a priority, an origin or an agent is filtered on.
          */
         get: operations["statistics_team"];
         put?: never;
@@ -5911,6 +5934,14 @@ export interface components {
             /** @enum {string} */
             kind: "addon";
         };
+        /** @description An agent the statistics can be filtered on. */
+        StatisticsAgent: {
+            /** @description Whether they were deactivated: the closed tickets they had stay theirs. */
+            deactivated: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @description The tickets opened on a day of the week, over all those of the period. */
         StatisticsArrivalsOnDay: {
             /**
@@ -5969,6 +6000,11 @@ export interface components {
              *     beside those that is not complete says so itself.
              */
             complete_from?: string | null;
+            /**
+             * @description Whether the figures that single out an agent are on as these are read, and since when, which
+             *     the page says to every agent.
+             */
+            figures_per_agent: components["schemas"]["FiguresPerAgent"];
             period: components["schemas"]["StatisticsPeriod"];
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
@@ -6074,6 +6110,45 @@ export interface components {
              * @description Of an SLA whose coverage has no hours, or none the core can count.
              */
             without_hours: number;
+        };
+        /** @description How many tickets are assigned to an agent, or to nobody: numbers of tickets and no time. */
+        StatisticsLoad: {
+            /**
+             * Format: int64
+             * @description Open or waiting when the figures are read, whatever the period.
+             */
+            open_now: number;
+            /**
+             * Format: int64
+             * @description In the period, as the Overview counts them.
+             */
+            resolved: number;
+            /**
+             * Format: int64
+             * @description Those of them that are waiting, whatever the reason.
+             */
+            waiting: number;
+            /**
+             * Format: int64
+             * @description Those of them that wait for the help desk, which are the open ones.
+             */
+            waiting_for_help_desk: number;
+        };
+        /** @description The tickets by the agent they are assigned to now. */
+        StatisticsLoadByAgent: {
+            /**
+             * @description By name, never by a figure: the agent who reads alone or, with the permission to see the figures
+             *     of other agents, every agent who is not deactivated, also with no ticket, and the deactivated ones
+             *     with a ticket counted here. Only the one the figures are filtered on, when they are.
+             */
+            agents: components["schemas"]["StatisticsLoadOfAgent"][];
+            unassigned?: components["schemas"]["StatisticsLoad"] | null;
+        };
+        StatisticsLoadOfAgent: components["schemas"]["StatisticsLoad"] & {
+            deactivated: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /** @description A deadline missed in the period. */
         StatisticsMissedDeadline: {
@@ -6486,10 +6561,11 @@ export interface components {
          */
         StatisticsSpent: "worked_on" | "customer" | "third_party" | "agreed_intervention";
         /**
-         * @description The last tab of the statistics: how the help desk works as a whole. It names no agent and has no
-         *     figure of one (ADR 0021).
+         * @description The last tab of the statistics: how the help desk works as a whole and, only while figures per agent
+         *     are on, the tickets of each agent that the reading one may see (ADR 0021).
          */
         StatisticsTeam: components["schemas"]["StatisticsCovered"] & {
+            by_agent?: components["schemas"]["StatisticsLoadByAgent"] | null;
             open_now: components["schemas"]["StatisticsOpenNow"];
             /**
              * @description The add-ons' proposals on inbox messages and on tickets that an agent accepted or discarded
@@ -13756,6 +13832,33 @@ export interface operations {
             };
         };
     };
+    statistics_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsAgent"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     statistics_customers: {
         parameters: {
             query?: {
@@ -13777,6 +13880,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
                 /**
                  * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
                  *     left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -13814,7 +13923,16 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13846,6 +13964,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
                 /**
                  * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
                  *     left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -13883,7 +14007,16 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13915,6 +14048,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
                 /**
                  * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
                  *     left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -13952,7 +14091,16 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13984,6 +14132,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
                 /**
                  * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
                  *     left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -14021,7 +14175,16 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14053,6 +14216,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
+                 *     figures per agent are on: one's own id and, with the permission to see the figures of other
+                 *     agents, anyone's.
+                 */
+                agent?: string;
                 /**
                  * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
                  *     left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -14090,7 +14259,16 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            /** @description A filter on another agent without the permission to see their figures */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, or a filter on an agent while figures per agent are off */
             409: {
                 headers: {
                     [name: string]: unknown;

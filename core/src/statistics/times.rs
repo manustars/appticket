@@ -17,7 +17,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    Asked, CountedFrom, Covered, Filters, PRIORITIES, Span, one_moment, topics_told, whole_percent,
+    Asked, CountedFrom, Covered, Filters, PRIORITIES, Reader, Span, begin_read, topics_told,
+    whole_percent,
 };
 use crate::customer_access::CustomerAccess;
 use crate::error::Result;
@@ -251,12 +252,12 @@ pub struct TimesOfTopic {
 }
 
 /// The SQL condition that the row `h` of the history is the solution of the ticket `t`, in the period
-/// that ends at `$7` or in the one before it, from `$6`, and of a ticket among those counted. Expands to
+/// that ends at `$8` or in the one before it, from `$7`, and of a ticket among those counted. Expands to
 /// a literal, to put into `concat!`.
 macro_rules! solutions {
     () => {
         concat!(
-            "h.changed_at >= $6 AND h.changed_at < $7 AND ",
+            "h.changed_at >= $7 AND h.changed_at < $8 AND ",
             solution_stands!(),
             " AND ",
             ticket_counts!()
@@ -435,17 +436,17 @@ impl Taken {
         // From the replies of the two periods, less those of a ticket with an earlier one, so that
         // what is read does not grow with the years before.
         let query = sqlx::query_as(concat!(
-            "SELECT t.id, r.at >= $8 AS in_period, coalesce(t.created_at < $9, false) AS before_history,
+            "SELECT t.id, r.at >= $9 AS in_period, coalesce(t.created_at < $10, false) AS before_history,
                     t.customer_id, t.priority, t.topic_id, t.sla_version_id AS version, t.created_at, r.at
              FROM (
                  SELECT m.ticket_id, min(m.created_at) AS at FROM messages m
-                 WHERE m.created_at >= $6 AND m.created_at < $7 AND ",
+                 WHERE m.created_at >= $7 AND m.created_at < $8 AND ",
             is_a_reply!("m"),
             " GROUP BY m.ticket_id
              ) r JOIN tickets t ON t.id = r.ticket_id
              WHERE t.origin IN ('mail', 'portal')
                AND NOT EXISTS (SELECT 1 FROM messages e
-                               WHERE e.ticket_id = r.ticket_id AND e.created_at < $6 AND ",
+                               WHERE e.ticket_id = r.ticket_id AND e.created_at < $7 AND ",
             is_a_reply!("e"),
             ") AND ",
             ticket_counts!()
@@ -572,8 +573,8 @@ async fn each_solution(
     let query = sqlx::query_as(concat!(
         "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
          FROM (
-             SELECT t.id, h.id AS solution, h.changed_at >= $8 AS in_period,
-                    coalesce(t.created_at < $9, false) AS before_history, t.customer_id,
+             SELECT t.id, h.id AS solution, h.changed_at >= $9 AS in_period,
+                    coalesce(t.created_at < $10, false) AS before_history, t.customer_id,
                     t.priority, t.topic_id, t.sla_version_id AS version, t.created_at,
                     h.changed_at AS at
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
@@ -713,7 +714,7 @@ async fn single_replies(
     span: &Span,
 ) -> Result<[SingleReply; 2]> {
     let query = sqlx::query_as(concat!(
-        "SELECT h.changed_at >= $8, count(*) FILTER (WHERE r.replies = 1), count(*)
+        "SELECT h.changed_at >= $9, count(*) FILTER (WHERE r.replies = 1), count(*)
          FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
          CROSS JOIN LATERAL (
              -- A reply to several key requesters is one, in a message each of the same instant.
@@ -923,15 +924,15 @@ pub(super) async fn counting_in(
 
 pub async fn times(
     db: &PgPool,
-    access: &CustomerAccess,
+    reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
     hours: Hours,
     now: OffsetDateTime,
 ) -> Result<TimesFigures> {
+    let access = reader.access;
     let from = CountedFrom::ChangesOfState(access, filters);
-    let span = Span::asked(db, asked, from, now).await?;
-    let mut tx = one_moment(db).await?;
+    let (mut tx, span) = begin_read(db, reader, asked, filters, from, now).await?;
     let taken = Taken::read(&mut tx, access, filters, &span, hours).await?;
     let [single_reply, single_reply_before] =
         single_replies(&mut tx, access, filters, &span).await?;

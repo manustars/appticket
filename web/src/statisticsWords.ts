@@ -21,6 +21,7 @@ export const periodWords = ({ from, to }: { from: string; to: string }, locale: 
 export interface FilterNames {
   customer: string | null
   topic: string | null
+  agent: string | null
 }
 
 /** The filters in force, as they go on from the period: "customer Brightfield, priority High". */
@@ -30,6 +31,7 @@ export function filterWords(filters: StatisticsFilters, names: FilterNames, { t 
     filters.topic && t('statistics.withTopic', { name: names.topic ?? '…' }),
     filters.priority && t('statistics.withPriority', { name: t(`priority.${filters.priority}`) }),
     filters.origin && t('statistics.withOrigin', { name: t(`statistics.origin.${filters.origin}`) }),
+    filters.agent && t('statistics.withAgent', { name: names.agent ?? '…' }),
   ].filter(Boolean)
   return words.length > 0 ? words.join(', ') : t('statistics.noFilters')
 }

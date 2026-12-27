@@ -638,9 +638,10 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   solution, while that stands: one reopened since does not count as resolved until it is resolved
   again, one closed after it was resolved still does, and one closed without being resolved never
   does.
-- A ticket counts under the customer, the topic and the priority it has when the figures are read,
-  as in the ticket list: moved to another customer, it counts there with its past, and no longer
-  where it was.
+- A ticket counts under the customer, the topic, the priority and the assignee it has when the
+  figures are read, as in the ticket list: moved to another customer, it counts there with its past,
+  and no longer where it was; assigned to another agent, it counts for them, also when it was
+  resolved before.
 - When a ticket was resolved is known only from when the core keeps changes of state. A ticket
   resolved before counts as opened and not as resolved. While the period, or the one it is
   compared with, starts before the first whole day on which they were kept, and a ticket counted
@@ -713,9 +714,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   counted are told: not one sorted before the upgrade that brings this, nor one that still waits, also
   past the limit. So the share does not say that messages wait too long now: the inbox does.
 - A limited agent's figures count, of those messages, the ones the inbox showed them: those attributed to
-  one of their customers as they were sorted. Under a customer, a topic, a priority or an origin a
-  message counts by the ticket it is on now, where the agent may read it, else under the customer it
-  was attributed to as it was sorted, and under no topic, priority or origin.
+  one of their customers as they were sorted. Under a customer, a topic, a priority, an origin
+  or an agent a message counts by the ticket it is on now, where the agent may read it, else under the
+  customer it was attributed to as it was sorted, and under no topic, priority, origin or agent.
 - The tickets open now are those open or waiting when the figures are read, whatever the period: the
   open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
   How old they are is told by the days of the installation's time zone since they were opened: today,
@@ -739,13 +740,13 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   are about the catalog, are not among them.
 - A proposal on a ticket counts with the ticket, and one on an inbox message with the ticket that
   message is on now. While the message is on none, it counts under the customer its sender is
-  attributed to for certain, if any, and under no topic, priority or origin. A limited agent's
+  attributed to for certain, if any, and under no topic, priority, origin or agent. A limited agent's
   figures leave out, as what they are shown does, a proposal that names a customer outside their
   access, one this version cannot read, and one on a message they are not shown on a parent ticket.
 - A remote session counts on the day it was opened, under its asset's customer, by view; a refused
-  attempt is none. Under a topic, a priority or an origin only one opened from a ticket counts, by
-  what that ticket is now, and for a limited agent only while the ticket's customer is within their
-  access.
+  attempt is none. Under a topic, a priority, an origin or an agent only one opened from a ticket
+  counts, by what that ticket is now, and for a limited agent only while the ticket's customer is
+  within their access.
 - The Customers and assets tab has a row for each customer with a ticket opened or resolved in the
   period, one open now or a deadline that counts in the period, offboarded ones too: the one with the
   most tickets opened first, and by name those with as many. Its share of deadlines met is of first
@@ -773,8 +774,24 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - Every agent can read whether figures per agent are on, and since when.
 - While they are on, the statistics page says so to every agent, and every agent sees their own
   figures. The figures of other agents need the permission to see them, within the agent's
-  customer access. While they are off nobody sees any, whatever their role.
-- Agents are never ranked: no figure orders them from best to worst.
+  customer access. While they are off nobody sees any, whatever their role, and the Team tab says
+  where they are turned on. Whether they are on is read at the same moment as the figures.
+- The figures of an agent are those of the tickets assigned to them when the figures are read, whoever
+  wrote on them, resolved them, sorted their messages, decided on their proposals or opened their
+  remote sessions. What is on no ticket is no agent's.
+- The filter by agent applies to the whole page. It offers every agent themself and, to who has the
+  permission, every agent who is not deactivated and the deactivated ones that a ticket within the
+  customer access is still assigned to. Without the permission a filter on any other agent is refused,
+  in the same words whether they exist or not; so is any filter on an agent, whatever the role, while
+  figures per agent are off. With the permission, a filter on an agent who does not exist counts
+  nothing, as one on a deactivated agent with no such ticket.
+- The Team tab tells of each agent how many tickets they have open now, of these how many wait for the
+  help desk and how many are waiting, and how many resolved in the period. An agent without the
+  permission sees their own row alone; one with it a row for every agent who is not deactivated, also
+  with no ticket, for the deactivated ones with a ticket counted, and for the unassigned tickets. No
+  time is told by agent.
+- Agents are never ranked: no figure orders them from best to worst. They are in the order of their
+  names.
 - An export is made by the core, one row per ticket, under the same rules as the page it comes
   from: the customers of the agent's customer access, and the assignee only for an agent who may
   see the figures of other agents while figures per agent are on.

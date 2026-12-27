@@ -202,6 +202,7 @@ export interface Messages {
   "marker.retired": { plural: false; placeholders: never; tags: never }
   "marker.departed": { plural: false; placeholders: never; tags: never }
   "marker.departedFrom": { plural: false; placeholders: "customer"; tags: never }
+  "marker.deactivated": { plural: false; placeholders: never; tags: never }
   "state.open": { plural: false; placeholders: never; tags: never }
   "state.waiting": { plural: false; placeholders: never; tags: never }
   "state.resolved": { plural: false; placeholders: never; tags: never }
@@ -351,6 +352,7 @@ export interface Messages {
   "filters.customer": { plural: false; placeholders: never; tags: never }
   "filters.allCustomers": { plural: false; placeholders: never; tags: never }
   "filters.offboarded": { plural: false; placeholders: never; tags: never }
+  "filters.deactivatedAgents": { plural: false; placeholders: never; tags: never }
   "filters.site": { plural: false; placeholders: never; tags: never }
   "filters.allSites": { plural: false; placeholders: never; tags: never }
   "filters.asset": { plural: false; placeholders: never; tags: never }
@@ -995,6 +997,7 @@ export interface Messages {
   "statistics.withTopic": { plural: false; placeholders: "name"; tags: never }
   "statistics.withPriority": { plural: false; placeholders: "name"; tags: never }
   "statistics.withOrigin": { plural: false; placeholders: "name"; tags: never }
+  "statistics.withAgent": { plural: false; placeholders: "name"; tags: never }
   "statistics.filters": { plural: false; placeholders: never; tags: never }
   "statistics.period": { plural: false; placeholders: never; tags: never }
   "statistics.period.7d": { plural: false; placeholders: never; tags: never }
@@ -1009,6 +1012,7 @@ export interface Messages {
   "statistics.periodProblem.years": { plural: false; placeholders: never; tags: never }
   "statistics.all": { plural: false; placeholders: never; tags: never }
   "statistics.any": { plural: false; placeholders: never; tags: never }
+  "statistics.agent": { plural: false; placeholders: never; tags: never }
   "statistics.origin": { plural: false; placeholders: never; tags: never }
   "statistics.origin.mail": { plural: false; placeholders: never; tags: never }
   "statistics.origin.portal": { plural: false; placeholders: never; tags: never }
@@ -1016,6 +1020,8 @@ export interface Messages {
   "statistics.origin.agent": { plural: false; placeholders: never; tags: never }
   "statistics.loading": { plural: false; placeholders: never; tags: never }
   "statistics.completeFrom": { plural: false; placeholders: "day"; tags: never }
+  "statistics.agentsOn": { plural: false; placeholders: "date"; tags: never }
+  "statistics.agentChosen": { plural: false; placeholders: never; tags: never }
   "statistics.overview": { plural: false; placeholders: never; tags: never }
   "statistics.opened": { plural: false; placeholders: never; tags: never }
   "statistics.resolved": { plural: false; placeholders: never; tags: never }
@@ -1241,6 +1247,20 @@ export interface Messages {
   "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }
   "statistics.team.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.nowLineOfAgent": { plural: false; placeholders: never; tags: never }
+  "statistics.team.agentsOff": { plural: false; placeholders: never; tags: never }
+  "statistics.team.openRoles": { plural: false; placeholders: never; tags: never }
+  "statistics.team.byAgent": { plural: false; placeholders: never; tags: never }
+  "statistics.team.byAgentLine": { plural: false; placeholders: never; tags: never }
+  "statistics.team.onlyOwn": { plural: false; placeholders: never; tags: never }
+  "statistics.team.chooseAgentRow": { plural: false; placeholders: never; tags: never }
+  "statistics.team.agentRowChosen": { plural: false; placeholders: never; tags: never }
+  "statistics.team.allAgents": { plural: false; placeholders: "count"; tags: never }
+  "statistics.team.noAgent": { plural: false; placeholders: never; tags: never }
+  "statistics.team.nobody": { plural: false; placeholders: never; tags: never }
+  "statistics.team.waitingForHelpDesk": { plural: false; placeholders: never; tags: never }
+  "statistics.team.waiting": { plural: false; placeholders: never; tags: never }
+  "statistics.team.resolved": { plural: false; placeholders: never; tags: never }
   "statistics.team.proposalsAccepted": { plural: false; placeholders: never; tags: never }
   "statistics.team.ofDecided": { plural: false; placeholders: "accepted" | "of"; tags: never }
   "statistics.team.noneDecidedInPeriod": { plural: false; placeholders: never; tags: never }

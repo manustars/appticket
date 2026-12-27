@@ -8,7 +8,7 @@ const FIRST = 10
 export function useFirstRows<Row>(
   rows: Row[],
   all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics'
-    | 'statistics.customers.allRequesters' | 'statistics.customers.allAssets',
+    | 'statistics.customers.allRequesters' | 'statistics.customers.allAssets' | 'statistics.team.allAgents',
   first: 'statistics.firstRows' | 'statistics.firstRowsFeminine' = 'statistics.firstRows',
 ): { shown: Row[]; more: ReactNode } {
   const { t } = useI18n()

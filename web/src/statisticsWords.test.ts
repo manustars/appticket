@@ -44,13 +44,13 @@ describe('a period', () => {
 })
 
 describe('the filters in force', () => {
-  const names = { customer: 'Brightfield', topic: 'Account › Unlock' }
+  const names = { customer: 'Brightfield', topic: 'Account › Unlock', agent: 'Nina Berg' }
   it.each<[string, Partial<StatisticsFilters>, string, string]>([
     ['none', {}, 'no filters', 'senza filtri'],
     ['one', { priority: 'high' }, 'priority High', 'priorità Alta'],
-    ['all of them', { customer: 'c1', topic: 't1', priority: 'urgent', origin: 'addon' },
-      'customer Brightfield, topic Account › Unlock, priority Urgent, origin Add-on',
-      'cliente Brightfield, argomento Account › Unlock, priorità Urgente, origine Add-on'],
+    ['all of them', { customer: 'c1', topic: 't1', priority: 'urgent', origin: 'addon', agent: 'a1' },
+      'customer Brightfield, topic Account › Unlock, priority Urgent, origin Add-on, agent Nina Berg',
+      'cliente Brightfield, argomento Account › Unlock, priorità Urgente, origine Add-on, operatore Nina Berg'],
   ])('%s', (_, change, inEnglish, translated) => {
     const filters = { ...defaultStatisticsFilters, ...change }
     expect(filterWords(filters, names, english)).toBe(inEnglish)
@@ -58,7 +58,7 @@ describe('the filters in force', () => {
   })
 
   it('a name not known yet is left open, not left out', () => {
-    expect(filterWords({ ...defaultStatisticsFilters, customer: 'c1' }, { customer: null, topic: null }, english)).toBe('customer …')
+    expect(filterWords({ ...defaultStatisticsFilters, customer: 'c1' }, { customer: null, topic: null, agent: null }, english)).toBe('customer …')
   })
 })
 

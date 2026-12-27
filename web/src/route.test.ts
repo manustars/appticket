@@ -82,6 +82,7 @@ describe('the tab of the administration an address names', () => {
 describe('the statistics\' address', () => {
   const customer = '0b6f8f3e-52a5-4d0a-9c3e-8d2f1c7a4b10'
   const topic = '7d1c2b3a-1111-4222-8333-944455566677'
+  const agent = '5e0a9b7c-2222-4333-8444-a55566677788'
   const filtersOf = (query: string) => {
     const route = parseRoute(`#/statistics?${query}`)
     return route.view === 'statistics' ? route.filters : null
@@ -98,8 +99,8 @@ describe('the statistics\' address', () => {
     ['another ready-made period', { period: '12m' }, '#/statistics/overview?period=12m'],
     ['two days', { period: 'dates', from: '2026-11-27', to: '2026-12-26' },
       '#/statistics/overview?from=2026-11-27&to=2026-12-26'],
-    ['every filter', { period: '7d', customer, topic, priority: 'high', origin: 'addon' },
-      `#/statistics/overview?period=7d&customer=${customer}&topic=${topic}&priority=high&origin=addon`],
+    ['every filter', { period: '7d', customer, topic, priority: 'high', origin: 'addon', agent },
+      `#/statistics/overview?period=7d&customer=${customer}&topic=${topic}&priority=high&origin=addon&agent=${agent}`],
     ['the hours of the clock', { hours: 'clock' }, '#/statistics/overview?hours=clock'],
   ])('keeps %s', (_, change, href) => {
     const filters = { ...defaultStatisticsFilters, ...change }

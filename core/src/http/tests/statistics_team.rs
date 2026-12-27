@@ -1,7 +1,7 @@
 //! The Team tab of the statistics (docs/domain-rules.md, "Statistics"; ADR 0021): the tickets open
 //! now, the add-ons' proposals accepted by kind and the remote sessions by view, on small sets
-//! where the answer is counted by hand, for the customers of each agent's customer access and with
-//! no agent in them.
+//! where the answer is counted by hand, for the customers of each agent's customer access. The tickets
+//! by agent are in `statistics_agents`.
 //!
 //! The help desk is in Rome, an hour ahead of UTC on these days of March 2026.
 
@@ -792,34 +792,58 @@ async fn a_proposal_that_cannot_be_read_counts_for_no_limited_agent(db: PgPool) 
     assert_eq!(team.team(DAY).await, before);
 }
 
-/// Nothing in the answer says which agent works on the tickets, decided on the proposals or opened
-/// the remote sessions, and asking for one narrows nothing.
+/// While figures per agent are off nothing in the answer says which agent works on the tickets, decided
+/// on the proposals or opened the remote sessions. Once they are on, the figures filtered on an agent
+/// are those of the tickets assigned to them, whoever decided or opened: what is on no ticket, or on
+/// another's, is not among them, also when that agent did it.
 #[sqlx::test]
-async fn no_figure_names_an_agent(db: PgPool) {
+async fn an_agent_s_figures_are_of_their_tickets_whoever_did_the_work(db: PgPool) {
     let team = Team::new(db).await;
     let everywhere = &CustomerAccess::All;
-    agent_with(&team.db, LENA, &[Permission::WorkTickets], everywhere).await;
+    let lena = agent_with(&team.db, LENA, &[Permission::WorkTickets], everywhere)
+        .await
+        .agent;
     let agents = team.admin().await.get("/api/agents").await;
     let agents = agents.as_array().unwrap();
     assert_eq!(agents.len(), 2);
     let pc = team.reached(team.brightfield, "PC-0042").await;
     let number = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
     let uri = format!("/api/tickets/{number}/assignee");
-    let body = json!({"agent_id": agents[0]["id"]});
+    let body = json!({"agent_id": lena});
     team.admin().await.does("PUT", &uri, body, DONE).await;
+    // Marco does all the work, on Lena's ticket, on one of nobody and on none.
     team.decided(number, high(), "accept", NOON).await;
     team.connects((pc, "desktop"), Some(number), NOON).await;
+    let nobody_s = team.opens(team.brightfield, "2026-03-03T10:00:00Z").await;
+    team.decided(nobody_s, high(), "discard", NOON).await;
+    team.connects((pc, "files"), None, NOON).await;
+    let discard = json!({"action": "discard"});
+    team.sorted("ina@elsewhere.test", discard, "accept").await;
+
     let answer = team.team(DAY).await;
-    assert_eq!(open_now(&answer), [1, 1, 0]);
+    assert_eq!(open_now(&answer), [2, 2, 1]);
+    assert_eq!(by_kind(&answer), ["triage 1/1", "priority 1/2"]);
     let written = answer.to_string();
     for agent in agents {
-        let [id, name, email] = ["id", "name", "email"].map(|of| agent[of].as_str().unwrap());
-        for word in [id, name, email] {
+        for of in ["id", "name", "email"] {
+            let word = agent[of].as_str().unwrap();
             assert!(!written.contains(word), "{word} in {written}");
         }
-        for parameter in ["agent", "assignee"] {
-            let query = format!("{DAY}&{parameter}={id}");
-            assert_eq!(team.team(&query).await, answer, "{parameter}");
-        }
     }
+
+    let turn_on = json!({"on": true, "acknowledged": true});
+    let admin = team.admin().await;
+    admin
+        .does("PUT", "/api/figures-per-agent", turn_on, DONE)
+        .await;
+    let of_lena = team.team(&format!("{DAY}&agent={lena}")).await;
+    assert_eq!(open_now(&of_lena), [1, 1, 0]);
+    assert_eq!(by_kind(&of_lena), ["priority 1/1"]);
+    assert_eq!(by_view(&of_lena), [1, 0, 0]);
+    let marco = agents.iter().find(|agent| agent["email"] == ADMIN).unwrap();
+    let marco = marco["id"].as_str().unwrap();
+    let of_marco = team.team(&format!("{DAY}&agent={marco}")).await;
+    assert_eq!(open_now(&of_marco), [0, 0, 0]);
+    assert_eq!(by_kind(&of_marco), Vec::<String>::new());
+    assert_eq!(by_view(&of_marco), [0, 0, 0]);
 }

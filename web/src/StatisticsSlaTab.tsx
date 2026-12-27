@@ -33,7 +33,7 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
     <>
       <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
       <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
-      <InboxBox figure={answer.inbox_sorted} byTicket={Boolean(query.topic || query.priority || query.origin)} />
+      <InboxBox figure={answer.inbox_sorted} byTicket={Boolean(query.topic || query.priority || query.origin || query.agent)} />
     </>
   )
   if (!defaultSla) {

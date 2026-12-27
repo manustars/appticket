@@ -44,7 +44,7 @@ pub struct SortedFigure {
 
 /// Counts, for an agent with `access`, the messages the inbox showed them: for a limited one, those that
 /// were attributed to one of their customers. The filters go by the ticket the message is on now, while
-/// the agent may read it, else by the customer it was attributed to, with no topic, priority or origin.
+/// the agent may read it, else by the customer it was attributed to, with no topic, priority, origin or agent.
 pub(super) async fn sorted_messages(
     db: &mut PgConnection,
     access: &CustomerAccess,
@@ -56,11 +56,11 @@ pub(super) async fn sorted_messages(
                 count(*) FILTER (WHERE NOT in_period AND within),
                 count(*) FILTER (WHERE NOT in_period)
          FROM (
-             SELECT m.sorted_at >= $7 AS in_period, m.sorted_at <= m.to_be_sorted_by AS within
+             SELECT m.sorted_at >= $8 AS in_period, m.sorted_at <= m.to_be_sorted_by AS within
              FROM messages m
              LEFT JOIN tickets t ON t.id = m.ticket_id
                                 AND ($1::uuid[] IS NULL OR t.customer_id = ANY($1))
-             WHERE m.to_be_sorted_by IS NOT NULL AND m.sorted_at >= $6 AND m.sorted_at < $8
+             WHERE m.to_be_sorted_by IS NOT NULL AND m.sorted_at >= $7 AND m.sorted_at < $9
                AND ($1::uuid[] IS NULL OR m.sorted_for_customer_id = ANY($1))
                AND ($2::uuid IS NULL OR coalesce(t.customer_id, m.sorted_for_customer_id) = $2)
                AND ",
