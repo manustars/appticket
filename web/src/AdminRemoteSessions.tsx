@@ -19,6 +19,7 @@ import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
+import { LoadingOver } from './LoadingOver'
 import { Problem } from './Problem'
 import { remoteSessionEnd } from './remoteSession'
 import { assetHref, ticketHref } from './route'
@@ -122,11 +123,8 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
         )}
       </form>
       <Problem error={sessions.error ?? agents.error ?? customers.error ?? assets.error} />
-      {/* Always in the page, so that screen readers hear its words when they come; over the table,
-          when there is one. */}
-      <p className={shown?.length ? 'loading-over' : 'muted loading-line'} role="status">
-        {loading && <span>{shown?.length ? t('remoteSessions.loadingOthers') : t('remoteSessions.loading')}</span>}
-      </p>
+      <LoadingOver table={Boolean(shown?.length)}
+        words={!loading ? '' : shown?.length ? t('remoteSessions.loadingOthers') : t('remoteSessions.loading')} />
       {sessions.data?.length === 0 && (
         <p className="empty">{narrowed ? t('remoteSessions.noMatch') : t('remoteSessions.empty')}</p>
       )}

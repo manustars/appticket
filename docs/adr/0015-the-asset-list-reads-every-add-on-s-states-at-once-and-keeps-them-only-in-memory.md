@@ -13,7 +13,8 @@ add-on says now, as for live details. An add-on that does not offer this read, o
 it in time, leaves its assets without a state in the list, and the core does not fall back to
 asking them one at a time there; on an asset's page and on a ticket the live details are asked as
 before. On a customer's page, to name their open problems, they are asked of at most 20 of its
-assets with a problem or a warning, 4 at a time, after each read of the list (#336).
+assets with a problem or a warning, 4 at a time, after each read of the list (#336),
+but not in a window too narrow to show those names (#468).
 
 ## Considered options
 

@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { AdminTab } from './adminTabs'
 import type { Priority, StatisticsQuery, TicketOrigin, TicketQuery, TicketState } from './api/client'
+import { assetGroups, type AssetGroup } from './assetGroups'
 import { priorities } from './slaWords'
 
 export const allStates: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
@@ -29,16 +30,9 @@ export const defaultFilters: TicketFilters = {
   states: notClosed, assignee: '', customer: '', site: '', asset: '', topic: '', q: '',
 }
 
-/**
- * The groups of the asset list, worst first: the asset states, the last one also holding the assets
- * without one, as those no add-on supplies or is linked to.
- */
-export const assetGroups = ['problem', 'warning', 'no_answer', 'fine'] as const
-export type AssetGroup = (typeof assetGroups)[number]
-
 /** What the asset list is narrowed to, as the agent picked it; '' does not narrow. */
 export interface AssetFilters {
-  /** One group alone, as picked by its number on top of the list. */
+  /** One group alone, as picked by its count box on top of the list. */
   group: AssetGroup | ''
   q: string
   /** A customer's id. */

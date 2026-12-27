@@ -4,8 +4,8 @@
    checks the pairs in both themes. */
 :root {
   /* The page's ground and what stands on it: cards, tables, fields and buttons on the surface; what
-     sits a step above it (a menu, a pressed count) raised; what is set into it (a table's group
-     headings, a filter pill under the pointer) sunk. */
+     sits a step above it (a menu, a tooltip) raised; what is set into it (a compact select, a filter
+     pill under the pointer) sunk. */
   --bg: light-dark(#f3f0f9, #120c20);
   --surface: light-dark(#ffffff, #1d1531);
   --raised: light-dark(#ffffff, #261c40);
@@ -869,9 +869,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   box-shadow: var(--card-shadow);
 }
 :is(.card, .panel) {
+  --gap: 0.6rem;
   display: grid;
   align-content: start;
-  gap: 0.6rem;
+  gap: var(--gap);
   min-width: 0;
   padding: 0.8rem 1rem;
 }
@@ -894,7 +895,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 :is(.card, .panel):has(> table) { position: relative; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 /* A table in a card: its column headings at the smallest labels' size, bolder, since no border of
    its own sets them apart. */
-.card > table th, .card > .table-scroll > table th { font-size: 0.8333rem; font-weight: 700; }
+.card > table th, .card > .table-scroll > table th, .card > .asset-list > .table-scroll > table th { font-size: 0.8333rem; font-weight: 700; }
 /* In a narrow window the name that opens a row, in the first column, wraps, as the long text
    beside it does, so that a table of few columns shows them all inside the card's padding; one
    that still does not fit scrolls inside the card. */
@@ -1002,7 +1003,7 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 /* An asset state is a word beside a shape: problem a diamond in the danger colour, warning a triangle
    in the warning's, no answer a ring, ok a dot in the accent. */
 /* Each asset state's colour, set where its class is and read by whatever marks that state: its
-   word and shape here, a row's bar and an add-on's line in the asset list, the numbers above it. */
+   word and shape here, a row's edge and an add-on's line in the asset list, a measure's bar. */
 .state-ok { --state-colour: var(--accent); }
 .state-warning { --state-colour: var(--warn); }
 .state-problem { --state-colour: var(--danger); }
@@ -1156,18 +1157,23 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 
 /* The asset list: its count boxes and filters keep to the page's width, and its table scrolls on
    its own when wider, what it places out of sight (.visually-hidden) staying inside it. */
-.asset-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; align-content: start; }
+.asset-list { --gap: 0.8rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-content: start; }
 .table-scroll { position: relative; overflow-x: auto; }
 .asset-list > :is(.empty, p) { margin: 0; }
 /* The loading line stays in the page while empty, so that its words are heard when they come: out
    of the flow then, taking no gap. */
 .loading-line:empty { position: absolute; }
+/* The words over a table while the rows of other filters load (LoadingOver.tsx): they stand over its
+   first rows and take no room of their own, the gap around them (--gap, of the card or the list they
+   are in) taken back, and the rows there were are dimmed whole, states included. */
+.loading-over { position: relative; z-index: 1; height: 0; text-align: center; }
+.loading-over + .table-scroll { margin-top: calc(-1 * var(--gap)); }
+.loading-over > span { display: inline-block; margin-top: 2rem; padding: 0.4rem 0.9rem; border: 1px solid var(--field-line); border-radius: 999px; background: var(--raised); color: var(--text); font-weight: 700; box-shadow: var(--card-shadow); }
+.loading-over + .table-scroll[aria-busy='true'] :is(td, td *) { --state-colour: var(--muted); color: var(--muted); }
 .asset-table td { white-space: normal; vertical-align: middle; }
 .asset-table td:nth-child(3) { min-width: 14rem; }
-/* The same column headings in a card and on a customer's page, where the list is deeper in its card. */
-.asset-table thead th { font-size: 0.8333rem; font-weight: 700; }
 /* Each group under its heading with its count, across the table. */
-.asset-table .group-row th { padding-top: 1rem; border-bottom-color: var(--field-line); font-size: 0.8333rem; font-weight: 700; }
+.asset-table .group-row th { padding-top: 1rem; border-bottom-color: var(--field-line); }
 /* A card's last row has no line under it: here that is the last group's alone. */
 .asset-table tbody:not(:last-child) > tr:last-child > td { border-bottom: 1px solid var(--line); }
 /* A row with a problem or a warning has an edge in its colour on its left; the state beside it says
@@ -1626,13 +1632,6 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .remote-session-record .outcome { min-width: 13rem; white-space: normal; }
 .remote-session-record .outcome.refused { color: var(--danger); font-weight: 600; }
 .remote-session-record .identifier { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
-/* While the sessions, or the assets, of other filters load, those there were are dimmed, under words that stand
-   over the table's first rows and so take no room of their own. */
-[aria-busy='true'] > :is(.remote-session-record, .asset-table) :is(td, a, .outcome.refused) { color: var(--muted); }
-:is(.card, .asset-list) > .loading-over { position: relative; z-index: 1; height: 0; text-align: center; }
-.card > .loading-over + .table-scroll { margin-top: -0.6rem; }
-.asset-list > .loading-over + .table-scroll { margin-top: -0.8rem; }
-.loading-over > span { display: inline-block; margin-top: 2rem; padding: 0.4rem 0.9rem; border: 1px solid var(--field-line); border-radius: 999px; background: var(--raised); color: var(--text); font-weight: 700; box-shadow: var(--card-shadow); }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the card. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }

@@ -23,7 +23,7 @@ import {
   Unauthorized,
 } from './api/client'
 import { addonName, displayNameOn } from './addon'
-import { groupAssets, groupsShown, type GroupedAssets } from './assetGroups'
+import { assetGroups, groupAssets, groupsShown, type AssetGroup, type GroupedAssets } from './assetGroups'
 import { WhereItIs } from './Assets'
 import { AddonSaying, AssetStateWord } from './AssetStateWord'
 import { Card } from './Card'
@@ -33,13 +33,14 @@ import { CustomerOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { LiveProblems } from './LiveDetails'
+import { LoadingOver } from './LoadingOver'
+import { useStatesAlone } from './narrow'
 import { RemoteAccessProblem } from './RemoteAccess'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
 import { addonsOf, offersByView } from './remoteViews'
 import {
-  assetGroups,
   assetHref,
   assetsHref,
   customerHref,
@@ -50,7 +51,6 @@ import {
   requesterHref,
   ticketsHref,
   type AssetFilters,
-  type AssetGroup,
 } from './route'
 import { useSession } from './session'
 import { AssetStateMark } from './StateMark'
@@ -163,8 +163,9 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
   const { t } = useI18n()
   const { can } = useSession()
   // The core is asked again only when what it is asked changes, not when a count box picks a
-  // group. On a customer's page, also whenever the page reads the customer again (the whole customer, not only
-  // its id), as a site retired or a requester departed changes where its assets are and who holds them.
+  // group. On a customer's page, also whenever the page reads the customer again (the whole
+  // customer, not only its id), as a site retired or a requester departed changes where its assets
+  // are and who holds them.
   const { q, customer, site, kind, addon, retired } = filters
   // Whether the latest read of the list was the UI's own, on its timer: the reads of live details
   // its answer sets off are the UI's own too, not the agent's activity (ADR 0013).
@@ -188,8 +189,10 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
   const loading = assets.data === null && assets.error === null
   const listed = assets.data ?? (assets.error === null ? last : null)
   // On a customer's page, of the assets listed: while the list for other filters loads, the last
-  // one's names stay with it, without asking again.
-  const liveOf = useProblemNames(pageCustomer !== null ? listed : null, ownLatest, onSignedOut)
+  // one's names stay with it, without asking again. A window too narrow for the column that shows
+  // them asks for none.
+  const statesAlone = useStatesAlone()
+  const liveOf = useProblemNames(pageCustomer !== null && !statesAlone ? listed : null, ownLatest, onSignedOut)
   // The customers, for the filter and to tell which are offboarded, whose assets' add-ons the core
   // does not ask: whether each is offboarded, by id, null until they are known. On a customer's page,
   // only that customer, as the page read it, which follows its offboarding or bringing back there;
@@ -224,11 +227,7 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
     <>
       <Problem error={assets.error} />
       <RemoteAccessProblem opener={opener} />
-      {/* Always in the page, so that screen readers hear its words when they come; over the table,
-          when there is one. */}
-      <p className={groupsInTable.length > 0 ? 'loading-over' : 'muted loading-line'} role="status">
-        {loading && <span>{t('assetList.loading')}</span>}
-      </p>
+      <LoadingOver table={groupsInTable.length > 0} words={loading ? t('assetList.loading') : ''} />
       {listed?.length === 0 && (
         <p className="empty">
           {narrowed ? t('assetList.noMatch') : pageCustomer ? t('assetList.customerEmpty') : t('assetList.empty')}
