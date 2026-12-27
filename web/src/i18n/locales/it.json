@@ -461,7 +461,7 @@
   "entry.writer.sender": "Mittente",
   "entry.stateChanged": "Il ticket è passato dallo stato {old} allo stato {new}",
   "entry.stateChanged.agent": "{name} ha portato il ticket dallo stato {old} allo stato {new}",
-  "entry.stateChanged.addon": "L'add-on {name} ha portato il ticket dallo stato {old} allo stato {new}",
+  "entry.stateChanged.addon": "L'add-on {addon} ha portato il ticket dallo stato {old} allo stato {new}",
   "entry.stateChanged.requester": "Un messaggio del richiedente ha portato il ticket dallo stato {old} allo stato {new}",
   "entry.stateChanged.sender": "Un messaggio di {name} ha portato il ticket dallo stato {old} allo stato {new}",
   "entry.stateChanged.message": "Un messaggio ricevuto ha portato il ticket dallo stato {old} allo stato {new}",

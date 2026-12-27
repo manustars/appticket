@@ -435,7 +435,7 @@ export interface Messages {
   "entry.writer.sender": { plural: false; placeholders: never; tags: never }
   "entry.stateChanged": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.stateChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
-  "entry.stateChanged.addon": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.stateChanged.addon": { plural: false; placeholders: "addon" | "new" | "old"; tags: never }
   "entry.stateChanged.requester": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.stateChanged.sender": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
   "entry.stateChanged.message": { plural: false; placeholders: "new" | "old"; tags: never }

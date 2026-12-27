@@ -66,10 +66,10 @@ describe('the conversation of a ticket', () => {
 })
 
 describe('a change, in one sentence', () => {
-  const received = (id: string, from_name: string, from_address: string) => ({
-    kind: 'message', id, direction: 'inbound', from_name, from_address, body_text: 'It jams again.',
+  const received = (id: string, from_name: string, from_address: string): TimelineEntry => ({
+    kind: 'message', id, direction: 'inbound', from_name, from_address, subject: '', body_text: 'It jams again.',
     created_at: '2026-12-01T09:00:00Z', automatic: false, written_in_portal: false, gave_up: false,
-  }) as TimelineEntry
+  })
   const ticket = {
     timeline: [
       note('n1', '2026-12-01T08:00:00Z'), received('m1', 'Ines Barlow', 'ines@example.com'),

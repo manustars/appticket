@@ -455,7 +455,7 @@
   "entry.writer.sender": "Sender",
   "entry.stateChanged": "The state changed from {old} to {new}",
   "entry.stateChanged.agent": "{name} changed the state from {old} to {new}",
-  "entry.stateChanged.addon": "The add-on {name} changed the state from {old} to {new}",
+  "entry.stateChanged.addon": "The add-on {addon} changed the state from {old} to {new}",
   "entry.stateChanged.requester": "A message from the requester changed the state from {old} to {new}",
   "entry.stateChanged.sender": "A message from {name} changed the state from {old} to {new}",
   "entry.stateChanged.message": "A received message changed the state from {old} to {new}",
