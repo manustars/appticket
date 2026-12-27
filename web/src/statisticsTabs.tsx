@@ -21,7 +21,7 @@ interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from'> {
 }
 
 /** The address of the page filtered on a customer, or on none for '', with all else as it is chosen now. */
-export type OnCustomer = (customer: string) => string
+export type FilteredOn = (customer: string) => string
 
 interface Entry<Answer extends Common> {
   /** Its word in the address, `#/statistics/<id>`: links to it are written down, so it does not change. */
@@ -32,7 +32,7 @@ interface Entry<Answer extends Common> {
    * With what it was asked, for a tab that says what the filters leave out, and the addresses of the
    * page on another customer, for one whose rows filter it.
    */
-  draw: (answer: Answer, query: StatisticsQuery, onCustomer: OnCustomer) => ReactNode
+  draw: (answer: Answer, query: StatisticsQuery, filteredOn: FilteredOn) => ReactNode
 }
 
 /** What a tab was answered, with its figures ready to be drawn. */
@@ -41,7 +41,7 @@ export interface TabAnswer {
   completeFrom: string | null
   /** Null for a tab without times, which goes by no choice of hours. */
   hours: StatisticsHours | null
-  figures: (onCustomer: OnCustomer) => ReactNode
+  figures: (filteredOn: FilteredOn) => ReactNode
 }
 
 export interface StatisticsTab {
@@ -60,7 +60,7 @@ const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): S
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
       hours: answer.hours ?? null,
-      figures: (onCustomer) => draw(answer, query, onCustomer),
+      figures: (filteredOn) => draw(answer, query, filteredOn),
     }
   },
 })
@@ -89,7 +89,7 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     id: 'customers',
     label: 'statistics.customers',
     read: statisticsCustomers,
-    draw: (answer, query, onCustomer) => <StatisticsCustomersTab answer={answer} query={query} onCustomer={onCustomer} />,
+    draw: (answer, query, filteredOn) => <StatisticsCustomersTab answer={answer} query={query} filteredOn={filteredOn} />,
   }),
   tab({
     id: 'team',

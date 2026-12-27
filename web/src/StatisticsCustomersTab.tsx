@@ -2,7 +2,7 @@
 // tickets, its usual time to the solution and its share of deadlines met, in a row that filters the page
 // on it; the tickets opened by topic; and the requesters and the assets with the most tickets.
 import { useId, type ReactNode } from 'react'
-import type { StatisticsCustomers, StatisticsPartOfOpened, StatisticsQuery } from './api/client'
+import type { StatisticsCustomers, StatisticsPartOfOpenedFigure, StatisticsQuery } from './api/client'
 import { BarCard } from './BarCard'
 import { Card } from './Card'
 import { DepartedMarker } from './DepartedMarker'
@@ -13,16 +13,17 @@ import { inLocale } from './i18n/locale'
 import { MeasureBar } from './MeasureBar'
 import { PartBox } from './PartBox'
 import { requesterLabel } from './people'
-import { assetHref, requesterHref } from './route'
+import { assetHref, go, requesterHref } from './route'
 import { ShareCell } from './ShareCell'
-import type { OnCustomer } from './statisticsTabs'
+import type { FilteredOn } from './statisticsTabs'
+import { ticketsShare } from './statisticsWords'
 import { Tag } from './Tag'
 import { useFirstRows } from './useFirstRows'
 
-export function StatisticsCustomersTab({ answer, query, onCustomer }: {
+export function StatisticsCustomersTab({ answer, query, filteredOn }: {
   answer: StatisticsCustomers
   query: StatisticsQuery
-  onCustomer: OnCustomer
+  filteredOn: FilteredOn
 }) {
   const i18n = useI18n()
   const { t } = i18n
@@ -30,14 +31,14 @@ export function StatisticsCustomersTab({ answer, query, onCustomer }: {
   return (
     <>
       <div className="count-boxes">
-        <FigureBox label={t('statistics.customers.withTicket')} figure={answer.with_ticket} />
-        <OpenedBox label={t('statistics.customers.withAsset')} figure={answer.with_asset} />
-        <OpenedBox label={t('statistics.customers.fromPortal')} figure={answer.from_portal} />
-        <OpenedBox label={t('statistics.customers.fromAddons')} figure={answer.from_addons} />
+        <FigureBox label={t('statistics.customers.withTicket')} figure={answer.customers_with_ticket} />
+        <OpenedBox label={t('statistics.customers.withAsset')} figure={answer.tickets_with_asset} />
+        <OpenedBox label={t('statistics.customers.fromPortal')} figure={answer.tickets_from_portal} />
+        <OpenedBox label={t('statistics.customers.fromAddons')} figure={answer.tickets_from_addons} />
       </div>
       <p className="muted">{t('statistics.customers.line')}</p>
       {leftOut.length > 0 && <p className="notice">{leftOut.join(' ')}</p>}
-      <Customers answer={answer} filtered={query.customer} onCustomer={onCustomer} />
+      <Customers answer={answer} filtered={query.customer} filteredOn={filteredOn} />
       <div className="share-cards">
         <Topics rows={answer.by_topic} />
         <Requesters answer={answer.requesters} />
@@ -47,14 +48,11 @@ export function StatisticsCustomersTab({ answer, query, onCustomer }: {
   )
 }
 
-const asShare = ({ tickets, of, percent }: Pick<StatisticsPartOfOpened, 'tickets' | 'of' | 'percent'>) =>
-  ({ met: tickets, of, percent })
-
 /** A part of the tickets opened in the period: the share, how many of how many, and its change. */
-function OpenedBox({ label, figure }: { label: string; figure: StatisticsPartOfOpened }) {
+function OpenedBox({ label, figure }: { label: string; figure: StatisticsPartOfOpenedFigure }) {
   const { t, formatNumber } = useI18n()
   return (
-    <PartBox label={label} part={asShare(figure)} before={asShare(figure.before)}
+    <PartBox label={label} part={ticketsShare(figure)} before={ticketsShare(figure.before)}
       noneBefore="statistics.customers.noneOpenedBefore"
       how={figure.of === 0 ? t('statistics.noneOpened')
         : t('statistics.customers.ofOpened', { tickets: formatNumber(figure.tickets), of: formatNumber(figure.of) })} />
@@ -62,28 +60,34 @@ function OpenedBox({ label, figure }: { label: string; figure: StatisticsPartOfO
 }
 
 /**
- * The customers there is something to tell of. The name of each is a link that covers its row: to the page
- * filtered on it, or back to every customer from the one the page is `filtered` on, so that the row
+ * The customers there is something to tell of. Each row, by the link of its name, leads to the page filtered
+ * on that customer, or back to every customer from the one the page is `filtered` on, so that the link
  * chosen keeps the keyboard's focus.
  */
-function Customers({ answer, filtered, onCustomer }: {
+function Customers({ answer, filtered, filteredOn }: {
   answer: StatisticsCustomers
   filtered: string | undefined
-  onCustomer: OnCustomer
+  filteredOn: FilteredOn
 }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
-  const line = useId()
+  const choice = useId()
   const { by_customer: customers, hours } = answer
   const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
   const title = t('statistics.customers.byCustomer')
   if (customers.length === 0) return <Card title={title}><p className="empty">{t('statistics.customers.noCustomer')}</p></Card>
+  const href = (id: string) => filteredOn(id === filtered ? '' : id)
   const most = Math.max(...customers.map(({ opened }) => opened))
   return (
     <Card title={title}
-      line={<span id={line}>{t(filtered ? 'statistics.customers.byCustomerFiltered' : 'statistics.customers.byCustomerLine')}</span>}>
+      line={(
+        <>
+          <span id={choice}>{t(filtered ? 'statistics.customers.rowChosen' : 'statistics.customers.chooseRow')}</span>
+          {' '}{t('statistics.customers.byCustomerLine')}
+        </>
+      )}>
       <div className="table-scroll">
-        <table className="share-table filter-rows">
+        <table className="share-table opening">
           <thead>
             <tr>
               <th scope="col">{t('filters.customer')}</th>
@@ -96,9 +100,10 @@ function Customers({ answer, filtered, onCustomer }: {
           </thead>
           <tbody>
             {shown.map(({ id, name, offboarded, opened, resolved, open_now: open, solution, deadlines, to_respect_percent: toRespect }) => (
-              <tr key={id}>
+              // The name is the link; the rest of the row is a larger target for the mouse.
+              <tr key={id} onClick={() => go(href(id))}>
                 <th scope="row">
-                  <a href={onCustomer(id === filtered ? '' : id)} aria-current={id === filtered || undefined} aria-describedby={line}>{name}</a>
+                  <a href={href(id)} aria-current={id === filtered || undefined} aria-describedby={choice}>{name}</a>
                   {offboarded && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
                 </th>
                 <CountCell count={opened} most={most} />
@@ -157,7 +162,7 @@ function Requesters({ answer: { of, requesters } }: { answer: StatisticsCustomer
       none={t('statistics.customers.noRequester')} headings={[t('statistics.customers.requester'), t('filters.customer')]}
       most={requesters[0]?.tickets ?? 0} listed={requesters.length} of={of} more={more}
       rows={shown.map(({ id, name, address, departed, customer_name: customer, tickets }) => ({
-        id, tickets, cells: [customer],
+        id, tickets, href: requesterHref(id), cells: [customer],
         name: <><a href={requesterHref(id)}>{requesterLabel(t, name, address)}</a>{departed && <DepartedMarker />}</>,
       }))} />
   )
@@ -172,7 +177,7 @@ function Assets({ answer: { of, assets } }: { answer: StatisticsCustomers['asset
       headings={[t('statistics.customers.asset'), t('statistics.customers.kind'), t('filters.customer')]}
       most={assets[0]?.tickets ?? 0} listed={assets.length} of={of} more={more}
       rows={shown.map(({ id, name, kind, retired, customer_name: customer, tickets }) => ({
-        id, tickets, cells: [kind, customer],
+        id, tickets, href: assetHref(id), cells: [kind, customer],
         name: <><a href={assetHref(id)}>{name}</a>{retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}</>,
       }))} />
   )
@@ -180,7 +185,7 @@ function Assets({ answer: { of, assets } }: { answer: StatisticsCustomers['asset
 
 /**
  * Who or what had the most tickets, a row each, with the count last, in a column of its own. `headings`:
- * those of the other columns. `most`: the count of the first. `listed`: how many the core listed, of the
+ * those of the other columns. The name in a row is the link to its `href`. `most`: the count of the first. `listed`: how many the core listed, of the
  * `of` there are.
  */
 function MostTickets({ title, line, none, headings, rows, most, listed, of, more }: {
@@ -188,7 +193,7 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
   line: string
   none: string
   headings: string[]
-  rows: { id: string; name: ReactNode; cells: string[]; tickets: number }[]
+  rows: { id: string; href: string; name: ReactNode; cells: string[]; tickets: number }[]
   most: number
   listed: number
   of: number
@@ -199,7 +204,7 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
   return (
     <Card title={title} line={line}>
       <div className="table-scroll">
-        <table className="share-table most-tickets">
+        <table className="share-table most-tickets opening">
           <thead>
             <tr>
               {headings.map((heading) => <th key={heading} scope="col">{heading}</th>)}
@@ -207,8 +212,8 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ id, name, cells, tickets }) => (
-              <tr key={id}>
+            {rows.map(({ id, href, name, cells, tickets }) => (
+              <tr key={id} onClick={() => go(href)}>
                 <th scope="row">{name}</th>
                 {cells.map((cell, i) => <td key={headings[i + 1]}>{cell}</td>)}
                 <CountCell count={tickets} most={most} />

@@ -1244,7 +1244,8 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }
 /* Rows that open what they list, in a table that stands in a card (.opening), as the customers'
-   and the services': the whole row answers the pointer, and the name in it, bolder, is the link. */
+   and the services': the whole row answers the pointer, and the name in it, bolder, is the link.
+   A name that heads its row, as in the statistics, keeps the look of any other link. */
 .opening tbody tr { cursor: pointer; }
 .opening tbody tr:hover { background: var(--bg); }
 .opening td a { color: inherit; font-weight: 700; text-decoration: none; }
@@ -2025,10 +2026,6 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .deadline-rows .tag { justify-self: start; }
 .deadline-rows li > span:last-child { text-align: end; }
 .deadline-rows a, .missed-deadlines a { overflow-wrap: anywhere; }
-/* The customers whose row filters the page (StatisticsCustomersTab.tsx): the link of each covers its row. */
-.filter-rows tbody tr { position: relative; }
-.filter-rows tbody tr:hover { background: var(--sunk); }
-.filter-rows th a::after { content: ""; position: absolute; inset: 0; }
 /* Else a narrow window would leave the titles hardly a word a line, and break the names of assets, before the table scrolls. */
 .missed-deadlines th:first-child { min-inline-size: 12rem; }
 .most-tickets th:first-child { min-inline-size: 7rem; }

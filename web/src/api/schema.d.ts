@@ -5987,19 +5987,19 @@ export interface components {
              *     figures are filtered on; those without a topic are last.
              */
             by_topic: components["schemas"]["StatisticsOpenedOnTopic"][];
-            /** @description Those that add-ons opened. */
-            from_addons: components["schemas"]["StatisticsPartOfOpenedFigure"];
-            /** @description Those that requesters opened in the portal. */
-            from_portal: components["schemas"]["StatisticsPartOfOpenedFigure"];
+            /** @description The customers with a ticket opened in the period. */
+            customers_with_ticket: components["schemas"]["StatisticsFigure"];
             /** @description The hours that the times to the solution are counted in. */
             hours: components["schemas"]["StatisticsHours"];
             requesters: components["schemas"]["StatisticsMostRequesters"];
-            /** @description The tickets resolved in the period that are in none of the times above. */
+            /** @description The tickets resolved in the period that are in no customer's time to the solution. */
             solutions_left_out: components["schemas"]["StatisticsLeftOut"];
+            /** @description The tickets opened in the period that add-ons opened. */
+            tickets_from_addons: components["schemas"]["StatisticsPartOfOpenedFigure"];
+            /** @description The tickets opened in the period that requesters opened in the portal. */
+            tickets_from_portal: components["schemas"]["StatisticsPartOfOpenedFigure"];
             /** @description The tickets opened in the period that link an asset now, one or several. */
-            with_asset: components["schemas"]["StatisticsPartOfOpenedFigure"];
-            /** @description The customers with a ticket opened in the period. */
-            with_ticket: components["schemas"]["StatisticsFigure"];
+            tickets_with_asset: components["schemas"]["StatisticsPartOfOpenedFigure"];
         };
         /** @description The tickets open now with a deadline that has not ended, whatever the period. */
         StatisticsDeadlinesNow: {
@@ -6245,7 +6245,7 @@ export interface components {
             /** Format: int64 */
             tickets: number;
         };
-        /** @description The same over the period, beside the period before. */
+        /** @description How many of the tickets opened in the period are of a kind, beside those of the period before. */
         StatisticsPartOfOpenedFigure: components["schemas"]["StatisticsPartOfOpened"] & {
             before: components["schemas"]["StatisticsPartOfOpened"];
         };

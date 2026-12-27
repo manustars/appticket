@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::error::DatabaseError;
 use sqlx::postgres::PgQueryResult;
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -224,7 +224,7 @@ struct Row {
 }
 
 /// The whole list as a tree, each level by English name.
-pub async fn list(db: &PgPool) -> Result<Vec<Topic>> {
+pub async fn list(db: impl PgExecutor<'_>) -> Result<Vec<Topic>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, parent_id, names, seen_by_requesters, retired_at FROM topics
          ORDER BY lower(names ->> 'en'), id",

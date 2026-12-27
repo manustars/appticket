@@ -20,6 +20,14 @@ use crate::error::Result;
 // `ticket_counts!` expands to the last.
 use crate::topics::{self, TicketTopic, Topic, topic_or_under};
 
+/// The SQL condition that the ticket `t` was opened in the period, from `$6` to `$7`. Expands to a
+/// literal, to put into `concat!`.
+macro_rules! opened_in_period {
+    () => {
+        "t.created_at >= $6 AND t.created_at < $7"
+    };
+}
+
 /// How many requesters, and how many assets, the tab lists at most: the first ones, beside how many
 /// there are in all.
 const LISTED: i64 = 100;
@@ -33,17 +41,17 @@ pub struct CustomersFigures {
     /// The hours that the times to the solution are counted in.
     hours: HoursCounted,
     /// The customers with a ticket opened in the period.
-    with_ticket: Figure,
+    customers_with_ticket: Figure,
     /// The tickets opened in the period that link an asset now, one or several.
-    with_asset: PartOfOpenedFigure,
-    /// Those that requesters opened in the portal.
-    from_portal: PartOfOpenedFigure,
-    /// Those that add-ons opened.
-    from_addons: PartOfOpenedFigure,
+    tickets_with_asset: PartOfOpenedFigure,
+    /// The tickets opened in the period that requesters opened in the portal.
+    tickets_from_portal: PartOfOpenedFigure,
+    /// The tickets opened in the period that add-ons opened.
+    tickets_from_addons: PartOfOpenedFigure,
     /// The customers with a ticket opened or resolved in the period, one open now or a deadline that
     /// counts in the period: the one with the most tickets opened first, then by name.
     by_customer: Vec<TicketsOfCustomer>,
-    /// The tickets resolved in the period that are in none of the times above.
+    /// The tickets resolved in the period that are in no customer's time to the solution.
     solutions_left_out: LeftOut,
     /// The tickets opened in the period by the topic they have now, those with a ticket: the one with
     /// the most first. A ticket counts under its topic and under each above it, up to the one the
@@ -74,7 +82,7 @@ impl PartOfOpened {
     }
 }
 
-/// The same over the period, beside the period before.
+/// How many of the tickets opened in the period are of a kind, beside those of the period before.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsPartOfOpenedFigure)]
 pub struct PartOfOpenedFigure {
@@ -202,8 +210,9 @@ pub async fn customers(
     let mut tx = one_moment(db).await?;
     let [opened, before] = opened_in(&mut tx, access, filters, &span).await?;
     let rows = by_customer(&mut tx, access, filters, &span, now).await?;
-    let mut solutions = SolutionsByCustomer::read(&mut tx, access, filters, &span, hours).await?;
+    let solutions = SolutionsByCustomer::read(&mut tx, access, filters, &span, hours).await?;
     let on_topics = opened_on_topics(&mut tx, access, filters, &span).await?;
+    let topics = topics::list(&mut *tx).await?;
     let requesters = most_requesters(&mut tx, access, filters, &span).await?;
     let assets = most_assets(&mut tx, access, filters, &span).await?;
     tx.commit().await?;
@@ -215,14 +224,14 @@ pub async fn customers(
     Ok(CustomersFigures {
         covered: span.covered,
         // When a ticket was opened is always known, so these are compared with any period before.
-        with_ticket: Figure::new(opened.customers, Some(before.customers)),
-        with_asset: part(|row| row.with_asset),
-        from_portal: part(|row| row.from_portal),
-        from_addons: part(|row| row.from_addons),
+        customers_with_ticket: Figure::new(opened.customers, Some(before.customers)),
+        tickets_with_asset: part(|row| row.with_asset),
+        tickets_from_portal: part(|row| row.from_portal),
+        tickets_from_addons: part(|row| row.from_addons),
         by_customer: rows
             .into_iter()
             .map(|row| TicketsOfCustomer {
-                solution: solutions.take(row.id),
+                solution: solutions.of(row.id),
                 deadlines: Ended {
                     met: row.met,
                     missed: row.missed,
@@ -237,9 +246,9 @@ pub async fn customers(
                 to_respect_percent: row.to_respect_percent,
             })
             .collect(),
-        solutions_left_out: solutions.left_out,
+        solutions_left_out: solutions.left_out(),
         hours: solutions.hours,
-        by_topic: by_topic(topics::list(db).await?, filters.topic, &on_topics),
+        by_topic: by_topic(topics, filters.topic, &on_topics),
         requesters,
         assets,
     })
@@ -287,12 +296,15 @@ async fn by_customer(
     let query = sqlx::query_as(concat!(
         "WITH counted AS (
              SELECT t.customer_id,
-                    count(*) FILTER (WHERE t.created_at >= $6 AND t.created_at < $7) AS opened,
-                    0 AS resolved, count(*) FILTER (WHERE ",
+                    count(*) FILTER (WHERE ",
+        opened_in_period!(),
+        ") AS opened, 0 AS resolved, count(*) FILTER (WHERE ",
         still_open!("t.state"),
         ") AS open_now, 0 AS met, 0 AS missed
              FROM tickets t
-             WHERE (t.created_at >= $6 AND t.created_at < $7 OR ",
+             WHERE (",
+        opened_in_period!(),
+        " OR ",
         still_open!("t.state"),
         ") AND ",
         ticket_counts!(),
@@ -344,7 +356,9 @@ async fn opened_on_topics(
 ) -> Result<HashMap<Option<Uuid>, i64>> {
     let query = sqlx::query_as(concat!(
         "SELECT t.topic_id, count(*) FROM tickets t
-         WHERE t.created_at >= $6 AND t.created_at < $7 AND ",
+         WHERE ",
+        opened_in_period!(),
+        " AND ",
         ticket_counts!(),
         " GROUP BY t.topic_id"
     ));
@@ -391,7 +405,9 @@ async fn most_requesters(
                 c.name AS customer_name, n.tickets, n.of
          FROM (
              SELECT t.requester_id, count(*) AS tickets, count(*) OVER () AS of FROM tickets t
-             WHERE t.requester_id IS NOT NULL AND t.created_at >= $6 AND t.created_at < $7 AND ",
+             WHERE t.requester_id IS NOT NULL AND ",
+        opened_in_period!(),
+        " AND ",
         ticket_counts!(),
         " GROUP BY t.requester_id
          ) n JOIN requesters r ON r.id = n.requester_id JOIN customers c ON c.id = r.customer_id
@@ -424,7 +440,9 @@ async fn most_assets(
          FROM (
              SELECT l.asset_id, count(*) AS tickets, count(*) OVER () AS of
              FROM ticket_assets l JOIN tickets t ON t.id = l.ticket_id
-             WHERE t.created_at >= $6 AND t.created_at < $7 AND ",
+             WHERE ",
+        opened_in_period!(),
+        " AND ",
         ticket_counts!(),
         " GROUP BY l.asset_id
          ) n JOIN assets a ON a.id = n.asset_id JOIN asset_kinds k ON k.id = a.kind_id
