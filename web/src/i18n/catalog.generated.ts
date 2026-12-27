@@ -231,7 +231,11 @@ export interface Messages {
   "bench.empty.unassignedFiltered": { plural: false; placeholders: "everyones"; tags: never }
   "bench.empty.everyones": { plural: false; placeholders: "all" | "filters"; tags: never }
   "bench.empty.filtered": { plural: false; placeholders: never; tags: never }
-  "bench.empty.filteredNotClosed": { plural: false; placeholders: "all" | "filters"; tags: never }
+  "bench.empty.mineAll": { plural: false; placeholders: "unassigned"; tags: never }
+  "bench.empty.unassignedAll": { plural: false; placeholders: "everyones"; tags: never }
+  "bench.empty.everyonesAll": { plural: false; placeholders: never; tags: never }
+  "bench.empty.state": { plural: false; placeholders: "filters"; tags: never }
+  "bench.empty.closedToo": { plural: false; placeholders: "all" | "filters"; tags: never }
   "bench.group.open": { plural: false; placeholders: never; tags: never }
   "bench.group.waiting": { plural: false; placeholders: never; tags: never }
   "bench.group.resolved": { plural: false; placeholders: never; tags: never }
@@ -922,7 +926,6 @@ export interface Messages {
   "statistics.withTopic": { plural: false; placeholders: "name"; tags: never }
   "statistics.withPriority": { plural: false; placeholders: "name"; tags: never }
   "statistics.withOrigin": { plural: false; placeholders: "name"; tags: never }
-  "statistics.notFound": { plural: false; placeholders: never; tags: never }
   "statistics.filters": { plural: false; placeholders: never; tags: never }
   "statistics.period": { plural: false; placeholders: never; tags: never }
   "statistics.period.7d": { plural: false; placeholders: never; tags: never }

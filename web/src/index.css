@@ -1608,7 +1608,8 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-box.warn .count-value { color: var(--warn); }
 .count-box.danger { border-color: var(--danger-line); background: var(--danger-bg); }
 .count-box.danger .count-value { color: var(--danger); }
-.count-box.none .count-value { color: var(--muted); }
+/* Lighter than a count: the stroke across the face's zero closes it up in the heaviest weight. */
+.count-box.none .count-value { color: var(--muted); font-weight: 500; }
 /* A count box that narrows what is shown is a button, and one that leads to what it counts a link:
    the fields' border, which shows on its fill whatever its tone; darker under the pointer; pressed,
    the accent's outline, twice as thick. The pointer's state weighs nothing (:where), as every

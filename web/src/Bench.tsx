@@ -121,7 +121,7 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
       <section className="bench-queue" aria-label={t('bench.queue')}>
         {/* The ticket's title is the page's heading; without a ticket, the section's name is. */}
         {open === null && <h1 className="visually-hidden">{t('desk.tickets')}</h1>}
-        <BenchTop mine={mine.data} inbox={inbox} />
+        <BenchTop mine={mine.error === null ? mine.data : null} inbox={inbox} />
         <div className="bench-tools" onKeyDown={closeOnEscape}>
           <Segmented<string> label={t('bench.whose')} value={filters.assignee}
             segments={switchChoices.map((value) => ({ value, label: t(whoseLabel[value]) }))}
@@ -140,7 +140,7 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
             onReset={() => filtersButton.current?.focus()} />
         </div>
         <FiltersInForce filters={filtersInForce(filters)} choices={choices} onFilters={onFilters}
-          onNoneLeft={() => filtersButton.current?.focus()} />
+          onNoneLeft={() => filtersButton.current?.focus()} onKeyDown={closeOnEscape} />
         {canOpen && opening && (
           // A customer picked in the filter is the likely one for the new ticket.
           // Once it has opened its ticket the form has done its work, and the queue and what else
@@ -149,7 +149,7 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
           <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)}
             onOpened={() => { setOpening(false); changed() }} onSignedOut={onSignedOut} />
         )}
-        {queue.error !== null && (
+        {(queue.error !== null || mine.error !== null) && (
           <p className="error" role="alert">
             {queue.error instanceof Refused ? queue.error.message : t('error.loadFailed')}
           </p>
@@ -187,7 +187,8 @@ const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.ever
 /**
  * The top of the queue: the line that greets the agent and says how many Open tickets are assigned
  * to them, the box that counts them and, for who sorts the inbox, the one that counts the messages
- * waiting there and leads to it. A count is null while it is not known.
+ * waiting there and leads to it. A count is null while it is not known, also when reading it again
+ * failed.
  */
 function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }) {
   const { t, formatNumber } = useI18n()
@@ -214,11 +215,13 @@ function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }
  * The filters in force, each a pill whose cross removes it. The focus then goes to the cross that
  * takes its place, or to the last one; with none left, `onNoneLeft` says so.
  */
-function FiltersInForce({ filters, choices, onFilters, onNoneLeft }: {
+function FiltersInForce({ filters, choices, onFilters, onNoneLeft, onKeyDown }: {
   filters: FilterInForce[]
   choices: FilterChoices
   onFilters: (filters: TicketFilters) => void
   onNoneLeft: () => void
+  /** A key pressed on a cross. */
+  onKeyDown: (e: KeyboardEvent) => void
 }) {
   const { t } = useI18n()
   const list = useRef<HTMLUListElement>(null)
@@ -235,7 +238,7 @@ function FiltersInForce({ filters, choices, onFilters, onNoneLeft }: {
 
   if (filters.length === 0) return null
   return (
-    <ul className="chips cross-pills" aria-label={t('bench.inForce')} ref={list}>
+    <ul className="chips cross-pills" aria-label={t('bench.inForce')} ref={list} onKeyDown={onKeyDown}>
       {filters.map(({ name, without }, place) => {
         const filter = t('bench.inForce.filter', { filter: t(filterLabel[name]), value: choices.valueOf(name) })
         const remove = t('bench.inForce.remove', { filter })

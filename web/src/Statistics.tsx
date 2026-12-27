@@ -61,7 +61,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const figures = shown?.tab === tab.id ? shown.figures() : null
 
-  const notFound = t('statistics.notFound')
+  const notFound = t('filters.notFound')
   const names = {
     customer: customers.data && (customers.data.find((c) => c.id === shown?.filters.customer)?.name ?? notFound),
     topic: topics.data && topicName(topics.data, shown?.filters.topic, (x) => inLocale(x.path, locale), notFound),

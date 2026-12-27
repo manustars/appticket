@@ -3,7 +3,7 @@
 // does; one that leads to what it counts is a link.
 import type { ReactNode } from 'react'
 
-interface Props {
+interface Counted {
   /** What is counted. */
   label: ReactNode
   /** The count, already formatted for the language. */
@@ -17,13 +17,25 @@ interface Props {
   tone?: 'warn' | 'danger'
   /** Nothing is counted: the box is quiet, whatever its tone. */
   empty?: boolean
+}
+
+interface Button {
   /** Pressing the box, which makes it a button; `pressed` says whether it is the choice shown. */
   onPress?: () => void
   pressed?: boolean
   disabled?: boolean
-  /** The page of what is counted, which makes the box a link to it. */
-  href?: string
+  href?: never
 }
+
+interface Link {
+  /** The page of what is counted, which makes the box a link to it. */
+  href: string
+  onPress?: never
+  pressed?: never
+  disabled?: never
+}
+
+type Props = Counted & (Button | Link)
 
 export function CountBox({ label, value, line, tone, empty = false, onPress, pressed = false, disabled = false, href }: Props) {
   const classes = ['count-box', !empty && tone, empty && 'none'].filter(Boolean).join(' ')

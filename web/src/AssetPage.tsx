@@ -15,7 +15,7 @@ import {
   listAssetKinds,
   listAssetLinkProposals,
   listCustomerAssets,
-  Refused,
+  isNotFound,
   retireAsset,
   updateAsset,
   type Asset,
@@ -52,12 +52,6 @@ import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
  * its add-ons for their live details again, so not more often.
  */
 const refreshMs = 60_000
-
-/**
- * An unknown asset and one of a customer outside the agent's customer access read the same; so
- * does an address whose id is not one at all, which the core refuses as a bad request.
- */
-const notFound = (error: unknown) => error instanceof Refused && (error.status === 404 || error.status === 400)
 
 const none = <span className="muted">—</span>
 
@@ -150,7 +144,7 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   }
 
   // Also when the asset was shown before: its customer may have left the agent's access since.
-  if (notFound(asset.error)) {
+  if (isNotFound(asset.error)) {
     return (
       <div className="page">
         <PageHead back={{ href: assetsHref(), label: t('asset.back') }} title={t('asset.notFound')} />

@@ -492,9 +492,10 @@ describe('what an empty queue says', () => {
       'You have no tickets to work on. Take one from Unassigned.',
       'Non hai ticket da seguire. Prendine uno da Non assegnati.',
     ])
+    // Not that every ticket is assigned: one closed may not be, and there may be none at all.
     expect(says('assignee=none')).toEqual([
-      'Every ticket is assigned. See who has them under Everyone\'s.',
-      'Tutti i ticket sono assegnati. Guarda chi li ha in Tutti.',
+      "No unassigned tickets to work on. Look for the assigned ones under Everyone's.",
+      'Nessun ticket non assegnato da seguire. Cerca quelli assegnati in Tutti.',
     ])
     expect(says('')).toEqual([
       'No tickets to work on. New ones show here as they arrive; for past ones, pick All as the state in Filters.',
@@ -502,13 +503,37 @@ describe('what an empty queue says', () => {
     ])
   })
 
-  it('is to remove a filter, or to look among more tickets, when filters are in force', () => {
-    expect(says('assignee=me&customer=c1')).toEqual([
-      'None of your tickets match these filters. Remove one, or look under Everyone\'s.',
+  it('is not to remove a filter when the closed tickets are asked for too, and nothing else', () => {
+    expect(says('state=all&assignee=me')).toEqual([
+      'You have no tickets, not even closed ones. Take one from Unassigned.',
+      'Non hai ticket, nemmeno chiusi. Prendine uno da Non assegnati.',
+    ])
+    expect(says('state=all&assignee=none')).toEqual([
+      "No unassigned tickets, not even closed ones. Look for the assigned ones under Everyone's.",
+      'Nessun ticket non assegnato, nemmeno chiuso. Cerca quelli assegnati in Tutti.',
+    ])
+    expect(says('state=all')).toEqual([
+      'No tickets, not even closed ones. New ones show here as they arrive.',
+      'Nessun ticket, nemmeno chiuso. I nuovi compaiono qui quando arrivano.',
+    ])
+  })
+
+  it('is to pick other states when an address asks for some of them only', () => {
+    for (const whose of ['', '&assignee=me', '&assignee=none']) {
+      expect(says(`state=closed${whose}`)).toEqual([
+        'No tickets here in the state asked for. Pick another one in Filters.',
+        'Qui nessun ticket è nello stato richiesto. Scegline un altro in Filtri.',
+      ])
+    }
+  })
+
+  it('is to remove a filter, or to look among more tickets, when others are in force', () => {
+    expect(says('state=all&assignee=me&customer=c1')).toEqual([
+      "None of your tickets match these filters. Remove one, or look under Everyone's.",
       'Nessuno dei tuoi ticket corrisponde a questi filtri. Togline uno, o guarda in Tutti.',
     ])
-    expect(says('assignee=none&q=printer')).toEqual([
-      'No unassigned tickets match these filters. Remove one, or look under Everyone\'s.',
+    expect(says('state=all&assignee=none&q=printer')).toEqual([
+      "No unassigned tickets match these filters. Remove one, or look under Everyone's.",
       'Nessun ticket non assegnato corrisponde a questi filtri. Togline uno, o guarda in Tutti.',
     ])
     expect(says('state=all&asset=x1')).toEqual([
@@ -517,10 +542,13 @@ describe('what an empty queue says', () => {
     ])
   })
 
-  it('names the closed tickets where the filters leave them out', () => {
-    expect(says('customer=c1')).toEqual([
-      'No tickets match these filters. Remove one to see more, or pick All as the state in Filters to see closed ones.',
-      'Nessun ticket corrisponde a questi filtri. Togline uno per vederne altri, o scegli Tutti come stato in Filtri per vedere i chiusi.',
-    ])
+  it('names the closed tickets where the filters leave them out, whoever its tickets are switched to', () => {
+    const closed = [
+      ' To see closed ones too, pick All as the state in Filters.',
+      ' Per vedere anche i chiusi scegli Tutti come stato in Filtri.',
+    ]
+    for (const asked of ['customer=c1', 'assignee=me&customer=c1', 'assignee=none&customer=c1']) {
+      expect(says(asked)).toEqual(says(`state=all&${asked}`).map((words, language) => words + closed[language]))
+    }
   })
 })

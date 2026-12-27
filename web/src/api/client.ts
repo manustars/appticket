@@ -112,6 +112,14 @@ export class Refused extends Error {
 }
 
 /**
+ * Whether the core answered that there is no such thing: an unknown one and one outside the agent's
+ * customer access read the same, and so does an id that is not one at all, which it refuses as a bad
+ * request. Any other failure says nothing of it.
+ */
+export const isNotFound = (error: unknown): boolean =>
+  error instanceof Refused && (error.status === 404 || error.status === 400)
+
+/**
  * Whether the core refused a change because the browser says that it does not come from the help
  * desk's own pages. The session, if there was one, is still open.
  */

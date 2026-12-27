@@ -7,7 +7,7 @@ import {
   listAgents,
   listAllCustomers,
   listTopics,
-  Refused,
+  isNotFound,
   type CustomerDetail,
   type CustomerSummary,
   type Topic,
@@ -17,6 +17,7 @@ import { inLocale } from './i18n/locale'
 import { isOnSwitch, type FilterName } from './queue'
 import { allStates, type TicketFilters } from './route'
 import { useLoad } from './useAction'
+import { usePoll } from './usePoll'
 
 export interface FilterChoices {
   /** Null while they are loading, as the topics and the sites. */
@@ -34,6 +35,19 @@ export interface FilterChoices {
 
 const loadCustomers = () => listAllCustomers()
 const loadTopics = () => listTopics()
+
+/**
+ * The words for the one of `loaded` that has `id`; `notFound` when none has it, or the core says so;
+ * `…` while that is not known, also after a failure that says nothing of it, as of a core that is
+ * not reached.
+ */
+export function nameOf<T extends { id: string }>(
+  loaded: { data: T[] | null; error: unknown }, id: string, words: (one: T) => string, notFound: string,
+): string {
+  const one = loaded.data?.find((one) => one.id === id)
+  if (one) return words(one)
+  return loaded.data || isNotFound(loaded.error) ? notFound : '…'
+}
 
 export function useFilterChoices(filters: TicketFilters, onSignedOut: () => void): FilterChoices {
   const { t, locale } = useI18n()
@@ -55,32 +69,30 @@ export function useFilterChoices(filters: TicketFilters, onSignedOut: () => void
   const assets = useLoad(loadAsset, onSignedOut)
   const topics = useLoad(loadTopics, onSignedOut)
 
-  /** The words for the one of `loaded` that has `id`. */
-  const named = <T extends { id: string }>(
-    loaded: { data: T[] | null; error: unknown }, id: string, words: (one: T) => string,
-    unknown = t('filters.notFound'),
-  ): string => {
-    const one = loaded.data?.find((one) => one.id === id)
-    if (one) return words(one)
-    // Refused, as for what does not exist: a core that could not be reached says nothing of it.
-    return loaded.data || loaded.error instanceof Refused ? unknown : '…'
-  }
+  // What could not be read is asked again with the bench's own refreshes, until it answers.
+  usePoll((ownRefresh) => {
+    for (const { error, reload } of [agents, customers, sites, assets, topics]) {
+      if (error !== null && !isNotFound(error)) void reload(ownRefresh)
+    }
+  })
+
+  const notFound = t('filters.notFound')
   const valueOf = (name: FilterName): string => {
     switch (name) {
       case 'states':
         return filters.states.length === allStates.length ? t('filters.allStates') : filters.states.map((s) => t(`state.${s}`)).join(', ')
       case 'assignee':
         // Only the active agents are listed: another's id may be of one deactivated since.
-        return named(agents, filters.assignee, (a) => a.name, filters.assignee)
+        return nameOf(agents, filters.assignee, (a) => a.name, filters.assignee)
       case 'customer':
-        return named(customers, filters.customer, (c) => c.name)
+        return nameOf(customers, filters.customer, (c) => c.name, notFound)
       case 'site':
         // Without its customer, as an address can ask for it, nothing says which site it is.
-        return filters.customer ? named(sites, filters.site, (s) => s.name) : filters.site
+        return filters.customer ? nameOf(sites, filters.site, (s) => s.name, notFound) : filters.site
       case 'asset':
-        return named(assets, filters.asset, (a) => a.name)
+        return nameOf(assets, filters.asset, (a) => a.name, notFound)
       case 'topic':
-        return named(topics, filters.topic, (x) => inLocale(x.path, locale))
+        return nameOf(topics, filters.topic, (x) => inLocale(x.path, locale), notFound)
       case 'q':
         return filters.q
     }
