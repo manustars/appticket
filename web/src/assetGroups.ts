@@ -1,7 +1,13 @@
 // The groups of the asset list, one per asset state, which its count boxes count and its table shows
 // one after the other.
 import type { AssetWithState } from './api/client'
-import { assetGroups, type AssetGroup } from './route'
+
+/**
+ * The groups of the asset list, worst first: the asset states, the last one also holding the assets
+ * without one, as those no add-on supplies or is linked to.
+ */
+export const assetGroups = ['problem', 'warning', 'no_answer', 'fine'] as const
+export type AssetGroup = (typeof assetGroups)[number]
 
 export type GroupedAssets = Record<AssetGroup, AssetWithState[]>
 
