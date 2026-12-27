@@ -1,171 +1,321 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { listCustomers, openTicket } from './api/client'
+// The panel of a new ticket over the bench: an agent opens a ticket by hand, e.g. after a phone
+// call, without leaving the queue and the open ticket under it. It is at an address of its own
+// (newTicketHref in route.ts), which can give it an asset or a customer to start from; the rules of
+// what is in it are in newTicketRules.ts.
+import {
+  useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject,
+} from 'react'
+import { flushSync } from 'react-dom'
+import { getAsset, isNotFound, listCustomerAssets, listCustomers, openTicket, type Asset, type CustomerEntry } from './api/client'
+import { Dialog } from './Dialog'
 import { useI18n } from './i18n/context'
+import {
+  forCustomer, somethingTyped, startOf, type AssetChoice, type NewTicketFields,
+} from './newTicketRules'
 import { Problem } from './Problem'
-import { go, ticketHref } from './route'
+import { holdAddress } from './route'
 import { useSession } from './session'
+import { priorities } from './slaWords'
 import { TopicPicker } from './TopicPicker'
 import { useAction, useLoad } from './useAction'
+import { WaitingButton } from './WaitingButton'
 
 const loadCustomers = () => listCustomers()
 
-interface Common {
-  onCancel: () => void
-  /** The form opened its ticket, and goes to it next. */
-  onOpened?: () => void
+/** The most assets the core links as a ticket is opened. */
+const mostAssets = 100
+
+/** The ticket the panel opened. */
+export interface OpenedTicket {
+  number: number
+  title: string
+  customer: string
+  topic: string | null
+  assets: string[]
+}
+
+interface Props {
+  /** What the address gives to start from, as it has it; '' for none. */
+  asset: string
+  customer: string
+  /** What takes the keyboard as it closes, if what had it is gone. */
+  fallback: RefObject<HTMLElement | null>
+  /** Asked to close, with nothing in it that would be lost. */
+  onClose: () => void
+  /** The ticket is opened and the panel is gone. */
+  onOpened: (ticket: OpenedTicket) => void
   onSignedOut: () => void
 }
 
-/** Opens a ticket by hand, e.g. after a phone call, for a customer the agent chooses, then shows it. */
-export function NewTicket({ customerId: initial, asked, onCancel, onOpened, onSignedOut }: Common & {
-  /** The customer to start from, if any; ignored unless it can get tickets. */
-  customerId: string
-  /** Changes each time the form is asked for, also while it is open: it then takes the keyboard. */
-  asked: number
-}) {
+/**
+ * Closing it asks first once the agent typed something, and so does leaving its address. While the
+ * ticket is on its way it does not close: whether it was opened would not be known.
+ */
+export function NewTicketPanel({ asset, customer, fallback, onClose, onOpened, onSignedOut }: Props) {
   const { t } = useI18n()
-  const customers = useLoad(loadCustomers, onSignedOut)
-  const [chosen, setChosen] = useState(initial)
-  // Only a customer that gets tickets can be chosen; an offboarded one from the filter is dropped.
-  const customerId = customers.data?.some((c) => c.id === chosen) ? chosen : ''
+  const canOpen = useSession().can('tickets.open')
+  const [typed, setTyped] = useState(false)
+  const [sending, setSending] = useState(false)
+  // The panel goes before its address does, so that the keyboard can go to the ticket.
+  const [done, setDone] = useState(false)
+  // Asked once: its address goes only a moment after it agreed to.
+  const leaving = useRef(false)
+
+  const mayLeave = useCallback(() => {
+    if (leaving.current) return true
+    if (sending) return false
+    leaving.current = !typed || window.confirm(t('newTicket.confirmClose'))
+    return leaving.current
+  }, [sending, typed, t])
+  useEffect(() => (typed || sending ? holdAddress(mayLeave) : undefined), [typed, sending, mayLeave])
+
+  const close = useCallback(() => {
+    if (leaving.current) return true
+    if (!mayLeave()) return false
+    onClose()
+    return true
+  }, [mayLeave, onClose])
+
+  function opened(ticket: OpenedTicket) {
+    leaving.current = true
+    flushSync(() => setDone(true))
+    onOpened(ticket)
+  }
+
+  if (done) return null
   return (
-    <TicketForm customerId={customerId} asked={asked} loadError={customers.error} onCancel={onCancel} onOpened={onOpened}
-      onSignedOut={onSignedOut}
-      chooser={
-        <label>
-          {t('newTicket.customer')}
-          <select required value={customerId} disabled={!customers.data}
-            onChange={(e) => setChosen(e.target.value)}>
-            <option value="">{customers.data ? t('customer.choose') : t('customer.loading')}</option>
-            {customers.data?.map((c) => (
-              <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
-            ))}
-          </select>
-        </label>
-      } />
+    <Dialog label={t('tickets.new')} className="ticket-panel" onClose={close} fallback={fallback}>
+      <header>
+        <h2>{t('tickets.new')}</h2>
+        <button type="button" className="quiet" aria-label={t('action.close')} title={t('action.close')} onClick={close}>
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+      {canOpen
+        ? <Start asset={asset} customer={customer} onTyped={setTyped} onSending={setSending} onCancel={close}
+            onOpened={opened} onSignedOut={onSignedOut} />
+        : <p className="notice">{t('newTicket.notAllowed')}</p>}
+    </Dialog>
   )
 }
 
-/** The asset a ticket is opened on, from its page. */
-export interface TicketAsset {
-  id: string
-  name: string
-  customerId: string
-  customerName: string
-  /** Its holder's address, the requester to start from; null when nobody holds it. */
-  holderAddress: string | null
+interface FormProps {
+  /** Whether something in it would be lost by closing, whenever that changes (keep it stable). */
+  onTyped: (typed: boolean) => void
+  /** Whether the ticket is on its way (keep it stable). */
+  onSending: (sending: boolean) => void
+  onCancel: () => void
+  onOpened: (ticket: OpenedTicket) => void
+  onSignedOut: () => void
 }
 
 /**
- * Opens a ticket on an asset, from its page: of the asset's customer, which is not chosen (the
- * core says so if it no longer gets tickets), with the asset linked as it is opened and its holder,
- * if any, as the requester to start from.
+ * The form, once what the address gives has been read; at once when it gives nothing. What could not
+ * be filled in is said above it: an asset or a customer outside the agent's customer access in the
+ * words of one that does not exist.
  */
-export function NewTicketOnAsset({ asset, onCancel, onSignedOut }: Common & { asset: TicketAsset }) {
+function Start({ asset: assetId, customer, onSignedOut, ...form }: FormProps & Pick<Props, 'asset' | 'customer'>) {
   const { t } = useI18n()
+  const customers = useLoad(loadCustomers, onSignedOut)
+  const load = useCallback(async () => {
+    if (!assetId) return null
+    try {
+      return await getAsset(assetId)
+    } catch (error) {
+      if (isNotFound(error)) return 'notFound'
+      throw error
+    }
+  }, [assetId])
+  const asset = useLoad(load, onSignedOut)
+  const read = (customers.data !== null || customers.error !== null)
+    && (!assetId || asset.data !== null || asset.error !== null)
+  if ((assetId || customer) && !read) return <p className="empty" role="status">{t('bench.loading')}</p>
+  const { fields, refused } = startOf({ customers: customers.data ?? [], customer, asset: asset.data })
+  const given = typeof asset.data === 'object' ? asset.data : null
+  const said = customers.data === null || refused === null ? null
+    : refused === 'assetRetired' ? t('newTicket.refused.assetRetired', { name: given?.name ?? '' })
+      : refused === 'assetOffboarded'
+        ? t('newTicket.refused.assetOffboarded', { name: given?.name ?? '', customer: given?.customer_name ?? '' })
+        : t(`newTicket.refused.${refused}`)
   return (
-    <TicketForm customerId={asset.customerId} assetIds={[asset.id]} holder={asset.holderAddress ?? ''}
-      onCancel={onCancel} onSignedOut={onSignedOut}
-      fixed={
-        <dl className="label-values">
-          <div><dt>{t('newTicket.customer')}</dt><dd>{asset.customerName}</dd></div>
-          <div><dt>{t('newTicket.asset')}</dt><dd>{asset.name}</dd></div>
-        </dl>
-      } />
+    <Form {...form} start={fields} customers={customers.data} onSignedOut={onSignedOut}
+      said={<>
+        {said && <p className="notice" role="status">{said}</p>}
+        <Problem error={customers.error} />
+        <Problem error={asset.error} />
+      </>} />
   )
 }
 
-/** The form of a new ticket, for the customer `customerId` ('' while none is chosen). */
-function TicketForm({ customerId, asked = 1, assetIds = [], holder = '', fixed, chooser, loadError = null, onCancel, onOpened, onSignedOut }: Common & {
-  customerId: string
-  /** The title takes the keyboard when it changes, as when the form opens. */
-  asked?: number
-  /** The assets linked as the ticket is opened. */
-  assetIds?: string[]
-  /** The address of the holder of the asset it is opened on: the requester to start from. */
-  holder?: string
-  /** What is given and not chosen, above the fields. */
-  fixed?: ReactNode
-  /** The field choosing the customer, beside the title. */
-  chooser?: ReactNode
-  /** Why what the fields choose from could not be loaded. */
-  loadError?: unknown
+function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, onOpened, onSignedOut }: FormProps & {
+  /** What it opens with; read once. */
+  start: NewTicketFields
+  /** Those that get tickets; null while they are read, or when they could not be. */
+  customers: CustomerEntry[] | null
+  said: ReactNode
 }) {
   const { t } = useI18n()
-  const { allCustomers } = useSession()
+  const { allCustomers, can } = useSession()
+  // Setting a priority is working on tickets, also as one is opened; without it, it is normal.
+  const setsPriority = can('tickets.work')
   const action = useAction(onSignedOut)
-  const [title, setTitle] = useState('')
-  const [email, setEmail] = useState(holder)
-  const [note, setNote] = useState('')
-  const [topicId, setTopicId] = useState<string | null>(null)
-  // Counts the refusals, so that the topic's fields read the list again after one: the topic may
-  // have been retired since the list was read.
+  const [start] = useState(startNow)
+  const [fields, setFields] = useState(start)
+  const { customer, requester, title, topic, priority, note, assets } = fields
+  const [takenOff, setTakenOff] = useState<string[]>([])
+  // Counts the refusals, so that the topics and the assets offered are read again after one: what
+  // was chosen may have been retired since.
   const [refusals, setRefusals] = useState(0)
   const id = useId()
   const titleField = useRef<HTMLInputElement>(null)
-  useEffect(() => titleField.current?.focus(), [asked])
+  useEffect(() => titleField.current?.focus(), [])
+
+  const typed = somethingTyped(fields, start)
+  useEffect(() => onTyped(typed), [onTyped, typed])
+  const { busy } = action
+  useEffect(() => onSending(busy), [onSending, busy])
+
+  const set = (changed: Partial<NewTicketFields>) => setFields((now) => ({ ...now, ...changed }))
+  function choose(chosen: string) {
+    const next = forCustomer(fields, start, chosen)
+    setFields(next.fields)
+    setTakenOff(next.takenOff)
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!customerId || !title.trim()) return
+    if (busy || !customer || !title.trim()) return
+    const asset_ids = assets.map((a) => a.id)
     let number = 0
     void action.run(async () => {
       number = await openTicket({
-        customer_id: customerId,
+        customer_id: customer,
         title: title.trim(),
-        requester_email: email.trim() || null,
+        requester_email: requester.trim() || null,
         note: note.trim() || null,
-        asset_ids: assetIds,
-        topic_id: topicId,
+        topic_id: topic,
+        priority: setsPriority ? priority : null,
+        asset_ids,
       })
     }).then((ok) => {
-      if (ok) {
-        onOpened?.()
-        go(ticketHref(number))
-      } else setRefusals((n) => n + 1)
+      if (ok) onOpened({ number, title: title.trim(), customer, topic, assets: asset_ids })
+      else setRefusals((n) => n + 1)
     })
   }
 
   return (
-    <section className="panel new-ticket-form" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('tickets.new')}</h2>
-      <form className="stacked" onSubmit={submit}>
-        {fixed}
-        <div className="inline-form">
-          {chooser}
-          <label className="wide">
-            {t('newTicket.title')}
-            <input required value={title} ref={titleField} onChange={(e) => setTitle(e.target.value)} />
-          </label>
-        </div>
-        <div className="topic-field">
-          <label htmlFor={`${id}-topic`}>{t('newTicket.topic')}</label>
-          <TopicPicker key={refusals} id={`${id}-topic`} topic={topicId ? { id: topicId } : null} busy={action.busy}
-            onChoose={(chosen) => {
-              setTopicId(chosen)
-              return Promise.resolve(true)
-            }} onSignedOut={onSignedOut} />
-        </div>
+    <form onSubmit={submit}>
+      <div className="fields">
+        {said}
         <label>
-          {t('newTicket.requester')}
-          <input type="email" value={email} aria-describedby={`${id}-requester`}
-            onChange={(e) => setEmail(e.target.value)} />
+          {t('newTicket.customer')}
+          <select required value={customer} disabled={!customers} onChange={(e) => choose(e.target.value)}>
+            <option value="">{customers ? t('customer.choose') : t('customer.loading')}</option>
+            {customers?.map((c) => (
+              <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
+            ))}
+          </select>
         </label>
-        <p className="hint" id={`${id}-requester`}>
-          {t(holder ? 'newTicket.holderHint' : allCustomers ? 'newTicket.requesterHint' : 'newTicket.requesterHintLimited')}
+        <p className="taken-off" role="status">
+          {takenOff.length > 0 && t('newTicket.takenOff', { names: takenOff.join(', ') })}
         </p>
         <label>
-          {t('newTicket.note')}
-          <textarea rows={4} value={note} placeholder={t('newTicket.notePlaceholder')} aria-describedby={`${id}-note`}
-            onChange={(e) => setNote(e.target.value)} />
+          {t('newTicket.title')}
+          <input required value={title} ref={titleField} onChange={(e) => set({ title: e.target.value })} />
         </label>
-        <p className="hint" id={`${id}-note`}>{t('newTicket.noteHint')}</p>
-        <Problem error={loadError ?? action.error} />
-        <div className="move-foot">
-          <button type="button" onClick={onCancel}>{t('action.cancel')}</button>
-          <button type="submit" disabled={action.busy || !customerId || !title.trim()}>{t('newTicket.submit')}</button>
+        <div>
+          <label>
+            {t('newTicket.requester')}
+            <input type="email" value={requester} aria-describedby={`${id}-requester`}
+              onChange={(e) => set({ requester: e.target.value })} />
+          </label>
+          <p className="hint" id={`${id}-requester`}>
+            {t(start.requester && customer === start.customer ? 'newTicket.holderHint'
+              : allCustomers ? 'newTicket.requesterHint' : 'newTicket.requesterHintLimited')}
+          </p>
         </div>
-      </form>
-    </section>
+        <div className="side-by-side">
+          <div className="topic-field">
+            <label htmlFor={`${id}-topic`}>{t('newTicket.topic')}</label>
+            <TopicPicker key={refusals} id={`${id}-topic`} topic={topic ? { id: topic } : null} busy={busy}
+              onChoose={(chosen) => {
+                set({ topic: chosen })
+                return Promise.resolve(true)
+              }} onSignedOut={onSignedOut} />
+          </div>
+          {setsPriority && (
+            <label>
+              {t('ticket.priority')}
+              <select value={priority}
+                onChange={(e) => set({ priority: priorities.find((p) => p === e.target.value) ?? 'normal' })}>
+                {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        <div>
+          <label>
+            {t('newTicket.note')}
+            <textarea rows={4} value={note} placeholder={t('newTicket.notePlaceholder')} aria-describedby={`${id}-note`}
+              onChange={(e) => set({ note: e.target.value })} />
+          </label>
+          <p className="hint" id={`${id}-note`}>{t('newTicket.noteHint')}</p>
+        </div>
+        <AssetFields key={`${customer} ${refusals}`} customer={customer} chosen={assets}
+          onChange={(chosen) => set({ assets: chosen })} onSignedOut={onSignedOut} />
+      </div>
+      <footer>
+        <Problem error={action.error} />
+        <button type="button" onClick={onCancel}>{t('action.cancel')}</button>
+        <WaitingButton type="submit" busy={busy} disabled={!customer || !title.trim()}>{t('newTicket.submit')}</WaitingButton>
+      </footer>
+    </form>
+  )
+}
+
+/**
+ * The assets the ticket is about, among the customer's active ones: a field for each, and an empty
+ * one after them for another. A field put back to none takes its asset off.
+ */
+function AssetFields({ customer, chosen, onChange, onSignedOut }: {
+  /** '' while none is chosen, when there is nothing to choose from. */
+  customer: string
+  chosen: readonly AssetChoice[]
+  onChange: (chosen: AssetChoice[]) => void
+  onSignedOut: () => void
+}) {
+  const { t } = useI18n()
+  const id = useId()
+  const load = useCallback(
+    (): Promise<Asset[]> => (customer ? listCustomerAssets(customer) : Promise.resolve([])), [customer])
+  const assets = useLoad(load, onSignedOut)
+  // A retired asset gets no new links; one retired since it was chosen stays in its field, for the
+  // agent to take it off after the core refused it.
+  const left = assets.data?.filter((a) => !a.retired_at && !chosen.some((c) => c.id === a.id)) ?? []
+  const more = chosen.length === 0 || (left.length > 0 && chosen.length < mostAssets)
+  const none = !customer ? t('newTicket.assetsNoCustomer') : !assets.data ? t('links.loading')
+    : left.length === 0 ? t('links.noAssetLeft') : t('newTicket.noAsset')
+
+  function change(at: number, assetId: string) {
+    const picked = left.find((a) => a.id === assetId)
+    onChange([
+      ...chosen.slice(0, at),
+      ...(picked ? [{ id: picked.id, name: picked.name, kind: picked.kind }] : []),
+      ...chosen.slice(at + 1),
+    ])
+  }
+
+  return (
+    <div className="topic-field">
+      <label htmlFor={`${id}-0`}>{t('newTicket.assets')}</label>
+      {[...chosen, ...(more ? [null] : [])].map((asset, at) => (
+        <select key={at} id={`${id}-${at}`} aria-label={at > 0 ? t('newTicket.anotherAsset') : undefined}
+          value={asset?.id ?? ''} disabled={!asset && left.length === 0} onChange={(e) => change(at, e.target.value)}>
+          <option value="">{asset ? t('newTicket.noAsset') : none}</option>
+          {[...(asset ? [asset] : []), ...left].map((a) => <option key={a.id} value={a.id}>{a.name} ({a.kind})</option>)}
+        </select>
+      ))}
+      <Problem error={assets.error} />
+    </div>
   )
 }

@@ -54,7 +54,10 @@ export function Find({ open, setOpen, sections, onAction, onOpen, onSignedOut }:
       if (!isFindKey(e, isMac())) return
       // In the browser it is a search of its own.
       e.preventDefault()
-      if (!e.repeat) setOpen((now) => (now === 'panel' ? null : 'panel'))
+      if (e.repeat) return
+      // Nor over the panel of a new ticket, which running a command or opening a page would close.
+      const overAnother = document.querySelector('dialog[open]') !== null
+      setOpen((now) => (now === 'panel' || (now === null && overAnother) ? null : 'panel'))
     }
     document.addEventListener('keydown', pressed)
     return () => document.removeEventListener('keydown', pressed)

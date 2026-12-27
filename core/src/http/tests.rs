@@ -85,6 +85,7 @@ mod ticket_waiting_reason;
 mod tickets_following_closed_ones;
 mod tickets_of_an_asset;
 mod tickets_opened_on_an_asset;
+mod tickets_opened_with_a_priority;
 mod tickets_within_access;
 mod topic_proposals;
 mod topics;

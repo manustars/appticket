@@ -332,7 +332,6 @@ export interface Messages {
   "undo.changedSince": { plural: false; placeholders: "number"; tags: never }
   "undo.failed": { plural: false; placeholders: "error" | "number"; tags: never }
   "newTicket.customer": { plural: false; placeholders: never; tags: never }
-  "newTicket.asset": { plural: false; placeholders: never; tags: never }
   "newTicket.title": { plural: false; placeholders: never; tags: never }
   "newTicket.topic": { plural: false; placeholders: never; tags: never }
   "newTicket.requester": { plural: false; placeholders: never; tags: never }
@@ -343,6 +342,18 @@ export interface Messages {
   "newTicket.notePlaceholder": { plural: false; placeholders: never; tags: never }
   "newTicket.noteHint": { plural: false; placeholders: never; tags: never }
   "newTicket.submit": { plural: false; placeholders: never; tags: never }
+  "newTicket.assets": { plural: false; placeholders: never; tags: never }
+  "newTicket.anotherAsset": { plural: false; placeholders: never; tags: never }
+  "newTicket.noAsset": { plural: false; placeholders: never; tags: never }
+  "newTicket.assetsNoCustomer": { plural: false; placeholders: never; tags: never }
+  "newTicket.takenOff": { plural: false; placeholders: "names"; tags: never }
+  "newTicket.confirmClose": { plural: false; placeholders: never; tags: never }
+  "newTicket.notAllowed": { plural: false; placeholders: never; tags: never }
+  "newTicket.filtersDropped": { plural: false; placeholders: "number"; tags: never }
+  "newTicket.refused.customer": { plural: false; placeholders: never; tags: never }
+  "newTicket.refused.asset": { plural: false; placeholders: never; tags: never }
+  "newTicket.refused.assetRetired": { plural: false; placeholders: "name"; tags: never }
+  "newTicket.refused.assetOffboarded": { plural: false; placeholders: "customer" | "name"; tags: never }
   "filters.label": { plural: false; placeholders: never; tags: never }
   "filters.state": { plural: false; placeholders: never; tags: never }
   "filters.notClosed": { plural: false; placeholders: never; tags: never }

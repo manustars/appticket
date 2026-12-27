@@ -449,6 +449,29 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .shortcuts dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.7rem; padding: 0.2rem 0; }
 .shortcuts dt { display: flex; gap: 0.3rem; align-items: baseline; }
 .shortcuts .dialog-content > button { align-self: end; }
+/* The panel of a new ticket (NewTicket.tsx): its name and Close, the fields, which scroll, and the
+   buttons. In a phone's window it is the whole of it. */
+.dialog.ticket-panel { width: min(46rem, 100vw - 2rem); }
+.ticket-panel header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 0.6rem 0.6rem 1.2rem; border-bottom: 1px solid var(--line); }
+.ticket-panel h2 { margin: 0; font-size: 1.1333rem; }
+.ticket-panel header button { padding: 0.1rem 0.6rem; font-size: 1.3333rem; line-height: 1.3; }
+.ticket-panel form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ticket-panel .fields { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; gap: 0.8rem; padding: 1rem 1.2rem 1.2rem; overflow-y: auto; overscroll-behavior: contain; }
+.ticket-panel .fields > * { min-width: 0; }
+.ticket-panel :is(label, .topic-field) { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.ticket-panel :is(input, select, textarea) { width: 100%; min-width: 0; margin: 0; color: var(--text); }
+.ticket-panel :is(.notice, .error, .empty, .taken-off) { margin: 0; overflow-wrap: anywhere; }
+.ticket-panel .dialog-content > :is(.notice, .empty) { margin: 1.2rem; }
+.ticket-panel .hint { margin-top: 0.3rem; }
+/* In the page from the start, for screen readers to say it when it comes. */
+.ticket-panel .taken-off:empty { display: none; }
+.ticket-panel .side-by-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8rem; align-items: start; }
+.ticket-panel footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; padding: 0.7rem 1.2rem; border-top: 1px solid var(--line); }
+.ticket-panel footer .error { flex: 1 1 100%; }
+@media (width < 600px) {
+  .dialog.ticket-panel { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .ticket-panel .side-by-side { grid-template-columns: minmax(0, 1fr); }
+}
 /* Where the keyboard starts on a page a command led to (App.tsx): no control, so without a ring. */
 .page-start:focus { outline: 0; }
 /* The theme switch, a pill at the secondary size as the language's (select.theme, above). */
@@ -832,14 +855,10 @@ button.pill[aria-disabled='true'] { cursor: default; }
 }
 
 button.new-ticket { white-space: nowrap; }
-.new-ticket-form { max-width: var(--page-measure); margin-bottom: 0.8rem; }
 .stacked { display: grid; gap: 0.5rem; }
-/* A new ticket's topic is a field of its own too: its label above the fields that choose it level
-   by level. */
+/* A topic is a field of its own too: its label above the fields that choose it level by level. */
 .stacked > label, .stacked > .topic-field { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .stacked > label > input, .stacked > label > textarea { margin-top: 0; color: var(--text); }
-.stacked > label > input[type='email'] { max-width: 28rem; }
-/* The fields choosing a new ticket's topic, as wide as the requester's. */
 .stacked > .topic-field select { max-width: 28rem; color: var(--text); }
 
 /* A requester's and a customer's details, labels and values as in the ticket's (.label-values):
@@ -1009,7 +1028,6 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
   .state-band:has(> .band-action) { grid-template-columns: minmax(0, 1fr); }
   .state-band > .band-action, .state-band > .hint ~ .band-action { grid-area: auto; justify-self: start; margin-top: 0.4rem; }
 }
-.asset-page > .new-ticket-form { grid-column: 1 / -1; }
 /* The asset's data: Edit beside its title, small; edited in place, each value's field as wide as its
    column. */
 .asset-side .card-head button { padding: 0.3rem 0.7rem; font-size: 0.8667rem; }
@@ -1972,8 +1990,6 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .bench-queue .count-boxes { gap: 0.5rem; }
 .bench-queue .count-box { padding: 0.6rem 0.8rem; }
 .bench-more[aria-disabled='true'] { cursor: default; }
-/* The form of a new ticket in the queue's width. */
-.bench-queue .new-ticket-form { margin-bottom: 0; }
 .bench-group h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 0 0 0.3rem; padding-inline: 0.2rem; font-size: 0.8667rem; font-weight: 700; }
 .bench-group h2 .count { color: var(--muted); font-weight: 600; }
 .bench-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }

@@ -13,14 +13,16 @@ import {
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { useNarrow } from './narrow'
-import { NewTicket } from './NewTicket'
+import { NewTicketPanel, type OpenedTicket } from './NewTicket'
+import { queueShowing } from './newTicketRules'
 import { PageHeadSlot } from './pageHeadSlot'
-import { go, inboxHref, ticketHref, ticketName, type TicketFilters } from './route'
+import { go, inboxHref, ticketHref, ticketName, ticketsHref, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { Tag } from './Tag'
 import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
+import { useToast } from './toastContext'
 import { useLoad } from './useAction'
 import { useFilterChoices, type FilterChoices } from './useFilterChoices'
 import { useMovingRows } from './useMovingRows'
@@ -33,18 +35,21 @@ import { lastEnded, type Made, type Undoing } from './useUndo'
 interface Props {
   /** What the queue is narrowed to. */
   filters: TicketFilters
-  /** The ticket the address asks for; null on the address of the list. */
+  /** The ticket the address asks for, or the one that was open as the panel of a new ticket came over it; null on the address of the list. */
   number: number | null
   /** The address of the list with these filters: the way back from the ticket in a narrow window. */
   listHref: string
   /** How many messages wait in the inbox, as the bar says it; null while not known. */
   inbox: number | null
-  /** How many times the form of a new ticket was asked for since it was closed; 0: it is closed. */
-  newTicket: number
-  onNewTicket: (open: boolean) => void
+  /** What the panel of a new ticket starts from, on its address; null while it is closed. */
+  newTicket: { asset: string; customer: string } | null
+  onNewTicket: () => void
+  onCloseNewTicket: () => void
   onFilters: (filters: TicketFilters) => void
   /** Goes to the ticket at `href`, called `name`, with the keyboard at the start of the page. */
   onOpen: (href: string, name: string) => void
+  /** Likewise, in place of the address of the panel of a new ticket. */
+  onOpenNew: (href: string, name: string) => void
   /** Shows the list of the keyboard shortcuts. */
   onShortcuts: () => void
   /** The undoings under way, and the last one of each ticket. */
@@ -56,7 +61,7 @@ interface Props {
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onOpen, onShortcuts, undoings, onUndoable, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onCloseNewTicket, onFilters, onOpen, onOpenNew, onShortcuts, undoings, onUndoable, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
@@ -73,6 +78,8 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   // Closed until the agent opens it: the pills under it say which filters are in force.
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersButton = useRef<HTMLButtonElement>(null)
+  const newTicketButton = useRef<HTMLButtonElement>(null)
+  const toast = useToast()
   const filtersId = useId()
   const closeOnEscape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !filtersOpen || e.nativeEvent.isComposing) return
@@ -100,6 +107,19 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     void recount()
     onChanged()
   }, [refresh, recount, onChanged])
+  // The queue lists the ticket just opened, whatever it was narrowed to. It waits the least, so its row
+  // is the last of its group: the group is read on until the row is there, which is then shown.
+  const justOpened = useRef<{ number: number; error: unknown } | null>(null)
+  const openedTicket = (ticket: OpenedTicket) => {
+    justOpened.current = { number: ticket.number, error: queue.error }
+    const showing = queueShowing(filters, ticket)
+    if (ticketsHref(showing) !== ticketsHref(filters)) {
+      onFilters(showing)
+      toast({ message: t('newTicket.filtersDropped', { number: ticket.number }) })
+    }
+    changed()
+    onOpenNew(ticketHref(ticket.number), ticketName(ticket.number, ticket.title))
+  }
   // An undoing changed a ticket, which need not be the open one.
   const undone = lastEnded(undoings)
   const readFor = useRef(undone)
@@ -156,6 +176,23 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     // Not from under somebody who writes by now.
     if (waiting.from === open && !failed && keysAreFree()) latestMove.current(1)
   }, [groups, open, queue.error])
+  const { more: readOn, error: queueError } = queue
+  useEffect(() => {
+    const opened = justOpened.current
+    if (!opened || !readings) return
+    const failed = queueError !== null && queueError !== opened.error
+    // Until its address comes in place of the panel's, another ticket is open.
+    if (newTicket) return
+    if (failed || narrow || open !== opened.number) {
+      justOpened.current = null
+      return
+    }
+    const row = queueBox.current?.querySelector(`[data-ticket="${opened.number}"]`)
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' })
+      justOpened.current = null
+    } else if (readings.open?.next) readOn('open', true)
+  }, [readings, open, newTicket, narrow, queueError, readOn])
   const empty = readings !== null && groups.every((group) => group.rows.length === 0)
 
   // How many rows the queue answered with for these filters, told to screen readers once for each
@@ -181,8 +218,10 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
             onChange={(assignee) => onFilters({ ...filters, assignee })} />
           <button type="button" ref={filtersButton} aria-expanded={filtersOpen} aria-controls={filtersId}
             onClick={() => setFiltersOpen(!filtersOpen)}>{t('bench.filters')}</button>
-          {canOpen && newTicket === 0 && (
-            <button type="button" className="new-ticket" onClick={() => onNewTicket(true)}>{t('tickets.new')}</button>
+          {canOpen && (
+            <button type="button" className="new-ticket" ref={newTicketButton} aria-haspopup="dialog" onClick={onNewTicket}>
+              {t('tickets.new')}
+            </button>
           )}
         </div>
         {/* In the queue's own flow, and closed by its button or Escape only: closing it on a click
@@ -194,14 +233,6 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         </div>
         <FiltersInForce filters={filtersInForce(filters)} choices={choices} onFilters={onFilters}
           onNoneLeft={() => filtersButton.current?.focus()} onKeyDown={closeOnEscape} />
-        {canOpen && newTicket > 0 && (
-          // A customer picked in the filter is the likely one for the new ticket.
-          // Once it has opened its ticket the form has done its work, and the queue and what else
-          // shows tickets have one more to read; pressing a row meanwhile leaves the form and what
-          // is typed in it.
-          <NewTicket customerId={filters.customer} asked={newTicket} onCancel={() => onNewTicket(false)}
-            onOpened={() => { onNewTicket(false); changed() }} onSignedOut={onSignedOut} />
-        )}
         {(queue.error !== null || mine.error !== null) && (
           <p className="error" role="alert">
             {queue.error instanceof Refused ? queue.error.message : t('error.loadFailed')}
@@ -238,6 +269,11 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
           )}
         </PageHeadSlot>
       </div>
+      {newTicket && (
+        <NewTicketPanel key={`${newTicket.asset} ${newTicket.customer}`} {...newTicket}
+          fallback={canOpen ? newTicketButton : filtersButton} onClose={onCloseNewTicket} onOpened={openedTicket}
+          onSignedOut={onSignedOut} />
+      )}
     </div>
   )
 }

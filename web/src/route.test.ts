@@ -3,9 +3,30 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, customerHref, customerTabs, defaultStatisticsFilters, onlyOfTickets, parseRoute, statisticsHref, statisticsQuery,
+  adminHref, customerHref, customerTabs, defaultStatisticsFilters, newTicketHref, onlyOfTickets, parseRoute, statisticsHref, statisticsQuery,
   type StatisticsFilters,
 } from './route'
+
+describe('the address of the panel of a new ticket', () => {
+  it.each([
+    ['nothing given', '#/tickets/new', { asset: '', customer: '' }],
+    ['a customer given', '#/tickets/new?customer=c1', { asset: '', customer: 'c1' }],
+    ['an asset given', '#/tickets/new?asset=a1', { asset: 'a1', customer: '' }],
+    ['both given', '#/tickets/new?asset=a1&customer=c1', { asset: 'a1', customer: 'c1' }],
+  ])('%s', (_, hash, given) => {
+    expect(parseRoute(hash)).toEqual({ view: 'newTicket', ...given })
+    expect(newTicketHref(given)).toBe(hash)
+  })
+
+  it.each([
+    ['a slash after it', '#/tickets/new/', { asset: '', customer: '' }],
+    ['spaces, and words it does not know', '#/tickets/new?asset=%20a1%20&title=x', { asset: 'a1', customer: '' }],
+    // Kept as it is, for the panel to say that there is no such asset.
+    ['an id that is none', '#/tickets/new?asset=..%2Fcustomers', { asset: '../customers', customer: '' }],
+  ])('%s', (_, hash, given) => {
+    expect(parseRoute(hash)).toEqual({ view: 'newTicket', ...given })
+  })
+})
 
 describe('the tab of a customer\'s page an address opens', () => {
   it('an address without a tab, as links had before the tabs, names none', () => {

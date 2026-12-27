@@ -256,8 +256,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 
 ## Tickets
 
-- A ticket has a priority: low, normal (the default), high or urgent. Agents change it, except on
-  a closed ticket.
+- A ticket has a priority: low, normal (the default), high or urgent. Agents who work tickets change
+  it, except on a closed ticket, and may give it as they open a ticket by hand; other agents open it
+  as normal.
 - A ticket has an origin, set as it is opened and never changed: mail, the portal, an add-on, or
   an agent who opened it by hand. A ticket an agent opens from a message in the inbox comes from
   mail ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
