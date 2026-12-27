@@ -3,7 +3,7 @@
 // the agents' UI does: a sign-in link opens `#/sign-in/<token>`, which the browser keeps to itself,
 // so that no server or proxy logs the token; a ticket is `#/tickets/<number>`, and the form of a
 // new one `#/tickets/new`.
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   askSignInLink,
   choosePortalLanguage,
@@ -21,6 +21,7 @@ import {
 import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
+import { LoadingOver } from '../LoadingOver'
 import { notClosed, useHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
@@ -32,7 +33,7 @@ import { WaitingButton } from '../WaitingButton'
 import { NewPortalTicket } from './NewPortalTicket'
 import { Tickets, type ListFilter, type OfCustomer } from './PortalTickets'
 import { newTicketInAddress, ticketInAddress } from './route'
-import { waysIn } from './waysIn'
+import { longestWait, waitFor, waysIn, type SignInOptions } from './waysIn'
 import { createWritings } from './writings'
 
 const linkRoute = '#/sign-in/'
@@ -221,10 +222,17 @@ function ProviderButton({ id, label, only }: { id: string; label: string; only: 
   )
 }
 
+/** Why a link was not sent: off or unavailable, as the core says it, or what else went wrong. */
+type NotSent = 'off' | 'unavailable' | { error: unknown }
+
+/** How long the core takes to say the ways in before the page says that it is waiting, in ms. */
+const waitUnsaid = 1_000
+
 /**
  * Asks for a sign-in link, then says it is on its way; beside it, the identity provider for
  * requesters, when the help desk has one. With the e-mail link off, only the provider. The card is
- * there at once; the ways in, and the words that name them, wait for the core to say which there are.
+ * there at once, with why the session ended or what the provider's sign-in came to; the ways in wait
+ * for the core to say which there are. When it takes too long, a link is offered meanwhile.
  */
 function AskLink({ ended, providerError, askingAgain }: {
   ended: EndReason | null
@@ -237,43 +245,69 @@ function AskLink({ ended, providerError, askingAgain }: {
   const placeKeyboard = useKeyboardPlace()
   const [address, setAddress] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
-  const [startAtAddress, setStartAtAddress] = useState(askingAgain)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [notSent, setNotSent] = useState<NotSent | null>(null)
   const [busy, setBusy] = useState(false)
   // Shown until the person tries again.
   const [shownProviderError, setShownProviderError] = useState(providerError)
-  // undefined: still asking the core; null: no answer.
-  const [options, setOptions] = useState<Awaited<ReturnType<typeof portalSignInOptions>> | null | undefined>(undefined)
+  // undefined: no answer from the core yet; null: it cannot say.
+  const [options, setOptions] = useState<SignInOptions | null | undefined>(undefined)
+  const [waited, setWaited] = useState<'little' | 'some' | 'enough'>('little')
+
+  // The questions asked, and the latest one answered: a slow answer must not undo a newer question's,
+  // but counts when that one failed.
+  const asked = useRef(0)
+  const answered = useRef(0)
+  const askOptions = useCallback(() => {
+    const mine = ++asked.current
+    return portalSignInOptions().catch(() => null).then((answer) => {
+      if (answer) {
+        if (mine < answered.current) return
+        answered.current = mine
+      }
+      // An answer that takes the form away says why, and the keyboard goes on to the provider's button.
+      if (answer && waysIn(answer)?.emailLink === false && document.getElementById(`${id}-address`)) setNotSent('off')
+      const from = document.activeElement
+      setOptions((before) => answer ?? before ?? null)
+      if (from) placeKeyboard(from, `${id}-provider`)
+    })
+  }, [id, placeKeyboard])
 
   useEffect(() => {
-    let gone = false
-    portalSignInOptions().then(
-      (answer) => { if (!gone) setOptions(answer) },
-      () => { if (!gone) setOptions(null) })
-    return () => { gone = true }
-  }, [])
+    void askOptions()
+    const timers = [setTimeout(() => setWaited('some'), waitUnsaid), setTimeout(() => setWaited('enough'), longestWait)]
+    return () => timers.forEach(clearTimeout)
+  }, [askOptions])
+
+  const ways = waysIn(options === undefined && waited === 'enough' ? null : options)
+
+  // The button pressed on the page before went with it; whoever has moved on meanwhile stays there.
+  const known = ways !== null
+  const toStart = useRef(askingAgain)
+  useEffect(() => {
+    if (!known || !toStart.current) return
+    toStart.current = false
+    if (document.activeElement !== document.body) return
+    (document.getElementById(`${id}-address`) ?? document.getElementById(`${id}-provider`))?.focus()
+  }, [known, id])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     const from = document.activeElement
-    const goOnAt = (next: string) => { if (from) placeKeyboard(from, `${id}-${next}`) }
     setBusy(true)
-    setFailed(null)
+    setNotSent(null)
     setShownProviderError(null)
     try {
       const outcome = await askSignInLink(address, requestersLanguage(locale))
       if (outcome === 'sent') {
         setSentTo(address.trim())
-        goOnAt('sent')
-      } else if (outcome === 'off') {
+        if (from) placeKeyboard(from, `${id}-sent`)
+      } else {
         // Switched off since the page asked: it goes on to offer what is left, and says why with it.
-        const left = await portalSignInOptions().catch(() => options)
-        setOptions(left)
-        setFailed(t('portal.ask.off'))
-        goOnAt('provider')
-      } else setFailed(t('portal.ask.unavailable'))
+        if (outcome === 'off') await waitFor(askOptions())
+        setNotSent(outcome)
+      }
     } catch (error) {
-      setFailed(error instanceof Refused ? errorText(error) : t('error.unreachable'))
+      setNotSent({ error })
     } finally {
       setBusy(false)
     }
@@ -283,32 +317,40 @@ function AskLink({ ended, providerError, askingAgain }: {
     return (
       <SignInPanel>
         <h2 id={`${id}-sent`} className="page-start" tabIndex={-1}>{t('portal.sent.heading')}</h2>
-        <p role="status">{t('portal.sent.text', { address: sentTo })}</p>
-        <button type="button" onClick={() => {
+        <p key="sent" role="status">{t('portal.sent.text', { address: sentTo })}</p>
+        <button type="button" onClick={(e) => {
           setSentTo(null)
-          setStartAtAddress(true)
+          placeKeyboard(e.currentTarget, `${id}-address`, `${id}-provider`)
         }}>{t('portal.sent.another')}</button>
       </SignInPanel>
     )
   }
-  const ways = waysIn(options)
-  if (ways === null) return <SignInPanel />
-  const errors = ways.emailLink ? providerErrors : providerErrorsWithoutLink
-  const ends = ways.emailLink ? endedMessages : endedMessagesWithoutLink
-  const refusal = failed && <p className="error" role="alert">{failed}</p>
+  const errors = ways?.emailLink === false ? providerErrorsWithoutLink : providerErrors
+  const ends = ways?.emailLink === false ? endedMessagesWithoutLink : endedMessages
+  // The words for a link switched off send to the provider: said only with its button there.
+  const why = notSent === null ? null
+    : notSent === 'off' && ways?.provider ? t('portal.ask.off')
+      : notSent === 'off' || notSent === 'unavailable' ? t('portal.ask.unavailable')
+        : notSent.error instanceof Refused ? errorText(notSent.error) : t('error.unreachable')
+  // With a key, here and below: a paragraph of its own, which a screen reader says, never the one
+  // that was there with other words.
+  const refusal = why !== null && <p key={why} className="error" role="alert">{why}</p>
   return (
-    <SignInPanel onSubmit={ways.emailLink ? submit : undefined}>
+    <SignInPanel onSubmit={ways?.emailLink ? submit : undefined}>
       {ended && !shownProviderError && <p className="notice" role="status">{t(ends[ended])}</p>}
       {shownProviderError && <p className="error" role="alert">{t(errors[shownProviderError])}</p>}
-      {!ways.emailLink && (refusal || <p className="intro">{t('portal.provider.intro')}</p>)}
-      {ways.provider !== null && <ProviderButton id={`${id}-provider`} label={ways.provider} only={!ways.emailLink} />}
-      {ways.emailLink && (
+      <LoadingOver table={false} words={ways === null && waited === 'some' ? t('bench.loading') : ''} />
+      {ways?.emailLink === false && (refusal || <p className="intro">{t('portal.provider.intro')}</p>)}
+      {ways !== null && ways.provider !== null && (
+        <ProviderButton id={`${id}-provider`} label={ways.provider} only={!ways.emailLink} />
+      )}
+      {ways?.emailLink && (
         <>
           {ways.provider !== null && <p className="hint">{t('portal.ask.orLink')}</p>}
           <p className="intro">{t('portal.ask.intro')}</p>
           <label>
             {t('portal.ask.address')}
-            <input type="email" autoComplete="email" required value={address} readOnly={busy} autoFocus={startAtAddress}
+            <input id={`${id}-address`} type="email" autoComplete="email" required value={address} readOnly={busy}
               onChange={(e) => setAddress(e.target.value)} />
           </label>
           {refusal}
@@ -346,12 +388,16 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
       const session = await followSignInLink(token, requestersLanguage(locale))
       if (session) onSignedIn(session)
       else {
-        // Without the options, the refusal offers a new link, as it does with the link on.
-        const options = await portalSignInOptions().catch(() => null)
-        const ways = waysIn(options)
-        setOnlyProvider(ways && !ways.emailLink ? ways.provider : null)
+        // Until the core says that the link is off, the refusal offers a new one.
+        await waitFor(portalSignInOptions().then((options) => {
+          const ways = waysIn(options)
+          if (!ways || ways.emailLink) return
+          const pressed = document.activeElement
+          setOnlyProvider(ways.provider)
+          if (pressed) placeKeyboard(pressed, `${id}-provider`)
+        }, () => {}))
         setOutcome('refused')
-        if (from) placeKeyboard(from, `${id}-next`)
+        if (from) placeKeyboard(from, `${id}-provider`, `${id}-again`)
       }
     } catch (error) {
       setOutcome(notFromOwnPages(error) ? 'notFromOwnPages' : 'unreachable')
@@ -363,16 +409,16 @@ function FollowLink({ token, onSignedIn, onAskAgain }: {
   if (outcome === 'refused' && onlyProvider !== null) {
     return (
       <SignInPanel>
-        <p className="error" role="alert">{t('portal.follow.refusedWithoutLink')}</p>
-        <ProviderButton id={`${id}-next`} label={onlyProvider} only />
+        <p key="withoutLink" className="error" role="alert">{t('portal.follow.refusedWithoutLink')}</p>
+        <ProviderButton id={`${id}-provider`} label={onlyProvider} only />
       </SignInPanel>
     )
   }
   if (outcome === 'refused') {
     return (
       <SignInPanel>
-        <p className="error" role="alert">{t('portal.follow.refused')}</p>
-        <button type="button" className="primary" id={`${id}-next`} onClick={onAskAgain}>{t('portal.follow.askAgain')}</button>
+        <p key="refused" className="error" role="alert">{t('portal.follow.refused')}</p>
+        <button type="button" className="primary" id={`${id}-again`} onClick={onAskAgain}>{t('portal.follow.askAgain')}</button>
       </SignInPanel>
     )
   }

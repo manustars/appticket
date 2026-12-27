@@ -1239,12 +1239,9 @@ export async function followSignInLink(token: string, language: PortalLanguage):
   }
 }
 
-/** How long the portal's sign-in page waits to know the ways in, before it offers a link by e-mail. */
-const portalSignInOptionsTimeoutMs = 5_000
-
 /** How requesters can sign in to the portal: asked before anyone is signed in. */
 export function portalSignInOptions(): Promise<Schemas['PortalSignInOptions']> {
-  return json('GET', '/api/portal/session/options', undefined, { timeoutMs: portalSignInOptionsTimeoutMs })
+  return json('GET', '/api/portal/session/options')
 }
 
 /**
