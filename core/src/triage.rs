@@ -189,6 +189,7 @@ enum Sorted {
 ///
 /// Kept with it is what tells whether that was within the inbox time limit, and to whom the inbox showed
 /// it: a limit that cannot be counted keeps no message from being sorted, which is then without one.
+/// Whoever sorts it onto a ticket has taken that customer before the ticket.
 async fn leave_inbox(
     tx: &mut Transaction<'_, Postgres>,
     message: &Waiting,
@@ -266,7 +267,8 @@ pub async fn open_ticket(
     } = &waiting;
     access.require_customer(customer, "customer")?;
 
-    crate::customers::share_for_ticket(&mut tx, customer).await?;
+    let attributed = waiting.attributed;
+    crate::customers::share_for_ticket_from_message(&mut tx, customer, attributed).await?;
 
     let requester = if from.contains('@') {
         // A known requester learns their name from the message when it was not known yet.
@@ -332,6 +334,11 @@ pub async fn attach(
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     let waiting = lock_waiting(&mut tx, message, access).await?;
+    // The message sorted refers to the customer it was attributed to, taken before the agent and the
+    // ticket (`advisory_locks`, "The order of locks").
+    if let Some(attributed) = waiting.attributed {
+        crate::customers::lock_to_refer_to(&mut tx, &[attributed]).await?;
+    }
     // Their access as it is now, which a change of it under way is waited for.
     let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
     require_shown(waiting.attributed, &access)?;

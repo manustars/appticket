@@ -1066,6 +1066,8 @@ export interface Messages {
   "deadline.missed": { plural: false; placeholders: never; tags: never }
   "deadline.stopped": { plural: false; placeholders: never; tags: never }
   "deadline.met": { plural: false; placeholders: never; tags: never }
+  "deadline.when.yesterday": { plural: false; placeholders: "time"; tags: never }
+  "deadline.when.another": { plural: false; placeholders: "day" | "time"; tags: never }
   "statistics.sla.missedDeadlines": { plural: false; placeholders: never; tags: never }
   "statistics.sla.missedLine": { plural: false; placeholders: never; tags: never }
   "statistics.sla.missedNone": { plural: false; placeholders: never; tags: never }
@@ -1075,9 +1077,11 @@ export interface Messages {
   "statistics.sla.deadline": { plural: false; placeholders: never; tags: never }
   "statistics.sla.lateBy": { plural: false; placeholders: never; tags: never }
   "statistics.sla.lateSoFar": { plural: false; placeholders: never; tags: never }
+  "statistics.sla.lateByTheClock": { plural: false; placeholders: never; tags: never }
   "statistics.sla.lateOutsideHours": { plural: false; placeholders: never; tags: never }
   "statistics.sla.lateNotCounted": { plural: false; placeholders: never; tags: never }
   "statistics.firstRows": { plural: false; placeholders: "count"; tags: never }
+  "statistics.firstRowsFeminine": { plural: false; placeholders: "count"; tags: never }
   "statistics.hours": { plural: false; placeholders: never; tags: never }
   "statistics.hours.sla": { plural: false; placeholders: never; tags: never }
   "statistics.hours.clock": { plural: false; placeholders: never; tags: never }

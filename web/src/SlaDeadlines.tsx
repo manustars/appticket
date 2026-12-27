@@ -6,23 +6,17 @@ import { dueWords, lateWords } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { ticketHref } from './route'
-import { StandingIcon } from './StandingIcon'
-import { Tag } from './Tag'
+import { StandingTag } from './StandingTag'
 import { useFirstRows } from './useFirstRows'
 import { useNow } from './useNow'
 
-const tones = { running: undefined, at_risk: 'warn', missed: 'danger', stopped: 'ended', met: undefined } as const
-const icons = { running: 'running', at_risk: 'near', missed: 'past', stopped: 'stopped', met: 'met' } as const
+const standings = { running: 'running', at_risk: 'near', missed: 'past', stopped: 'stopped', met: 'met' } as const
 const kinds = { first_response: 'statistics.sla.firstResponse', solution: 'statistics.sla.solution' } as const
 
 /** Where a deadline stands: an icon and its word. */
 function DeadlineTag({ state }: { state: TicketDeadline['state'] }) {
   const { t } = useI18n()
-  return (
-    <Tag tone={tones[state]}>
-      <span className="standing"><StandingIcon standing={icons[state]} />{t(`deadline.${state}`)}</span>
-    </Tag>
-  )
+  return <StandingTag standing={standings[state]}>{t(`deadline.${state}`)}</StandingTag>
 }
 
 /** Which deadline it is and when it is due, or was, its exact time when pressed; or that it is stopped. */
@@ -75,7 +69,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
 export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_deadlines']; of: number }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
-  const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed')
+  const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', 'statistics.firstRowsFeminine')
   const listed = missed.length
   const title = t('statistics.sla.missedDeadlines')
   if (listed === 0) return <Card title={title}><p className="empty">{t('statistics.sla.missedNone')}</p></Card>
@@ -102,6 +96,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
                 <td>{t(kinds[deadline.kind])}</td>
                 <td className="figure">
                   {lateWords(deadline, i18n)}
+                  {deadline.at_all_hours && <span className="chart-note">{t('statistics.sla.lateByTheClock')}</span>}
                   {!deadline.ended_at && <span className="chart-note">{t('statistics.sla.lateSoFar')}</span>}
                 </td>
               </tr>

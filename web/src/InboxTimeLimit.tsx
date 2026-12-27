@@ -13,23 +13,17 @@ import { Problem } from './Problem'
 import { adminHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { closedDaysWords, coverageHoursWords, timeWords } from './slaWords'
-import { StandingIcon } from './StandingIcon'
-import { Tag } from './Tag'
+import { StandingTag } from './StandingTag'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
-const tones = { in_time: undefined, near: 'warn', past: 'danger' } as const
-const icons = { in_time: 'running', near: 'near', past: 'past' } as const
+const standings = { in_time: 'running', near: 'near', past: 'past' } as const
 
 /** How much of the limit a message has left, or by how much it is past: an icon and its words. */
 export function TimeLimitTag({ standing }: { standing: InboxMessageTimeLimit }) {
   const { t } = useI18n()
-  return (
-    <Tag tone={tones[standing.state]}>
-      <span className="standing"><StandingIcon standing={icons[standing.state]} />{timeLimitWords(standing, t)}</span>
-    </Tag>
-  )
+  return <StandingTag standing={standings[standing.state]}>{timeLimitWords(standing, t)}</StandingTag>
 }
 
 /** The limit, and the SLA in whose hours it counts, if any; kept current while they are shown. */

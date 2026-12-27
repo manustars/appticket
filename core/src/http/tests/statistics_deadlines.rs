@@ -13,7 +13,7 @@ use super::inbox_time_limit::waits_in_the_inbox;
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla::{at_all_hours, desk};
-use super::{ADA, agent_with};
+use super::{ADA, Client, agent_with, before_the_upgrade};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
@@ -176,8 +176,8 @@ async fn a_long_list_is_cut_and_says_how_many_there_are(db: PgPool) {
     assert!(now[99].ends_with("solution missed 2026-03-03T01:40:00Z"));
 }
 
-/// Each deadline that the figure counts as missed is listed, the latest first, with by how much it was
-/// late: in the hours of the ticket's SLA, where none may have gone by, and by the clock for one that
+/// Each deadline that the figure counts as missed is listed, the most late first, with by how much it was
+/// late: in the hours of its SLA, where none may have gone by, and by the clock for one that
 /// counts at all hours; until now for one that has not ended. Where those hours cannot be counted, it
 /// is listed without it, after the others.
 #[sqlx::test]
@@ -220,6 +220,9 @@ async fn the_deadlines_missed_are_listed_with_by_how_much_they_were_late(db: PgP
         ["Printer", "Brightfield", "normal"]
     );
 
+    let by_the_clock = |at: usize| sla["missed_deadlines"][at]["at_all_hours"] == true;
+    assert_eq!([0, 1, 2].map(by_the_clock), [true, false, false]);
+
     let friday = desk.sla("from=2026-03-06&to=2026-03-06").await;
     assert_eq!(
         missed(&friday),
@@ -242,6 +245,150 @@ async fn the_deadlines_missed_are_listed_with_by_how_much_they_were_late(db: PgP
             (monday, "first_response", None, monday_ended),
         ]
     );
+}
+
+/// By how much a deadline was late stays what it was in the hours it was given in, whatever becomes of
+/// its ticket: moved to a customer whose SLA counts every hour or to one without an SLA, or given
+/// another priority after its SLA was edited; and whichever SLA is the default since.
+#[sqlx::test]
+async fn how_late_a_deadline_was_stays_in_the_hours_it_was_given_in(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let admin = desk.admin().await;
+    let standard = make(&admin, "Standard", office_hours()).await;
+    let mut every_hour = office_hours();
+    let days = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    every_hour["coverage"] = days
+        .map(|day| json!({"day": day, "opens": "00:00", "closes": "00:00"}))
+        .into_iter()
+        .collect();
+    let always = make(&admin, "Always", every_hour.clone()).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let harbor = testing::customer(&desk.db, "Harbor Lane").await;
+    let choice = json!({"choice": "named", "sla_id": always});
+    desk.puts(&format!("/api/customers/{oakmont}/sla"), choice)
+        .await;
+    let none = json!({"choice": "none"});
+    desk.puts(&format!("/api/customers/{harbor}/sla"), none)
+        .await;
+    testing::requester(&desk.db, desk.brightfield, ADA).await;
+    // Due as Friday closes, and replied to half an hour after Monday opens.
+    let mut tickets = Vec::new();
+    for _ in 0..4 {
+        tickets.push(desk.writes(ADA, "2026-03-06T13:00:00Z").await);
+    }
+    for number in &tickets {
+        desk.replies(*number, "open", "2026-03-09T08:00:00Z").await;
+    }
+    let half_an_hour = |sla: &Value| {
+        let missed = missed(sla);
+        assert!(missed.iter().all(|row| row.2 == Some(1800)), "{missed:?}");
+        let mut numbers: Vec<i64> = missed.iter().map(|row| row.0).collect();
+        numbers.sort_unstable();
+        numbers
+    };
+    let period = "from=2026-03-06&to=2026-03-09";
+    assert_eq!(half_an_hour(&desk.sla(period).await), tickets);
+
+    let [to_oakmont, to_harbor, edited, _] = tickets[..] else {
+        unreachable!("four were opened");
+    };
+    let admin = desk.admin().await;
+    let edit = format!("/api/slas/{standard}/versions");
+    let (status, answer) = admin.call("POST", &edit, Some(every_hour)).await;
+    assert!(status.is_success(), "{status} {answer}");
+    desk.gives(edited, "low", "2026-03-09T08:05:00Z").await;
+    for (number, customer) in [(to_oakmont, oakmont), (to_harbor, harbor)] {
+        let uri = format!("/api/tickets/{number}/customer");
+        let to = json!({"customer_id": customer, "requester": "remove"});
+        let (status, answer) = admin.call("PUT", &uri, Some(to)).await;
+        assert!(status.is_success(), "{status} {answer}");
+    }
+    let default = format!("/api/slas/{always}/default");
+    let (status, answer) = admin.call("POST", &default, None).await;
+    assert!(status.is_success(), "{status} {answer}");
+    assert_eq!(half_an_hour(&desk.sla(period).await), tickets);
+    let of_harbor = desk.sla(&format!("{period}&customer={harbor}")).await;
+    assert_eq!(half_an_hour(&of_harbor), [to_harbor]);
+}
+
+/// A deadline late by less than a second is late by one, and is not told as late only outside the hours
+/// of its SLA.
+#[sqlx::test]
+async fn a_deadline_late_by_less_than_a_second_is_late(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let mut content = office_hours();
+    content["times"]["urgent"] = at_all_hours()["times"]["urgent"].clone();
+    make(&desk.admin().await, "Standard", content).await;
+    let by_the_clock = desk.opens(desk.brightfield, "2026-03-03T07:00:00Z").await;
+    desk.gives(by_the_clock, "urgent", "2026-03-03T08:00:00Z")
+        .await;
+    let in_hours = desk.opens(desk.brightfield, "2026-03-03T07:00:00Z").await;
+    desk.gives(in_hours, "high", "2026-03-03T08:00:00Z").await;
+    let late = "2026-03-03T12:00:00.4Z";
+    desk.moves(by_the_clock, &[("resolved", late)]).await;
+    let late = "2026-03-03T16:00:00.4Z";
+    desk.moves(in_hours, &[("resolved", late)]).await;
+
+    let sla = desk.sla("from=2026-03-03&to=2026-03-03").await;
+    let told: Vec<_> = missed(&sla).iter().map(|row| (row.0, row.2)).collect();
+    assert_eq!(told, [(by_the_clock, Some(1)), (in_hours, Some(1))]);
+}
+
+/// The upgrade gives each deadline there is the version of an SLA its ticket has, one missed included,
+/// which stays missed; one of a ticket without an SLA has none, and is counted by the default one.
+#[sqlx::test(migrations = false)]
+async fn the_deadlines_there_were_take_the_sla_of_their_ticket(db: PgPool) {
+    let migrator = before_the_upgrade(&db, "what the sla figures count by").await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let with = testing::ticket(&db, brightfield, None, "<one@mail.test>").await;
+    let without = testing::ticket(&db, brightfield, None, "<two@mail.test>").await;
+    let admin = Client::new(&db).await;
+    make(&admin, "Standard", office_hours()).await;
+    testing::let_tickets_change_past_the_core(&db).await;
+    sqlx::query(
+        "UPDATE tickets SET sla_version_id = (SELECT id FROM sla_versions) WHERE number = $1",
+    )
+    .bind(with)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ticket_deadlines (ticket_id, kind, started_at, working_seconds, at_all_hours,
+                                       due_at, ended_at, outcome)
+         SELECT id, 'solution', '2026-03-06T16:00:00Z', 3600, false, '2026-03-06T17:00:00Z',
+                '2026-03-09T08:00:00Z', 'missed'
+         FROM tickets",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    migrator.run(&db).await.unwrap();
+
+    let counted: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT t.number, d.sla_version_id IS NOT NULL
+         FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id ORDER BY t.number",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(counted, [(with, true), (without, false)]);
+    let sla = admin
+        .get("/api/statistics/sla?from=2026-03-06&to=2026-03-09")
+        .await;
+    let late: Vec<_> = missed(&sla).iter().map(|row| row.2).collect();
+    assert_eq!(late, [Some(1800), Some(1800)]);
+    let changed = sqlx::query("UPDATE ticket_deadlines SET outcome = 'met'")
+        .execute(&db)
+        .await;
+    assert!(changed.is_err(), "a missed deadline stays missed");
 }
 
 /// The tickets whose priority changed and those that left Resolved for Open or Waiting are counted by

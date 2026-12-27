@@ -3,8 +3,8 @@
 // are in force, what it says when it is empty, and the words for how long a ticket has waited, since
 // when it waits and when it was resolved, in the agent's language.
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
-import { shortTime } from './dates'
-import { formattingLocale, type Locale } from './i18n/locale'
+import { dayOf, shortTime, timeOfDay } from './dates'
+import type { Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 import { allStates, defaultFilters, notClosed, ticketsHref, type TicketFilters } from './route'
 
@@ -229,18 +229,6 @@ export function hoursAndMinutes(ms: number, t: I18n['t']): string {
 export const isLongWait = (ticket: Turn, now: number) =>
   ticket.state === 'open' && now - Date.parse(ticket.turn_since) > longWaitMs
 
-/** Where the day of `at` falls by the calendar of the agent's browser, seen from `now`. */
-function dayOf(at: string, now: number): 'today' | 'yesterday' | 'another' {
-  const then = new Date(at)
-  const today = new Date(now)
-  const sameDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
-  if (sameDay(then, today)) return 'today'
-  // The day before by the calendar, whatever the length of the day the clocks change on.
-  const dayBefore = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  return sameDay(then, dayBefore) ? 'yesterday' : 'another'
-}
-
 /**
  * When something happened, in words, by the calendar of the agent's browser: today with its time
  * ("today, 14:05"), the day before ("yesterday"), else its date in short as the lists write it
@@ -248,10 +236,7 @@ function dayOf(at: string, now: number): 'today' | 'yesterday' | 'another' {
  */
 export function whenWords(at: string, now: number, locale: Locale, t: I18n['t']): string {
   const on = dayOf(at, now)
-  if (on === 'today') {
-    const time = new Intl.DateTimeFormat(formattingLocale(locale), { timeStyle: 'short' }).format(new Date(at))
-    return t('bench.when.today', { time })
-  }
+  if (on === 'today') return t('bench.when.today', { time: timeOfDay(at, locale) })
   return on === 'yesterday' ? t('bench.when.yesterday') : shortTime(at, now, locale)
 }
 

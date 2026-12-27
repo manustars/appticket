@@ -1922,10 +1922,11 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 /* The open tickets by their nearest deadline (SlaDeadlines.tsx): where it stands, the ticket, whose link
    covers its row, and when it is due, one under the other where they do not fit in a line. */
 .deadline-rows { list-style: none; margin: 0; padding: 0; }
-.deadline-rows li { position: relative; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.9rem; padding: 0.6rem 0.4rem; border-top: 1px solid var(--line); }
+.deadline-rows li { position: relative; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) fit-content(35%); align-items: center; gap: 0.2rem 0.9rem; padding: 0.6rem 0.4rem; border-top: 1px solid var(--line); }
 .deadline-rows li:first-child { border-top: 0; }
 .deadline-rows li:hover { background: var(--sunk); }
 .deadline-rows .tag { justify-self: start; }
+.deadline-rows li > span:last-child { text-align: end; }
 .deadline-rows a, .missed-deadlines a { overflow-wrap: anywhere; }
 /* Else a narrow window would leave the titles hardly a word a line, before the table scrolls. */
 .missed-deadlines th:first-child { min-inline-size: 12rem; }
@@ -1944,8 +1945,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .share.respected .measure-bar > span { background: var(--accent); }
 .share.under .measure-bar > span { background: var(--danger); }
 .measure-mark { position: absolute; inset-block: -0.2rem; inset-inline-start: calc(var(--mark, 0) * 100% - 1px); inline-size: 2px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
-@media (max-width: 760px) {
+@media (width < 600px) {
   .deadline-rows li { grid-template-columns: minmax(0, 1fr); }
+  .deadline-rows li > span:last-child { text-align: start; }
 }
 /* Forced colours leave a drawing's own as they are: a chart's become the system's. */
 @media (forced-colors: active) {

@@ -1195,6 +1195,46 @@ async fn the_chosen_asset_keeps_its_holder_or_takes_the_retired_one_s(db: PgPool
     }
 }
 
+/// A message attributed to a customer is attached to a ticket as an asset linked to it is linked by hand
+/// into another one of that customer: both are done.
+#[sqlx::test]
+async fn attaching_a_message_and_a_link_by_hand_at_its_customer_are_both_done(db: PgPool) {
+    let api = Client::new(&db).await;
+    testing::asset_kind(&db, "Laptop").await;
+    let watchtower = addon(&db, &api, "watchtower", &[CATALOG_WRITE]).await;
+    for (n, attached_first) in [true, false].into_iter().enumerate() {
+        let customer = testing::customer(&db, &format!("Office {n}")).await;
+        let address = format!("ada@office{n}.test");
+        let ada = testing::requester(&db, customer, &address).await;
+        crate::requesters::depart(&db, ada).await.unwrap();
+        let message = testing::inbox_message(&db, &address).await;
+        let number = testing::ticket(&db, customer, None, &format!("<one@office{n}.test>")).await;
+        let reference = format!("host-{n}");
+        let host = created(&watchtower, customer, &reference, "PC-FRONTDESK", json!({})).await;
+        let computer = by_hand(&api, customer, "COMPUTER-7").await;
+        crate::catalog::link_asset(&db, number, host.parse().unwrap(), true)
+            .await
+            .unwrap();
+        let uri = format!("/api/inbox/{message}/attach");
+        let onto = json!({"ticket_number": number});
+        let (attached, linked) = crossed(
+            &db,
+            (
+                "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE",
+                ticket_id(&db, number).await,
+            ),
+            attached_first,
+            api.call("POST", &uri, Some(onto)),
+            link_into(&api, &host, &computer),
+        )
+        .await;
+        assert!(attached.0.is_success(), "{attached_first}: {}", attached.1);
+        assert!(linked.0.is_success(), "{attached_first}: {}", linked.1);
+        let ticket = api.get(&format!("/api/tickets/{number}")).await;
+        assert_eq!(ticket["assets"][0]["id"], json!(computer), "{ticket}");
+    }
+}
+
 /// The changes that cross a link by hand on the retired asset, the chosen one, their add-ons, link
 /// proposals and holder wait for it, or it for them, and both are done, whichever comes first:
 /// what the first did is what the second finds.

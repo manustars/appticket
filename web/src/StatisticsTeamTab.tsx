@@ -4,11 +4,12 @@ import type { StatisticsProposals, StatisticsQuery, StatisticsTeam } from './api
 import { BarCard } from './BarCard'
 import { Card } from './Card'
 import { CountBox } from './CountBox'
-import { Change, FigureBox } from './FigureBox'
+import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
 import { OpenNowBox } from './OpenNowBox'
-import { feminineChangeWords, metWords, percentWords, shareChangeWords } from './statisticsWords'
+import { PartBox } from './PartBox'
+import { feminineChangeWords, metWords, percentWords } from './statisticsWords'
 
 /** Proposals as a share says it: those accepted are the ones met of those decided. */
 const asShare = ({ accepted, of, percent }: StatisticsProposals) => ({ met: accepted, of, percent })
@@ -38,19 +39,12 @@ export function StatisticsTeamTab({ answer, query }: { answer: StatisticsTeam; q
 
 /** The share of the proposals accepted: how many of how many, and its change. */
 function ProposalsBox({ figure }: { figure: StatisticsTeam['proposals'] }) {
-  const i18n = useI18n()
-  const { t, formatNumber } = i18n
-  const share = asShare(figure)
-  const change = shareChangeWords({ ...share, before: asShare(figure.before) }, i18n, 'statistics.team.noneDecidedBefore')
+  const { t, formatNumber } = useI18n()
   return (
-    <CountBox label={t('statistics.team.proposalsAccepted')} value={percentWords(share, i18n)} empty={figure.of === 0} line={(
-      <>
-        {figure.of === 0 ? t('statistics.team.noneDecidedInPeriod')
-          : t('statistics.team.ofDecided', { accepted: formatNumber(figure.accepted), of: formatNumber(figure.of) })}
-        <br />
-        <Change {...change} />
-      </>
-    )} />
+    <PartBox label={t('statistics.team.proposalsAccepted')} part={asShare(figure)} before={asShare(figure.before)}
+      noneBefore="statistics.team.noneDecidedBefore"
+      how={figure.of === 0 ? t('statistics.team.noneDecidedInPeriod')
+        : t('statistics.team.ofDecided', { accepted: formatNumber(figure.accepted), of: formatNumber(figure.of) })} />
   )
 }
 

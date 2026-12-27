@@ -4,10 +4,11 @@ import { useI18n } from './i18n/context'
 
 const FIRST = 10
 
-/** `all`: what the button that shows every row says. `more`: the button, none for a table that is short. */
+/** `all`: what the button that shows every row says, and `first` the one that goes back to the first. `more`: the button, none for a table that is short. */
 export function useFirstRows<Row>(
   rows: Row[],
   all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics',
+  first: 'statistics.firstRows' | 'statistics.firstRowsFeminine' = 'statistics.firstRows',
 ): { shown: Row[]; more: ReactNode } {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -16,7 +17,7 @@ export function useFirstRows<Row>(
     shown: open ? rows : rows.slice(0, FIRST),
     more: (
       <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? t('statistics.firstRows', { count: FIRST }) : t(all, { count: rows.length })}
+        {open ? t(first, { count: FIRST }) : t(all, { count: rows.length })}
       </button>
     ),
   }
