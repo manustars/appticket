@@ -85,6 +85,8 @@ pub async fn answered_closed(
 
 /// A message waiting in the inbox: sender's address and name, and subject.
 struct Waiting {
+    id: Uuid,
+    arrived_at: OffsetDateTime,
     from: String,
     from_name: Option<String>,
     subject: String,
@@ -121,9 +123,16 @@ pub async fn require_within(db: &PgPool, message: Uuid, access: &CustomerAccess)
     require_shown(attributed.ok_or(Error::NotFound("message"))?, access)
 }
 
-/// An inbound message as locked: sender's address and name, subject, whether it still waits in the
-/// inbox, and the customer it is attributed to.
-type LockedMessage = (String, Option<String>, String, bool, Option<Uuid>);
+/// An inbound message as locked: when it arrived, sender's address and name, subject, whether it still
+/// waits in the inbox, and the customer it is attributed to.
+type LockedMessage = (
+    OffsetDateTime,
+    String,
+    Option<String>,
+    String,
+    bool,
+    Option<Uuid>,
+);
 
 /// Locks the message for an agent with `access`: one not shown to them is not found, before
 /// whether it still waits, which it must.
@@ -142,7 +151,7 @@ async fn lock_waiting(
     access: &CustomerAccess,
 ) -> Result<Waiting> {
     let row: Option<LockedMessage> = sqlx::query_as(concat!(
-        "SELECT m.from_address, m.from_name, m.subject,
+        "SELECT m.created_at, m.from_address, m.from_name, m.subject,
                 m.ticket_id IS NULL AND m.discarded_at IS NULL, ",
         attributed_customer!(),
         " FROM messages m WHERE m.id = $1 AND m.direction = 'inbound' FOR UPDATE OF m"
@@ -150,7 +159,7 @@ async fn lock_waiting(
     .bind(message)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((from, from_name, subject, waiting, attributed)) = row else {
+    let Some((arrived_at, from, from_name, subject, waiting, attributed)) = row else {
         return Err(Error::NotFound("message"));
     };
     require_shown(attributed, access)?;
@@ -158,6 +167,8 @@ async fn lock_waiting(
         return rule("the message is no longer in the inbox");
     }
     Ok(Waiting {
+        id: message,
+        arrived_at,
         from,
         from_name: from_name.filter(|n| !n.trim().is_empty()),
         subject,
@@ -175,9 +186,12 @@ enum Sorted {
 /// Takes a message locked by [`lock_waiting`] out of the inbox, sorted `at` that instant, or as it
 /// arrived when the clock of the replica that received it runs ahead. Every way out of the inbox
 /// goes through here, so that when and how is always kept; the database refuses one that does not.
+///
+/// Kept with it is what tells whether that was within the inbox time limit, and to whom the inbox showed
+/// it: a limit that cannot be counted keeps no message from being sorted, which is then without one.
 async fn leave_inbox(
     tx: &mut Transaction<'_, Postgres>,
-    message: Uuid,
+    message: &Waiting,
     sorted: Sorted,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
@@ -186,16 +200,20 @@ async fn leave_inbox(
         Sorted::Attached(ticket) => ("attached", Some(ticket)),
         Sorted::Discarded => ("discarded", None),
     };
+    let limit = crate::inbox_time_limit::counted(tx).await?;
     sqlx::query(
         "UPDATE messages
          SET ticket_id = $2, sorted_as = $3, sorted_at = greatest($4, created_at),
-             discarded_at = CASE WHEN $3 = 'discarded' THEN greatest($4, created_at) END
+             discarded_at = CASE WHEN $3 = 'discarded' THEN greatest($4, created_at) END,
+             to_be_sorted_by = $5, sorted_for_customer_id = $6
          WHERE id = $1",
     )
-    .bind(message)
+    .bind(message.id)
     .bind(ticket)
     .bind(how)
     .bind(at)
+    .bind(limit.and_then(|limit| limit.due_at(message.arrived_at)))
+    .bind(message.attributed)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -239,12 +257,13 @@ pub async fn open_ticket(
     access: &CustomerAccess,
 ) -> Result<i64> {
     let mut tx = db.begin().await?;
+    let waiting = lock_waiting(&mut tx, message, access).await?;
     let Waiting {
         from,
         from_name,
         subject,
         ..
-    } = lock_waiting(&mut tx, message, access).await?;
+    } = &waiting;
     access.require_customer(customer, "customer")?;
 
     crate::customers::share_for_ticket(&mut tx, customer).await?;
@@ -255,7 +274,7 @@ pub async fn open_ticket(
             crate::requesters::find_or_create(
                 &mut tx,
                 customer,
-                &from,
+                from,
                 from_name.as_deref(),
                 access,
             )
@@ -294,7 +313,7 @@ pub async fn open_ticket(
         },
     )
     .await?;
-    leave_inbox(&mut tx, message, Sorted::Opened(ticket), at).await?;
+    leave_inbox(&mut tx, &waiting, Sorted::Opened(ticket), at).await?;
     crate::tickets::emit_opened(&mut tx, number).await?;
     tx.commit().await?;
     Ok(number)
@@ -328,7 +347,7 @@ pub async fn attach(
     if state == "closed" {
         return rule("the ticket is closed; open a new ticket instead");
     }
-    leave_inbox(&mut tx, message, Sorted::Attached(ticket), clock.now()).await?;
+    leave_inbox(&mut tx, &waiting, Sorted::Attached(ticket), clock.now()).await?;
     let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
     crate::tickets::reopen(&mut tx, ticket, message, Some(agent), at).await?;
     tx.commit().await?;
@@ -343,8 +362,8 @@ pub async fn discard(
     access: &CustomerAccess,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    lock_waiting(&mut tx, message, access).await?;
-    leave_inbox(&mut tx, message, Sorted::Discarded, clock.now()).await?;
+    let waiting = lock_waiting(&mut tx, message, access).await?;
+    leave_inbox(&mut tx, &waiting, Sorted::Discarded, clock.now()).await?;
     tx.commit().await?;
     Ok(())
 }

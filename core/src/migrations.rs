@@ -76,14 +76,32 @@ async fn any_applied(db: &PgPool) -> anyhow::Result<bool> {
 /// then in the ticket's history, which migration 0076 filled from those records.
 const STATE_CHANGES_RECORDED_SINCE: i64 = 33;
 
+/// The migration since which every change of a ticket's priority is in its history, which could not be
+/// filled with those before.
+const PRIORITY_CHANGES_RECORDED_SINCE: i64 = 76;
+
 /// Since when the core keeps every change of a ticket's state: when the release that brought it
 /// was installed here, which for a help desk newer than that release is when it was made. By the
 /// database's clock.
 pub async fn state_changes_kept_since(
     db: impl PgExecutor<'_>,
 ) -> sqlx::Result<Option<OffsetDateTime>> {
+    installed_on(db, STATE_CHANGES_RECORDED_SINCE).await
+}
+
+/// Since when the core keeps every change of a ticket's priority, likewise.
+pub async fn priority_changes_kept_since(
+    db: impl PgExecutor<'_>,
+) -> sqlx::Result<Option<OffsetDateTime>> {
+    installed_on(db, PRIORITY_CHANGES_RECORDED_SINCE).await
+}
+
+async fn installed_on(
+    db: impl PgExecutor<'_>,
+    version: i64,
+) -> sqlx::Result<Option<OffsetDateTime>> {
     sqlx::query_scalar("SELECT installed_on FROM _sqlx_migrations WHERE version = $1")
-        .bind(STATE_CHANGES_RECORDED_SINCE)
+        .bind(version)
         .fetch_optional(db)
         .await
 }

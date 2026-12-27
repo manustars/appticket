@@ -13,33 +13,22 @@ import { Problem } from './Problem'
 import { adminHref } from './route'
 import { canInstallationWide, useSession } from './session'
 import { closedDaysWords, coverageHoursWords, timeWords } from './slaWords'
+import { StandingIcon } from './StandingIcon'
 import { Tag } from './Tag'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
 
 const tones = { in_time: undefined, near: 'warn', past: 'danger' } as const
+const icons = { in_time: 'running', near: 'near', past: 'past' } as const
 
 /** How much of the limit a message has left, or by how much it is past: an icon and its words. */
 export function TimeLimitTag({ standing }: { standing: InboxMessageTimeLimit }) {
   const { t } = useI18n()
   return (
     <Tag tone={tones[standing.state]}>
-      <span className="time-limit"><StandingIcon state={standing.state} />{timeLimitWords(standing, t)}</span>
+      <span className="standing"><StandingIcon standing={icons[standing.state]} />{timeLimitWords(standing, t)}</span>
     </Tag>
-  )
-}
-
-/** A clock in time, a triangle near the limit, a ring with an exclamation mark past it. */
-function StandingIcon({ state }: { state: InboxMessageTimeLimit['state'] }) {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" fill="none"
-      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      {state === 'near' ? <path d="M8 2 14.5 13.5H1.5Z" /> : <circle cx="8" cy="8" r="6.3" />}
-      {state === 'in_time' && <path d="M8 4.5V8l2.3 1.6" />}
-      {state === 'near' && <path d="M8 6.5v3M8 11.6v0" />}
-      {state === 'past' && <path d="M8 4.8v3.8M8 11.2v0" />}
-    </svg>
   )
 }
 

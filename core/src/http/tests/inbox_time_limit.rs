@@ -68,23 +68,7 @@ impl Desk {
     /// An e-mail from `sender`, whom nobody knows or who departed, arrives and waits in the inbox;
     /// its id.
     async fn receives(&self, sender: &str) -> Uuid {
-        let raw = format!(
-            "From: {sender}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
-             Subject: Printer jams\r\n\r\nIt jams.\r\n",
-            Uuid::new_v4()
-        );
-        let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-        let mut tx = self.db.begin().await.unwrap();
-        let routed = crate::mail::route(&mut tx, &self.state.clock, &incoming)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(routed, crate::mail::Routed::Inbox, "{sender}");
-        sqlx::query_scalar("SELECT id FROM messages WHERE rfc_message_id = $1")
-            .bind(&incoming.rfc_message_id)
-            .fetch_one(&self.db)
-            .await
-            .unwrap()
+        waits_in_the_inbox(&self.state.clock, &self.db, sender).await
     }
 
     /// Where message `id` stands, in the inbox as when it is read alone.
@@ -104,6 +88,25 @@ impl Desk {
             .does("PUT", "/api/sla-settings", settings, DONE)
             .await;
     }
+}
+
+/// An e-mail from `sender`, whom nobody knows or who departed, arrives and waits in the inbox; its id.
+pub(super) async fn waits_in_the_inbox(clock: &Clock, db: &PgPool, sender: &str) -> Uuid {
+    let raw = format!(
+        "From: {sender}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
+         Subject: Printer jams\r\n\r\nIt jams.\r\n",
+        Uuid::new_v4()
+    );
+    let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let routed = crate::mail::route(&mut tx, clock, &incoming).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(routed, crate::mail::Routed::Inbox, "{sender}");
+    sqlx::query_scalar("SELECT id FROM messages WHERE rfc_message_id = $1")
+        .bind(&incoming.rfc_message_id)
+        .fetch_one(db)
+        .await
+        .unwrap()
 }
 
 /// The inbox time limit as `agent` reads it, as it is written to set it.

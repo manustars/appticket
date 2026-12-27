@@ -70,7 +70,7 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     id: 'sla',
     label: 'statistics.sla',
     read: statisticsSla,
-    draw: (answer) => <StatisticsSlaTab answer={answer} />,
+    draw: (answer, query) => <StatisticsSlaTab answer={answer} query={query} />,
   }),
   tab({
     id: 'times',

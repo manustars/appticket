@@ -2686,8 +2686,11 @@ export interface paths {
         /**
          * The SLA tab: the shares of first response and of solution deadlines met in the period against the
          *     share to respect, each beside the period before, and through the period, by priority and by
-         *     customer. Only deadlines of tickets of customers within the agent's customer access are counted:
-         *     a filter on another customer counts none, as one on a customer that does not exist.
+         *     customer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the
+         *     inbox messages sorted within the inbox time limit; and, whatever the period, the tickets open now by
+         *     their nearest deadline. Only what is of customers within the agent's customer access is counted, and
+         *     of the inbox the messages it showed them: a filter on another customer counts none, as one on a
+         *     customer that does not exist.
          */
         get: operations["statistics_sla"];
         put?: never;
@@ -5875,6 +5878,15 @@ export interface components {
          * @enum {string}
          */
         StatisticsBucketSize: "day" | "week" | "month";
+        /** @description Tickets counted from one kind of change in their history. */
+        StatisticsChangedTickets: components["schemas"]["StatisticsFigure"] & {
+            /**
+             * Format: date
+             * @description The day from which such changes are all known, when the period or the one before starts earlier
+             *     and a ticket counted here is older: those before count for nothing. Null when nothing is missing.
+             */
+            complete_from?: string | null;
+        };
         /** @description What the figures of a tab are of, which the read of every tab says beside them. */
         StatisticsCovered: {
             /**
@@ -5889,6 +5901,19 @@ export interface components {
             period: components["schemas"]["StatisticsPeriod"];
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
+        };
+        /** @description The tickets open now with a deadline that has not ended, whatever the period. */
+        StatisticsDeadlinesNow: {
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            of: number;
+            /**
+             * @description The first 100 of them: the one whose nearest deadline is due first comes first, one past due
+             *     before those to come, and those whose only deadline is stopped come last.
+             */
+            tickets: components["schemas"]["StatisticsOpenWithDeadline"][];
         };
         /** @description The default SLA, for the hours it counts in. */
         StatisticsDefaultHours: {
@@ -5951,6 +5976,31 @@ export interface components {
              */
             without_hours: number;
         };
+        /** @description A deadline missed in the period. */
+        StatisticsMissedDeadline: {
+            /** @description The customer and the priority the ticket has now. */
+            customer_name: string;
+            /** Format: date-time */
+            due_at: string;
+            /**
+             * Format: date-time
+             * @description When it ended; null while it has not, and is later by the minute.
+             */
+            ended_at?: string | null;
+            kind: components["schemas"]["TicketDeadlineKind"];
+            /**
+             * Format: int64
+             * @description By how much it was late when it ended, or is now, in seconds: by the clock for one that counted
+             *     at all hours, else in the hours of the SLA the ticket has now, or of the default SLA when it has
+             *     none, and then 0 when none of them went by since it was due. Null when it cannot be counted in
+             *     them, as when they are no hours on any day.
+             */
+            late_seconds?: number | null;
+            priority: components["schemas"]["Priority"];
+            /** Format: int64 */
+            ticket_number: number;
+            title: string;
+        };
         /**
          * @description The tickets open or waiting when the figures are read, whatever the period: they are compared
          *     with nothing.
@@ -5983,6 +6033,16 @@ export interface components {
              * @description The most days ago, included; null for the last band, which has no end.
              */
             to_days?: number | null;
+        };
+        /** @description A ticket open now, with the nearest of its deadlines. */
+        StatisticsOpenWithDeadline: {
+            customer_name: string;
+            /** @description Its nearest deadline, or the solution's that is stopped when it has no other. */
+            deadline: components["schemas"]["TicketDeadline"];
+            /** Format: int64 */
+            number: number;
+            priority: components["schemas"]["Priority"];
+            title: string;
         };
         StatisticsOpenedFrom: {
             origin: components["schemas"]["TicketOrigin"];
@@ -6198,6 +6258,11 @@ export interface components {
             default_sla?: components["schemas"]["StatisticsDefaultSla"] | null;
             first_response: components["schemas"]["StatisticsShareFigure"];
             /**
+             * @description The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them
+             *     within the inbox time limit: the limit there was as each was sorted.
+             */
+            inbox_sorted: components["schemas"]["StatisticsSortedMessagesFigure"];
+            /**
              * @description The deadlines of both kinds met in the period. They are compared with the period before, as
              *     those missed are, only when the help desk had an SLA since it started: earlier no ticket could
              *     have a deadline, and that there were fewer would say nothing.
@@ -6205,8 +6270,19 @@ export interface components {
             met: components["schemas"]["StatisticsFigure"];
             /** @description The deadlines of both kinds missed in the period. */
             missed: components["schemas"]["StatisticsFigure"];
+            /** @description The deadlines that `missed` counts, one by one, the latest first: the first 100 of them. */
+            missed_deadlines: components["schemas"]["StatisticsMissedDeadline"][];
+            /** @description The tickets open now by their nearest deadline. */
+            now: components["schemas"]["StatisticsDeadlinesNow"];
             /** @description The same deadlines by when, over the period. */
             over_time: components["schemas"]["StatisticsSharesOverTime"];
+            /**
+             * @description The tickets whose priority changed in the period, whether or not they have a deadline: their
+             *     times started again.
+             */
+            priority_changed: components["schemas"]["StatisticsChangedTickets"];
+            /** @description The tickets that in the period went from resolved back to open, or to waiting. */
+            reopened: components["schemas"]["StatisticsChangedTickets"];
             solution: components["schemas"]["StatisticsShareFigure"];
             /**
              * Format: int32
@@ -6214,6 +6290,26 @@ export interface components {
              *     one, when the figures are filtered on a customer, else the installation's.
              */
             to_respect_percent: number;
+        };
+        /** @description How many of the inbox messages sorted that had a limit were sorted within it. */
+        StatisticsSortedMessages: {
+            /**
+             * Format: int64
+             * @description The messages sorted while an inbox time limit was set and could be counted. One still waiting is
+             *     not among them, also when it is past the limit.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share within the limit in whole hundredths, rounded down. Null when there is no such message.
+             */
+            percent?: number | null;
+            /** Format: int64 */
+            within: number;
+        };
+        /** @description The inbox messages sorted in the period, beside those sorted in the period before. */
+        StatisticsSortedMessagesFigure: components["schemas"]["StatisticsSortedMessages"] & {
+            before: components["schemas"]["StatisticsSortedMessages"];
         };
         /**
          * @description Where a ticket's time goes: `worked_on` while it is open, or waiting for the `customer`, for a

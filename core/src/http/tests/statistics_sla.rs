@@ -19,12 +19,12 @@ use super::{ADA, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
-const SLA: &str = "/api/statistics/sla";
+pub(super) const SLA: &str = "/api/statistics/sla";
 const DONE: StatusCode = StatusCode::NO_CONTENT;
 const ADMIN: &str = "marco@northgate.test";
 
 /// What the SLA of these tests says.
-fn at_all_hours() -> Value {
+pub(super) fn at_all_hours() -> Value {
     let hours = |first_response: i32, solution: i32| {
         json!({
             "first_response": {"amount": first_response, "unit": "hours"},
@@ -38,7 +38,7 @@ fn at_all_hours() -> Value {
 }
 
 /// A desk whose default SLA, made before every ticket, is `at_all_hours`, with Ada at Brightfield.
-async fn desk(db: PgPool) -> Desk {
+pub(super) async fn desk(db: PgPool) -> Desk {
     let desk = Desk::new(db).await;
     gets_its_sla(&desk).await;
     desk
@@ -51,11 +51,11 @@ pub(super) async fn gets_its_sla(desk: &Desk) {
 }
 
 impl Desk {
-    async fn sla(&self, query: &str) -> Value {
+    pub(super) async fn sla(&self, query: &str) -> Value {
         self.sla_as(ADMIN, query).await
     }
 
-    async fn sla_as(&self, email: &str, query: &str) -> Value {
+    pub(super) async fn sla_as(&self, email: &str, query: &str) -> Value {
         let agent = self.signed_in(email).await;
         agent.get(&format!("{SLA}?{query}")).await
     }
@@ -75,7 +75,7 @@ impl Desk {
         admin.does("POST", &uri, reply, StatusCode::ACCEPTED).await;
     }
 
-    async fn puts(&self, uri: &str, body: Value) {
+    pub(super) async fn puts(&self, uri: &str, body: Value) {
         self.admin().await.does("PUT", uri, body, DONE).await;
     }
 

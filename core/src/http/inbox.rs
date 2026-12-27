@@ -157,7 +157,7 @@ async fn waiting(
     for message in &mut messages {
         message.opening_needs_all_customers = needing.contains(&message.from_address);
     }
-    if let Some(limit) = inbox_time_limit::counted(db).await? {
+    if let Some(limit) = inbox_time_limit::counted(&mut *db.acquire().await?).await? {
         let now = clock.now();
         for message in &mut messages {
             message.time_limit = limit.standing(message.received_at, now);

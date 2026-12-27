@@ -691,7 +691,7 @@ async fn single_replies(
 }
 
 /// What the times of the tickets are counted by, until the end of the period.
-struct Counters {
+pub(super) struct Counters {
     end: OffsetDateTime,
     /// None by the clock.
     slas: Option<SlasHours>,
@@ -728,12 +728,30 @@ impl Counters {
         if self.by_the_clock(ticket) {
             return Some(self.end - at);
         }
+        self.coverage_of(ticket.version)?.left(at)
+    }
+
+    /// The coverage of the version of an SLA that a ticket took, of the default SLA for one without;
+    /// none when no time can be counted in it.
+    fn coverage_of(&mut self, version: Option<Uuid>) -> Option<&mut CoveredTime> {
         let slas = self.slas.as_mut()?;
-        let sla = match ticket.version {
+        let sla = match version {
             Some(version) => slas.versions.get_mut(&version)?,
             None => &mut slas.default,
         };
-        sla.coverage.as_mut()?.left(at)
+        sla.coverage.as_mut()
+    }
+
+    /// The time between two instants, neither after the end, in the coverage of the `version` a ticket
+    /// took; none when it cannot be counted.
+    pub(super) fn between(
+        &mut self,
+        version: Option<Uuid>,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Option<Duration> {
+        let coverage = self.coverage_of(version)?;
+        Some((coverage.left(from)? - coverage.left(to)?).max(Duration::ZERO))
     }
 }
 
@@ -799,7 +817,7 @@ impl CoveredTime {
 }
 
 /// How the times are counted in the hours asked for, until `end`, and what is said of it.
-async fn counting_in(
+pub(super) async fn counting_in(
     db: &mut PgConnection,
     asked: Hours,
     end: OffsetDateTime,
