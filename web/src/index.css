@@ -2219,3 +2219,54 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   .chart-slot:focus-visible .chart-band { stroke: Highlight; }
   .measure-mark { forced-color-adjust: none; background: Highlight; box-shadow: 0 0 0 1px Canvas; }
 }
+
+/* The statistics on paper (StatisticsPaper.tsx): while they are in the document the browser prints them in
+   place of the page, in the light theme whichever the screen has. What browsers leave out by default, the
+   backgrounds, is asked for where it tells something: the bars and their marks. The other screens print
+   as they are: every rule here, the page's margins included, goes by the paper being there. */
+.statistics-paper { display: none; }
+@page statistics {
+  margin: 14mm 12mm 16mm;
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: #5a5172; font: 9pt system-ui, sans-serif; }
+}
+@media print {
+  :root:has(> body > .statistics-paper) { color-scheme: light; background: none; }
+  body:has(> .statistics-paper)::before, body:has(> .statistics-paper) > :not(.statistics-paper) { display: none; }
+  .statistics-paper { display: block; page: statistics; }
+  .statistics-paper > header > * { margin: 0 0 0.5rem; }
+  .statistics-paper > header { color: var(--muted); }
+  .statistics-paper > header > :is(h1, .paper-scope) { color: var(--text); }
+  .paper-scope { font-size: 1.0667rem; font-weight: 700; overflow-wrap: anywhere; }
+  .statistics-paper > section + section { break-before: page; }
+  .statistics-paper h2 { margin: 1.2rem 0 0.6rem; font-size: 1.4667rem; }
+  .statistics-paper > section + section > h2 { margin-top: 0; }
+  /* Blocks one under the other: a grid, and what scrolls, is not cut well where a page ends. */
+  .statistics-paper :is(.statistics-figures, .share-cards, .chart-and-table) { display: block; }
+  .statistics-paper :is(.statistics-figures, .share-cards) > :not(.share-cards) { margin: 0 0 1.1rem; }
+  /* A box at the very edge would lose its border to the margin. */
+  .statistics-paper .count-boxes { gap: 0.5rem; padding-inline: 1px; }
+  .statistics-paper .notice { margin-bottom: 0.6rem; padding: 0.5rem 0.8rem; }
+  .statistics-paper :is(.count-box, .notice, .chart-card, tr, li) { break-inside: avoid; }
+  .statistics-paper .count-box { box-shadow: none; background: none; }
+  /* A card is no box, which would be left open where a page ends, but its heading and what it holds. */
+  .statistics-paper .card { display: block; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .statistics-paper .card > * { margin: 0 0 0.5rem; }
+  .statistics-paper :is(h2, h3, .card-head, .card-line, caption) { break-after: avoid; }
+  .statistics-paper .card h3 { margin: 0; color: var(--text); font-size: 1.0667rem; font-weight: 700; }
+  .statistics-paper .table-scroll { overflow: visible; }
+  .statistics-paper table { border: 0; background: none; font-size: 0.8667rem; }
+  .statistics-paper .deadline-rows li { grid-template-columns: 6.5rem minmax(0, 1fr) fit-content(45%); padding-block: 0.3rem; font-size: 0.8667rem; }
+  .statistics-paper :is(th, td) { padding: 0.3rem 0.5rem; white-space: normal; overflow-wrap: break-word; }
+  .statistics-paper td.figure { white-space: nowrap; }
+  /* A few columns stay close enough to be read along a row. */
+  .statistics-paper .chart-table { width: auto; min-width: 60%; }
+  .statistics-paper thead { display: table-header-group; }
+  .statistics-paper :is(thead, thead tr) { break-after: avoid; }
+  .statistics-paper tbody tr:first-child { break-before: avoid; }
+  /* What a table ends with is said once, at its end, not under each page. */
+  .statistics-paper tfoot { display: table-row-group; }
+  .statistics-paper caption { padding: 0 0.5rem 0.2rem; color: var(--muted); font-size: 0.8333rem; text-align: left; }
+  .statistics-paper :is(.measure-bar, .measure-bar > span, .measure-mark) { print-color-adjust: exact; }
+  /* How a chart goes by the keyboard. */
+  .statistics-paper .chart > .visually-hidden { display: none; }
+}

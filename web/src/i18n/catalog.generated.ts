@@ -1104,6 +1104,16 @@ export interface Messages {
   "statistics.exportCsv": { plural: false; placeholders: never; tags: never }
   "statistics.exporting": { plural: false; placeholders: never; tags: never }
   "statistics.exportFailed": { plural: false; placeholders: "reason"; tags: never }
+  "statistics.exportPdf": { plural: false; placeholders: never; tags: never }
+  "statistics.printing": { plural: false; placeholders: never; tags: never }
+  "statistics.printFailed": { plural: false; placeholders: "reason"; tags: never }
+  "statistics.printTabFailed": { plural: false; placeholders: "reason" | "tab"; tags: never }
+  "statistics.printChanged": { plural: false; placeholders: never; tags: never }
+  "statistics.printGivenUp": { plural: false; placeholders: never; tags: never }
+  "statistics.paper.readAt": { plural: false; placeholders: "at"; tags: never }
+  "statistics.paper.oneTab": { plural: false; placeholders: "tab"; tags: never }
+  "statistics.paper.none": { plural: false; placeholders: never; tags: never }
+  "statistics.paper.barsCut": { plural: false; placeholders: "drawn" | "of"; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
   "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }

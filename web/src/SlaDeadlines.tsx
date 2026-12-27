@@ -5,6 +5,7 @@ import { Card } from './Card'
 import { dueWords, lateWords, standings } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
+import { PageLink } from './PageLink'
 import { ticketHref } from './route'
 import { StandingTag } from './StandingTag'
 import { useFirstRows } from './useFirstRows'
@@ -32,7 +33,7 @@ function Due({ deadline }: { deadline: TicketDeadline }) {
 }
 
 function TicketLink({ number, title }: { number: number; title: string }) {
-  return <a href={ticketHref(number)}><span className="number">#{number}</span> {title}</a>
+  return <PageLink href={ticketHref(number)}><span className="number">#{number}</span> {title}</PageLink>
 }
 
 /** The open tickets with a deadline that has not ended, whatever the period, the nearest first. */

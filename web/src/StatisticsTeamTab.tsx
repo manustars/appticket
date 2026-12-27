@@ -10,6 +10,8 @@ import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
 import { OpenNowBox } from './OpenNowBox'
+import { PageLink } from './PageLink'
+import { useOnPaper } from './paper'
 import { PartBox } from './PartBox'
 import { PerAgentOff } from './PerAgentNotice'
 import { go, onlyOfTickets } from './route'
@@ -66,6 +68,7 @@ function ByAgent({ byAgent: { agents, unassigned, resolved_complete_from: comple
   const { t, formatNumber, locale } = useI18n()
   const { can } = useSession()
   const choice = useId()
+  const onPaper = useOnPaper()
   const { shown, more } = useFirstRows(agents, 'statistics.team.allAgents')
   const title = t('statistics.team.byAgent')
   if (agents.length === 0) return <Card title={title}><p className="empty">{t('statistics.team.noAgent')}</p></Card>
@@ -84,7 +87,9 @@ function ByAgent({ byAgent: { agents, unassigned, resolved_complete_from: comple
         <>
           {t('statistics.team.byAgentLine')}
           {!can('agents.view_figures') && <>{' '}{t('statistics.team.onlyOwn')}</>}
-          <br /><span id={choice}>{t(filtered ? 'statistics.team.agentRowChosen' : 'statistics.team.chooseAgentRow')}</span>
+          {!onPaper && (
+            <><br /><span id={choice}>{t(filtered ? 'statistics.team.agentRowChosen' : 'statistics.team.chooseAgentRow')}</span></>
+          )}
         </>
       )}>
       {completeFrom && (
@@ -106,7 +111,7 @@ function ByAgent({ byAgent: { agents, unassigned, resolved_complete_from: comple
               // The name is the link; the rest of the row is a larger target for the mouse.
               <tr key={id} onClick={() => go(href(id))}>
                 <th scope="row">
-                  <a href={href(id)} aria-current={id === filtered || undefined} aria-describedby={choice}>{name}</a>
+                  <PageLink href={href(id)} aria-current={id === filtered || undefined} aria-describedby={choice}>{name}</PageLink>
                   {deactivated && <> <Tag tone="ended">{t('marker.deactivated')}</Tag></>}
                 </th>
                 {figures(load)}

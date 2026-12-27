@@ -398,6 +398,12 @@ in a minute. So that none keeps the others waiting, a file that takes over three
 because the database no longer answers, is given up, and a download that takes nothing for 30 seconds, or
 lasts over five minutes, is broken off.
 
+The PDF of the statistics is made by the browser, from its print dialog: every tab for the period and the
+filters of the page, with what the agent who makes it sees there, the figures per agent included, and with
+nothing kept by the core. It holds the names of requesters and the titles of tickets too, so it is worth a
+look before it is handed to someone outside the help desk. The browser's own print command prints only the
+tab on the page, and says so.
+
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access
 ([ADR 0014](adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)). Only
