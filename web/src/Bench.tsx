@@ -1,7 +1,7 @@
 // The bench: the Tickets section. The queue on the left, in its groups, and the open ticket beside
 // it, so that an agent answers one ticket after another without leaving the page (.bench in
 // index.css).
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { countMyOpenTickets, Refused, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
@@ -12,6 +12,7 @@ import {
 } from './queue'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
+import { useNarrow } from './narrow'
 import { NewTicket } from './NewTicket'
 import { PageHeadSlot } from './pageHeadSlot'
 import { inboxHref, ticketHref, type TicketFilters } from './route'
@@ -26,20 +27,6 @@ import { useNow } from './useNow'
 import { usePoll } from './usePoll'
 import { useQueue } from './useQueue'
 
-/** The window is too narrow for the queue and the ticket side by side (index.css). */
-const narrowWindow = '(width < 900px)'
-
-function onNarrowChange(onChange: () => void) {
-  const media = window.matchMedia(narrowWindow)
-  media.addEventListener('change', onChange)
-  return () => media.removeEventListener('change', onChange)
-}
-
-/** Whether one column shows at a time. */
-function useNarrow(): boolean {
-  return useSyncExternalStore(onNarrowChange, () => window.matchMedia(narrowWindow).matches)
-}
-
 interface Props {
   /** What the queue is narrowed to. */
   filters: TicketFilters
@@ -49,13 +36,16 @@ interface Props {
   listHref: string
   /** How many messages wait in the inbox, as the bar says it; null while not known. */
   inbox: number | null
+  /** How many times the form of a new ticket was asked for since it was closed; 0: it is closed. */
+  newTicket: number
+  onNewTicket: (open: boolean) => void
   onFilters: (filters: TicketFilters) => void
   /** A ticket changed: what else shows tickets reads them again. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket, onFilters, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
@@ -68,7 +58,6 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
   const now = useNow()
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
   const narrow = useNarrow()
-  const [opening, setOpening] = useState(false)
   const choices = useFilterChoices(filters, onSignedOut)
   // Closed until the agent opens it: the pills under it say which filters are in force.
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -128,8 +117,8 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
             onChange={(assignee) => onFilters({ ...filters, assignee })} />
           <button type="button" ref={filtersButton} aria-expanded={filtersOpen} aria-controls={filtersId}
             onClick={() => setFiltersOpen(!filtersOpen)}>{t('bench.filters')}</button>
-          {canOpen && !opening && (
-            <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
+          {canOpen && newTicket === 0 && (
+            <button type="button" className="new-ticket" onClick={() => onNewTicket(true)}>{t('tickets.new')}</button>
           )}
         </div>
         {/* In the queue's own flow, and closed by its button or Escape only: closing it on a click
@@ -141,13 +130,13 @@ export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, 
         </div>
         <FiltersInForce filters={filtersInForce(filters)} choices={choices} onFilters={onFilters}
           onNoneLeft={() => filtersButton.current?.focus()} onKeyDown={closeOnEscape} />
-        {canOpen && opening && (
+        {canOpen && newTicket > 0 && (
           // A customer picked in the filter is the likely one for the new ticket.
           // Once it has opened its ticket the form has done its work, and the queue and what else
           // shows tickets have one more to read; pressing a row meanwhile leaves the form and what
           // is typed in it.
-          <NewTicket customerId={filters.customer} onCancel={() => setOpening(false)}
-            onOpened={() => { setOpening(false); changed() }} onSignedOut={onSignedOut} />
+          <NewTicket customerId={filters.customer} asked={newTicket} onCancel={() => onNewTicket(false)}
+            onOpened={() => { onNewTicket(false); changed() }} onSignedOut={onSignedOut} />
         )}
         {(queue.error !== null || mine.error !== null) && (
           <p className="error" role="alert">

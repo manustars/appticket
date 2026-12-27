@@ -62,6 +62,8 @@ export const pairs = [
   ['surface', ['suggest', 'suggest-hover'], TEXT],
   // What is as it should be, on every surface.
   ['good', surfaces, TEXT],
+  // An asset's warning on the chosen line of the panel that finds things, in the accent's tint.
+  ['warn', ['accent-soft'], TEXT],
   // An avatar's initials on its fill, in each of its five tints.
   ['avatar-0-ink', ['avatar-0-bg'], TEXT],
   ['avatar-1-ink', ['avatar-1-bg'], TEXT],

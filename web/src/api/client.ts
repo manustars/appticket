@@ -35,6 +35,7 @@ export type DetailTime = Schemas['DetailTime']
 export type LiveDetails = Schemas['LiveDetails']
 export type Draft = Schemas['Draft']
 export type DraftMode = Schemas['DraftMode']
+export type FoundRequester = Schemas['FoundRequester']
 export type FailingReply = Schemas['FailingReply']
 export type IdentityProviderState = Schemas['IdentityProviderState']
 export type ImportFile = Schemas['ImportFile']
@@ -278,6 +279,8 @@ export type TicketQuery = {
   /** A topic's id, retired ones included: the tickets that have it or a topic under it. */
   topic?: string
   q?: string
+  /** The most rows, 1 to 200; 200 without it. */
+  limit?: string
 }
 
 export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = false): Promise<TicketSummary[]> {
@@ -693,6 +696,14 @@ export async function removeExternalReference(id: string): Promise<void> {
 }
 
 const requesterPath = (id: string) => `/api/requesters/${encodeURIComponent(id)}`
+
+/**
+ * The requesters within the agent's customer access with `text` in their name or in one of their
+ * addresses, at most 20, those who departed last.
+ */
+export function findRequesters(text: string): Promise<FoundRequester[]> {
+  return json('GET', withQuery('/api/requesters', { q: text }))
+}
 
 /** A requester's page: their customer, addresses and details. */
 export function getRequester(id: string, ownRefresh: OwnRefresh = false): Promise<RequesterDetail> {

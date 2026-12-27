@@ -290,7 +290,7 @@ fn hardware_uuid_digits(search: &str) -> Option<String> {
 }
 
 /// The `LIKE` pattern finding `text` anywhere, its `%`, `_` and `\` standing for themselves; the
-/// searches of assets and of tickets use it.
+/// searches of assets, of tickets and of requesters use it.
 pub(crate) fn containing(text: &str) -> String {
     format!(
         "%{}%",

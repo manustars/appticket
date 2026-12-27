@@ -6026,6 +6026,58 @@
         }
       }
     },
+    "/api/requesters": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "The requesters within the agent's customer access whose name or one of whose addresses has the\ntext `q` in it, at most 20: those who have not departed first, by name.",
+        "operationId": "find_requesters",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text found in the requester's name or in any of their addresses.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FoundRequester"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requesters/{id}": {
       "get": {
         "tags": [
@@ -13482,6 +13534,41 @@
               "null"
             ],
             "description": "Empty when the ticket's customer is outside the agent's customer access."
+          }
+        }
+      },
+      "FoundRequester": {
+        "type": "object",
+        "description": "A requester as found by a text in their name or addresses.",
+        "required": [
+          "id",
+          "customer_name",
+          "departed"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first registered of their addresses the text is in, else the first of all; none for a\ndeparted requester whose addresses passed to others."
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "departed": {
+            "type": "boolean",
+            "description": "Whether they left their customer."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

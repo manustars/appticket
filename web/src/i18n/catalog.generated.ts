@@ -50,6 +50,45 @@ export interface Messages {
   "desk.account": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
   "desk.agentMenu": { plural: false; placeholders: "name"; tags: never }
+  "find.label": { plural: false; placeholders: never; tags: never }
+  "find.key": { plural: false; placeholders: never; tags: never }
+  "find.key.mac": { plural: false; placeholders: never; tags: never }
+  "find.placeholder": { plural: false; placeholders: never; tags: never }
+  "find.results": { plural: false; placeholders: never; tags: never }
+  "find.commands": { plural: false; placeholders: never; tags: never }
+  "find.tickets": { plural: false; placeholders: never; tags: never }
+  "find.assets": { plural: false; placeholders: never; tags: never }
+  "find.requesters": { plural: false; placeholders: never; tags: never }
+  "find.first": { plural: false; placeholders: "count" | "group"; tags: never }
+  "find.goTo": { plural: false; placeholders: never; tags: never }
+  "find.newTicket.about": { plural: false; placeholders: never; tags: never }
+  "find.mine": { plural: false; placeholders: never; tags: never }
+  "find.unassigned": { plural: false; placeholders: never; tags: never }
+  "find.everyones": { plural: false; placeholders: never; tags: never }
+  "find.whose.about": { plural: false; placeholders: never; tags: never }
+  "find.toLight": { plural: false; placeholders: never; tags: never }
+  "find.toDark": { plural: false; placeholders: never; tags: never }
+  "find.theme.about": { plural: false; placeholders: never; tags: never }
+  "find.shortcuts": { plural: false; placeholders: never; tags: never }
+  "find.shortcuts.about": { plural: false; placeholders: never; tags: never }
+  "find.heldBy": { plural: false; placeholders: "holder"; tags: never }
+  "find.searching": { plural: false; placeholders: never; tags: never }
+  "find.count": { plural: true; placeholders: "count"; tags: never }
+  "find.nothing": { plural: false; placeholders: "text"; tags: never }
+  "find.more": { plural: false; placeholders: never; tags: never }
+  "find.failed": { plural: false; placeholders: "what"; tags: never }
+  "key.up": { plural: false; placeholders: never; tags: never }
+  "key.down": { plural: false; placeholders: never; tags: never }
+  "key.enter": { plural: false; placeholders: never; tags: never }
+  "key.escape": { plural: false; placeholders: never; tags: never }
+  "shortcuts.title": { plural: false; placeholders: never; tags: never }
+  "shortcuts.everywhere": { plural: false; placeholders: never; tags: never }
+  "shortcuts.inPanel": { plural: false; placeholders: never; tags: never }
+  "shortcuts.inComposer": { plural: false; placeholders: never; tags: never }
+  "shortcuts.move": { plural: false; placeholders: never; tags: never }
+  "shortcuts.run": { plural: false; placeholders: never; tags: never }
+  "shortcuts.close": { plural: false; placeholders: never; tags: never }
+  "shortcuts.send": { plural: false; placeholders: never; tags: never }
   "pageHead.trail": { plural: false; placeholders: never; tags: never }
   "session.inactivitySoon": { plural: false; placeholders: never; tags: never }
   "session.timeLeft": { plural: false; placeholders: "left"; tags: never }
@@ -141,6 +180,7 @@ export interface Messages {
   "portal.new.gone": { plural: false; placeholders: never; tags: never }
   "action.save": { plural: false; placeholders: never; tags: never }
   "action.cancel": { plural: false; placeholders: never; tags: never }
+  "action.close": { plural: false; placeholders: never; tags: never }
   "action.edit": { plural: false; placeholders: never; tags: never }
   "action.remove": { plural: false; placeholders: never; tags: never }
   "action.add": { plural: false; placeholders: never; tags: never }

@@ -1,14 +1,15 @@
 // The bar at the top of every page of the agents' UI (.bar in index.css): the wordmark, the
-// sections with their counts, the theme switch and the agent's own menu. Between the sections and
-// the theme switch is the place of the field that finds things, which is not here yet.
+// sections with their counts, the field that finds things and runs commands, the theme switch and
+// the agent's own menu.
 import { useEffect, useRef, useState } from 'react'
-import { allowedAdminTabs } from './adminTabs'
 import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
+import { Find } from './Find'
+import type { Command } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
-import { accountHref, adminHref, assetsHref, customersHref, inboxHref, servicesHref, statisticsHref } from './route'
-import { moreToShow, scrollToShow, type Section } from './sections'
+import { accountHref } from './route'
+import { allowedSections, moreToShow, scrollToShow, type Section } from './sections'
 import { roleLabel, useSession } from './session'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useLoad } from './useAction'
@@ -26,18 +27,23 @@ interface Props {
   tickets: number | null
   /** How many messages wait in the inbox; null while not known. */
   inbox: number | null
+  /** Runs a command picked in the panel that finds things. */
+  onCommand: (command: Exclude<Command, 'shortcuts'>) => void
+  /** Goes to what was found there. */
+  onOpen: (href: string) => void
   /** The agent asks to sign out. */
   onLeave: () => void
   /** The core no longer knows the session. */
   onSignedOut: () => void
 }
 
-export function Bar({ section, accountCurrent, listHref, tickets, inbox, onLeave, onSignedOut }: Props) {
+export function Bar({ section, accountCurrent, listHref, tickets, inbox, onCommand, onOpen, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
-  const session = useSession()
-  const admin = allowedAdminTabs(session).length > 0
+  const sections = allowedSections(useSession())
   const current = (s: Section) => (section === s ? 'page' : undefined)
-  const { box, more } = useSectionsInView(section, admin)
+  // The count of the tickets is of the list as filtered, as the list itself shows it.
+  const counts: Partial<Record<Section, number | null>> = { tickets, inbox }
+  const { box, more } = useSectionsInView(section, sections.length)
 
   return (
     <header className="bar">
@@ -47,19 +53,16 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, onLeave
           the pointer before its release; the page it opens brings it into view. */}
       <nav className="sections" aria-label={t('desk.sections')} ref={box} data-more={more}
         onFocus={(e) => { if (e.target.matches(':focus-visible')) bringIntoView(e.currentTarget, e.target) }}>
-        {/* The count is of the list as filtered, as the list itself shows it. */}
-        <a href={listHref} aria-current={current('tickets')}>
-          {t('desk.tickets')} {tickets !== null && <span className="section-count">{formatNumber(tickets)}</span>}
-        </a>
-        <a href={inboxHref} aria-current={current('inbox')}>
-          {t('desk.inbox')} {inbox !== null && <span className="section-count">{formatNumber(inbox)}</span>}
-        </a>
-        <AssetsSection current={current('assets')} onSignedOut={onSignedOut} />
-        <a href={customersHref} aria-current={current('customers')}>{t('desk.customers')}</a>
-        <a href={servicesHref} aria-current={current('services')}>{t('desk.services')}</a>
-        <a href={statisticsHref()} aria-current={current('statistics')}>{t('desk.statistics')}</a>
-        {admin && <a href={adminHref()} aria-current={current('admin')}>{t('desk.admin')}</a>}
+        {sections.map(({ section: s, label, href }) => (s === 'assets' ? (
+          <AssetsSection key={s} label={t(label)} href={href} current={current(s)} onSignedOut={onSignedOut} />
+        ) : (
+          <a key={s} href={s === 'tickets' ? listHref : href} aria-current={current(s)}>
+            {t(label)}
+            {counts[s] != null && <> <span className="section-count">{formatNumber(counts[s])}</span></>}
+          </a>
+        )))}
       </nav>
+      <Find onCommand={onCommand} onOpen={onOpen} onSignedOut={onSignedOut} />
       <ThemeSwitcher />
       <AgentMenu accountCurrent={accountCurrent} onLeave={onLeave} />
     </header>
@@ -99,7 +102,7 @@ const endsWithMore = (sections: HTMLElement) => moreToShow({
  * section the keyboard is on is brought into view if there is one, else the current one. The wheel
  * scrolls the box sideways, since it has no scrollbar to drag.
  */
-function useSectionsInView(section: Section | null, admin: boolean) {
+function useSectionsInView(section: Section | null, howMany: number) {
   const box = useRef<HTMLElement>(null)
   const [more, setMore] = useState<ReturnType<typeof moreToShow>>('')
 
@@ -123,8 +126,8 @@ function useSectionsInView(section: Section | null, admin: boolean) {
     }
   }, [])
 
-  // `section`: the page changed, and its section comes into view. `admin`: Administration came or
-  // went, and the observer takes the sections there are now.
+  // `section`: the page changed, and its section comes into view. `howMany`: Administration came
+  // or went, and the observer takes the sections there are now.
   useEffect(() => {
     const sections = box.current
     if (!sections) return
@@ -138,7 +141,7 @@ function useSectionsInView(section: Section | null, admin: boolean) {
     sizes.observe(sections)
     for (const each of sections.children) sizes.observe(each)
     return () => sizes.disconnect()
-  }, [section, admin])
+  }, [section, howMany])
 
   return { box, more }
 }
@@ -154,13 +157,18 @@ const problemsRefreshMs = 60_000
  * in words; none at zero, nor while it is not known. Only problems are counted: a laptop that is
  * merely offline is a warning, and would keep the number from ever reaching zero.
  */
-function AssetsSection({ current, onSignedOut }: { current: 'page' | undefined; onSignedOut: () => void }) {
+function AssetsSection({ label, href, current, onSignedOut }: {
+  label: string
+  href: string
+  current: 'page' | undefined
+  onSignedOut: () => void
+}) {
   const { t } = useI18n()
   const problems = useLoad(countAssetProblems, onSignedOut)
   usePoll(problems.reload, problemsRefreshMs)
   return (
-    <a href={assetsHref()} aria-current={current}>
-      {t('desk.assets')}{' '}
+    <a href={href} aria-current={current}>
+      {label}{' '}
       {Boolean(problems.data) && <span className="section-count problems">{t('desk.problems', { count: problems.data ?? 0 })}</span>}
     </a>
   )

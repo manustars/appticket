@@ -539,6 +539,46 @@ pub struct RequesterCustomer {
     pub offboarded: bool,
 }
 
+/// A requester as found by a text in their name or addresses.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub struct FoundRequester {
+    pub id: Uuid,
+    pub name: Option<String>,
+    /// The first registered of their addresses the text is in, else the first of all; none for a
+    /// departed requester whose addresses passed to others.
+    pub address: Option<String>,
+    pub customer_name: String,
+    /// Whether they left their customer.
+    pub departed: bool,
+}
+
+/// The most requesters [`find`] gives: who looks for one writes more of the name rather than
+/// reading on.
+const MOST_FOUND: i64 = 20;
+
+/// The requesters of the customers within `access` whose name or one of whose addresses contains
+/// `text`, those who have not departed first, by name or else by address.
+pub async fn find(db: &PgPool, text: &str, access: &CustomerAccess) -> Result<Vec<FoundRequester>> {
+    Ok(sqlx::query_as(
+        "SELECT r.id, r.name, a.address, c.name AS customer_name,
+                r.departed_at IS NOT NULL AS departed
+         FROM requesters r
+         JOIN customers c ON c.id = r.customer_id
+         LEFT JOIN LATERAL (
+             SELECT ra.address FROM requester_addresses ra WHERE ra.requester_id = r.id
+             ORDER BY ra.address ILIKE $2 DESC, ra.created_at, ra.address LIMIT 1) a ON true
+         WHERE ($1::uuid[] IS NULL OR r.customer_id = ANY($1))
+           AND (r.name ILIKE $2 OR a.address ILIKE $2)
+         ORDER BY departed, lower(coalesce(r.name, a.address)), r.id
+         LIMIT $3",
+    )
+    .bind(access.narrowing())
+    .bind(crate::catalog::containing(text))
+    .bind(MOST_FOUND)
+    .fetch_all(db)
+    .await?)
+}
+
 /// Everything a requester's page shows but their tickets.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RequesterDetail {

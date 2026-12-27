@@ -294,8 +294,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 /* In the bar the product's name stays on one line, and a long one is cut short rather than taking
    the sections' room. */
 .bar .wordmark { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The sections, side by side, take the room there is: after them, before the theme switch, is the
-   place of the field that finds things. In a window too narrow for them all they scroll sideways
+/* The sections, side by side, take the room there is, after which the field that finds things gives
+   up its own before they do (.find-button). In a window too narrow for them all they scroll sideways
    inside the bar, without a scrollbar of their own (the keyboard, a finger and the wheel scroll
    them; Bar.tsx keeps the current one in view). The padding is the room of a section's focus
    ring, which a box that scrolls would cut; the margin takes it back above and below, not at the
@@ -303,7 +303,7 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
    sections out of view (data-more, set by Bar.tsx) fades out, which says that they go on; not
    while the keyboard is on a section, whose focus ring stays whole. */
 .sections {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   gap: 0.15rem;
@@ -344,6 +344,100 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
   .sections a[aria-current='page'] { forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; }
   .sections a[aria-current='page'] .section-count { color: inherit; }
 }
+/* The field that finds things and runs commands (Find.tsx): in the bar a button drawn as a field,
+   which opens the panel. Where the bar is short of room its words are cut before a section goes out
+   of view, and in a window too narrow for every section beside it, it is its icon alone. */
+.find-button {
+  flex: 0 1000 20rem;
+  min-width: 7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+}
+.find-words { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.find-button kbd { flex: none; margin: 0; }
+.glass { flex: none; width: 1.1rem; height: 1.1rem; }
+@media (width < 1100px) {
+  .find-button { flex: none; min-width: 0; padding: 0.45rem; }
+  .find-button :is(.find-words, kbd) { display: none; }
+}
+/* On a phone what is around the sections stands closer, so that a long current section shows whole. */
+@media (width < 600px) {
+  .bar:has(> .find-button) { gap: 0.35rem; padding-inline: 0.6rem; }
+  .bar:has(> .find-button) > select.theme { padding-inline: 0.3rem 0; }
+}
+/* What opens over the whole page and holds the keyboard (Dialog.tsx), near the top of the window, so
+   that it stays where it is while what it holds grows. Its content fills it: a press on the element
+   itself is one on the page behind. */
+.dialog {
+  width: min(40rem, 100vw - 2rem);
+  max-width: none;
+  max-height: none;
+  margin: min(6rem, 8vh) auto auto;
+  padding: 0;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 8px 24px color-mix(in srgb, black 35%, transparent);
+  overflow: hidden;
+  animation: dialog-in 0.14s ease-out;
+}
+.dialog::backdrop { background: color-mix(in srgb, black 45%, transparent); }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(-0.4rem); } }
+.dialog-content { display: flex; flex-direction: column; max-height: calc(100dvh - 2 * min(6rem, 8vh)); }
+.dialog kbd { padding: 0 0.35rem; border: 1px solid var(--field-line); border-radius: 5px; background: var(--surface); font: inherit; font-size: 0.8333rem; }
+/* The panel: the field, what it finds, which scrolls, and the keys. The field is the only thing in
+   it that takes the keyboard but for Close, so the line under it is its focus ring. */
+.find-field { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.6rem 0.6rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); }
+.find-field:has(input:focus-visible) { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+.find-field input { flex: 1; min-width: 0; margin: 0; padding: 0.3rem 0; border: 0; outline: 0; background: transparent; font-size: 1.1333rem; text-overflow: ellipsis; }
+.find-list { flex: 1; min-height: 0; padding: 0.4rem; overflow-y: auto; overscroll-behavior: contain; }
+.find-list :is(.empty, .error) { margin: 0; padding: 0.6rem; overflow-wrap: anywhere; }
+.find-list [role='group'] > p { margin: 0; padding: 0.55rem 0.6rem 0.2rem; color: var(--muted); font-size: 0.8333rem; font-weight: 700; }
+.find-option {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.7rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* The one Enter runs: the accent's tint, and an edge in the accent, as the bench's open row. */
+.find-option[aria-selected='true'] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.find-mark { grid-row: 1 / span 2; display: grid; justify-items: center; color: var(--muted); font-weight: 700; }
+.find-title { grid-column: 2; font-weight: 600; line-height: 1.3; }
+.find-about { grid-column: 2; color: var(--muted); font-size: 0.8667rem; }
+.find-about :is(.state, .asset-state) { margin-inline-start: 0.4rem; }
+/* A command is one line where there is room: what it does, and at the other end where or how. */
+@media (width >= 600px) {
+  .find-commands .find-option { grid-template-columns: 2.2rem minmax(0, 1fr) auto; }
+  .find-commands .find-about { grid-column: 3; }
+  .find-commands .find-mark { grid-row: 1; }
+}
+.find-keys { flex: none; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 0; padding: 0.5rem 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8333rem; }
+@media (hover: none) and (pointer: coarse) { .find-keys { display: none; } }
+/* Forced colours drop the tint and the edge: the option takes the system's selected colours. */
+@media (forced-colors: active) {
+  .find-option[aria-selected='true'] { forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; }
+  .find-option[aria-selected='true'] * { color: inherit; }
+}
+/* The list of the shortcuts: by where they hold, the keys in one column and what they do in the other. */
+.dialog.shortcuts { width: min(28rem, 100vw - 2rem); }
+.shortcuts > .dialog-content { gap: 0.9rem; padding: 1.2rem; overflow-y: auto; }
+.shortcuts :is(h2, h3, dl, dd) { margin: 0; }
+.shortcuts h2 { font-size: 1.0667rem; }
+.shortcuts h3 { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8333rem; }
+.shortcuts dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.7rem; padding: 0.2rem 0; }
+.shortcuts dt { display: flex; gap: 0.3rem; align-items: baseline; }
+.shortcuts .dialog-content > button { align-self: end; }
+/* Where the keyboard starts on a page a command led to (App.tsx): no control, so without a ring. */
+.page-start:focus { outline: 0; }
 /* The theme switch, a pill at the secondary size as the language's (select.theme, above). */
 .bar select.theme { flex: none; border-radius: 999px; }
 /* The agent's own menu (AgentMenu in Bar.tsx). Its button is the agent's avatar and nothing more:
