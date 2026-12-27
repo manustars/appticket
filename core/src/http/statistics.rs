@@ -197,6 +197,8 @@ async fn statistics_sla(
     agent: SignedIn,
     Query(filter): Query<StatisticsFilter>,
 ) -> Result<Json<SlaFigures>, ApiError> {
+    // It goes by no choice of hours, but refuses one that is none, as every tab.
+    filter.hours()?;
     Ok(Json(
         statistics::sla(
             &state.db,
@@ -258,6 +260,8 @@ async fn statistics_team(
     agent: SignedIn,
     Query(filter): Query<StatisticsFilter>,
 ) -> Result<Json<TeamFigures>, ApiError> {
+    // It goes by no choice of hours, but refuses one that is none, as every tab.
+    filter.hours()?;
     Ok(Json(
         statistics::team(
             &state.db,

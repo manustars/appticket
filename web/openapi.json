@@ -17038,6 +17038,26 @@
           "clock"
         ]
       },
+      "StatisticsLeftOut": {
+        "type": "object",
+        "description": "The tickets whose time cannot be told, by why, so that they are in no figure of it.",
+        "required": [
+          "before_history",
+          "without_hours"
+        ],
+        "properties": {
+          "before_history": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Opened before the core kept the changes of state."
+          },
+          "without_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of an SLA whose coverage has no hours, or none the core can count."
+          }
+        }
+      },
       "StatisticsOpenNow": {
         "type": "object",
         "description": "The tickets open or waiting when the figures are read, whatever the period: they are compared\nwith nothing.",
@@ -17539,7 +17559,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/StatisticsSingleReply",
-                    "description": "Null when it cannot be known, as for the times."
+                    "description": "Null when it cannot be known, as the period before starts before the day from which the\nfigures are complete."
                   },
                   {
                     "type": "null"
@@ -17764,6 +17784,14 @@
           "tickets"
         ],
         "properties": {
+          "day_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What a day is worth in this time, in seconds: as in `hours`, but 24 hours when every ticket it\nis of counts by the clock, as those of a priority their SLA counts at all hours do. Null when\nit is not to be told in days."
+          },
           "median_seconds": {
             "type": [
               "integer",
@@ -17790,7 +17818,7 @@
       "StatisticsTimeFigure": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/StatisticsTime"
+            "$ref": "#/components/schemas/StatisticsTimeOfPeriod"
           },
           {
             "type": "object",
@@ -17798,7 +17826,7 @@
               "before": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/StatisticsTime",
+                    "$ref": "#/components/schemas/StatisticsTimeOfPeriod",
                     "description": "Null when it cannot be known, as the period before starts before the day from which the\nfigures are complete."
                   },
                   {
@@ -17810,6 +17838,26 @@
           }
         ],
         "description": "How long the tickets of the period took, beside those of the period before."
+      },
+      "StatisticsTimeOfPeriod": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsTime"
+          },
+          {
+            "type": "object",
+            "required": [
+              "left_out"
+            ],
+            "properties": {
+              "left_out": {
+                "$ref": "#/components/schemas/StatisticsLeftOut",
+                "description": "The tickets that are of the period and not of this time."
+              }
+            }
+          }
+        ],
+        "description": "How long the tickets of a period took."
       },
       "StatisticsTimeSpent": {
         "type": "object",
@@ -17900,7 +17948,7 @@
             }
           }
         ],
-        "description": "The Times tab of the statistics: how long tickets take.\n\nA first response counts on the day of an agent's first reply, on a ticket from mail or from the\nportal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.\nBoth times count from the ticket's opening. A ticket opened before the core kept the changes of\nstate counts in none, nor one whose hours cannot be counted, as in a coverage with no hours."
+        "description": "The Times tab of the statistics: how long tickets take.\n\nA first response counts on the day of an agent's first reply, on a ticket from mail or from the\nportal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.\nBoth times count from the ticket's opening. The times of a ticket opened before the core kept the\nchanges of state are left out, and those of one whose hours cannot be counted, as in a coverage\nwith no hours: `left_out` says how many."
       },
       "StatisticsTimesOfPriority": {
         "type": "object",

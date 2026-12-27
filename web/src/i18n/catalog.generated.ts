@@ -1055,6 +1055,17 @@ export interface Messages {
   "statistics.times.days": { plural: false; placeholders: "days"; tags: never }
   "statistics.times.few": { plural: true; placeholders: "count"; tags: never }
   "statistics.times.ofFew": { plural: true; placeholders: "count" | "time"; tags: never }
+  "statistics.times.daysOf": { plural: false; placeholders: "day" | "days"; tags: never }
+  "statistics.times.noneCounted": { plural: false; placeholders: never; tags: never }
+  "statistics.times.noneCountedBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.times.leftOutHistory": { plural: false; placeholders: "first" | "solution"; tags: never }
+  "statistics.times.leftOutHours": { plural: false; placeholders: "first" | "solution"; tags: never }
+  "statistics.times.band.short": { plural: false; placeholders: "range" | "unit"; tags: never }
+  "statistics.times.band.upToShort": { plural: false; placeholders: "to"; tags: never }
+  "statistics.times.band.betweenShort": { plural: false; placeholders: "from" | "to"; tags: never }
+  "statistics.times.band.overShort": { plural: false; placeholders: "from"; tags: never }
+  "statistics.times.band.minutes": { plural: false; placeholders: never; tags: never }
+  "statistics.times.band.hours": { plural: false; placeholders: never; tags: never }
   "statistics.times.longer": { plural: false; placeholders: "before"; tags: never }
   "statistics.times.shorter": { plural: false; placeholders: "before"; tags: never }
   "statistics.times.firstResponseMedian": { plural: false; placeholders: never; tags: never }
@@ -1088,10 +1099,9 @@ export interface Messages {
   "statistics.times.byPriorityLine": { plural: false; placeholders: never; tags: never }
   "statistics.times.byTopic": { plural: false; placeholders: never; tags: never }
   "statistics.times.byTopicLine": { plural: false; placeholders: never; tags: never }
-  "statistics.times.byTopicNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.none": { plural: false; placeholders: never; tags: never }
   "statistics.times.noTopic": { plural: false; placeholders: never; tags: never }
   "statistics.times.allTopics": { plural: false; placeholders: "count"; tags: never }
-  "statistics.completeFromTimes": { plural: false; placeholders: never; tags: never }
   "statistics.team": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }

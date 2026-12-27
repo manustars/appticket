@@ -651,21 +651,24 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - A ticket's times are counted in the coverage of its SLA, and of the default SLA for a ticket
   without one; they can be read in clock hours instead, and are while there is no SLA. A priority
   its SLA counts at all hours goes by the clock. Where the coverage has no hours the ticket's times
-  are left out, except by the clock.
+  are left out, except by the clock, and the page says how many are.
 - The time to the solution leaves out the time a ticket reopened since was resolved. The rest was
   spent worked on or waiting, by waiting reason; a wait from before reasons were kept was for the
   customer.
 - A time counts in the period in which it ended: a first response on the day of the first reply, a
   solution on the day the ticket counts as resolved. The times of a ticket opened before the core kept
-  changes of state are left out, whenever it was replied to or resolved.
+  changes of state are left out, whenever it was replied to or resolved, and the page says how many are:
+  that no time can be told is not that no ticket was answered or resolved.
 - Times are told by their median, the one in the middle or halfway between the two there are, and by
   the time that nine tickets in ten took no longer than. A figure over fewer than 5 tickets says how
   many it counts.
 - The page says which hours it counts. From two days on a time is told in days, each worth the
   longest day of the default SLA's coverage whichever SLA a ticket has, and 24 hours by the clock;
-  where that coverage has no hours, times are told in hours.
+  where that coverage has no hours, times are told in hours. A time whose tickets all count at all
+  hours, as those of a priority may, is told in days of 24 hours, and says so.
 - The tickets resolved with a single reply are, of those resolved in the period with at least one
-  reply until the solution, those with exactly one. A reply sent to several people is one.
+  reply until the solution, those with exactly one. A reply sent to several people is one. This is no
+  time, so it counts also the tickets opened before the core kept changes of state.
 - By topic, a ticket's times count under its topic and under each one above it, once for each; the
   tickets without a topic have a line of their own.
 - A deadline counts on the day it ended, as met or as missed. One past its due instant that has not

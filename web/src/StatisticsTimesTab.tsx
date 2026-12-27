@@ -9,19 +9,25 @@ import type { Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { ColumnChart } from './ColumnChart'
 import { CountBox } from './CountBox'
-import { bandSlot, durationWords, hoursWords, partWords } from './durationWords'
+import { bandSlot, durationWords, hoursWords, noTimeWords, partWords } from './durationWords'
 import { Change } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
 import { percentWords, shareChangeWords } from './statisticsWords'
-import { TimeBox } from './TimeBox'
+import { TimeBox, TimesLeftOut } from './TimeBox'
 import { TopicPath } from './TopicPicker'
 import { useFirstRows } from './useFirstRows'
 
 export function StatisticsTimesTab({ answer }: { answer: StatisticsTimes }) {
-  const { t } = useI18n()
+  const i18n = useI18n()
+  const { t } = i18n
   const { first_response: first, solution, hours } = answer
-  const day = hours.day_seconds ?? null
+  const usual = hours.day_seconds ?? null
+  const none = noTimeWords([first, solution], t('statistics.times.none'), i18n)
+  const topics = answer.by_topic.map((row): TimesRow => ({
+    ...row, key: row.topic?.id ?? '', name: row.topic ? <TopicPath topic={row.topic} /> : t('statistics.times.noTopic'),
+  }))
+  const firstTopics = useFirstRows(topics, 'statistics.times.allTopics')
   return (
     <>
       <div className="count-boxes">
@@ -31,20 +37,20 @@ export function StatisticsTimesTab({ answer }: { answer: StatisticsTimes }) {
         <TimeBox of="solution" told="nine" figure={solution} hours={hours} />
         <SingleReplyBox figure={answer.single_reply} />
       </div>
+      <TimesLeftOut first={first} solution={solution} />
       <p className="muted">{t('statistics.times.line')}</p>
       <div className="share-cards">
         <Bands title={t('statistics.times.wait')} line={t('statistics.times.waitLine')} bands={answer.first_response_bands}
-          none={first.tickets > 0 ? undefined : t('statistics.times.waitNone')} />
+          none={noTimeWords([first], t('statistics.times.waitNone'), i18n)} />
         <Bands title={t('statistics.times.solution')} line={t('statistics.times.solutionLine')} bands={answer.solution_bands}
-          none={solution.tickets > 0 ? undefined : t('statistics.times.solutionNone')} />
+          none={noTimeWords([solution], t('statistics.times.solutionNone'), i18n)} />
       </div>
       <TimeSpent spent={answer.time_spent} />
       <TimesTable title={t('statistics.times.byPriority')} line={t('statistics.times.byPriorityLine')} heading={t('ticket.priority')}
-        day={day} rows={answer.by_priority.map((row) => ({ ...row, key: row.priority, name: t(`priority.${row.priority}`) }))} />
+        usual={usual} none={none}
+        rows={answer.by_priority.map((row) => ({ ...row, key: row.priority, name: t(`priority.${row.priority}`) }))} />
       <TimesTable title={t('statistics.times.byTopic')} line={t('statistics.times.byTopicLine')} heading={t('filters.topic')}
-        day={day} rows={answer.by_topic.map((row) => ({
-          ...row, key: row.topic?.id ?? '', name: row.topic ? <TopicPath topic={row.topic} /> : t('statistics.times.noTopic'),
-        }))} />
+        usual={usual} none={none} rows={topics} shown={firstTopics.shown} more={firstTopics.more} />
     </>
   )
 }
@@ -111,24 +117,30 @@ interface TimesRow {
   solution: StatisticsTime
 }
 
-/** The times of some tickets a row, each beside a bar against the longest of its column. */
-function TimesTable({ title, line, heading, day, rows }: {
+/**
+ * The times of some tickets a row, each beside a bar against the longest of its column. `usual`: what a
+ * day is worth on the page. `none`: what is said in the table's place where no row has a time. `shown`:
+ * the rows in the table, when not all, and `more` the button for the others.
+ */
+function TimesTable({ title, line, heading, usual, none, rows, shown = rows, more }: {
   title: string
   line: string
   heading: string
-  day: number | null
+  usual: number | null
+  none: string | undefined
   rows: TimesRow[]
+  shown?: TimesRow[]
+  more?: ReactNode
 }) {
   const i18n = useI18n()
   const { t } = i18n
-  const { shown, more } = useFirstRows(rows, 'statistics.times.allTopics')
-  if (rows.length === 0) return <Card title={title}><p className="empty">{t('statistics.times.byTopicNone')}</p></Card>
+  if (none) return <Card title={title}><p className="empty">{none}</p></Card>
   const longest = (of: 'first_response' | 'solution') => Math.max(...rows.map((row) => row[of].median_seconds ?? 0))
   const cell = (time: StatisticsTime, most: number) => (
     <td>
       <span className="share">
         <MeasureBar fill={most > 0 ? (time.median_seconds ?? 0) / most : 0} />
-        <strong>{durationWords(time.median_seconds, day, i18n)}</strong>
+        <strong>{durationWords(time.median_seconds, time.day_seconds, i18n, usual)}</strong>
       </span>
       <span className="chart-note">{t('statistics.times.ofTickets', { count: time.tickets })}</span>
     </td>
@@ -151,7 +163,7 @@ function TimesTable({ title, line, heading, day, rows }: {
                 <th scope="row">{row.name}</th>
                 {cell(row.first_response, longest('first_response'))}
                 {cell(row.solution, longest('solution'))}
-                <td className="figure">{durationWords(row.solution.nine_in_ten_seconds, day, i18n)}</td>
+                <td className="figure">{durationWords(row.solution.nine_in_ten_seconds, row.solution.day_seconds, i18n, usual)}</td>
               </tr>
             ))}
           </tbody>

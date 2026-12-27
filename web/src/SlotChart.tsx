@@ -18,7 +18,7 @@ const UNDER = 26
 const LABEL_ROOM = 92
 /** Half of the longest label: closer than this to the end of the chart, a label ends there. */
 const HALF_LABEL = 32
-/** The room of a slot in a chart that labels them all: with less, a label's unit goes under its number. */
+/** The room the longest label with a second form takes: in a narrower slot it is on two lines. */
 const SHORT_LABEL_ROOM = 70
 const LINE = 14
 /** The width of a digit on the axis, at the size of its words. */
@@ -76,16 +76,20 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
   const y = (value: number) => foot - heightOf(value - bottom, top - bottom, plot)
   const places = { left, right: width, foot, plot, band, start, y }
   const drawn = extent(band)
-  const stacked = allLabels && band < SHORT_LABEL_ROOM
+  // With less room, a label that has two lines is on them.
+  const stacked = allLabels && band < SHORT_LABEL_ROOM && slots.some((slot) => slot.stacked)
   const height = HEIGHT + (stacked ? LINE : 0)
-  const label = (i: number, text: string) => {
-    const unit = stacked ? text.lastIndexOf(' ') : -1
-    const [x, textAnchor] = middle(i) + HALF_LABEL > width && !stacked ? [width, 'end'] as const : [middle(i), 'middle'] as const
-    return (
-      <text x={x} y={HEIGHT - 6} textAnchor={textAnchor}>
-        {unit < 0 ? text : <>{text.slice(0, unit)}<tspan x={x} dy={LINE}>{text.slice(unit + 1)}</tspan></>}
-      </text>
-    )
+  const label = (i: number, slot: Slot) => {
+    if (stacked && slot.stacked) {
+      return (
+        <text x={middle(i)} y={HEIGHT - 6} textAnchor="middle">
+          {slot.stacked[0]}<tspan x={middle(i)} dy={LINE}>{slot.stacked[1]}</tspan>
+        </text>
+      )
+    }
+    return middle(i) + HALF_LABEL > width
+      ? <text x={width} y={HEIGHT - 6} textAnchor="end">{slot.label}</text>
+      : <text x={middle(i)} y={HEIGHT - 6} textAnchor="middle">{slot.label}</text>
   }
   const values = (i: number) => series.map((s) => `${s.name}: ${valueWords(s, i, formatNumber)}`)
 
@@ -107,7 +111,7 @@ export function SlotChart({ name, slots, series, ticks, tickWords, inSlot, over,
               aria-label={[slot.name, ...values(i), slot.note].filter(Boolean).join('. ')}>
               <rect className="chart-band" x={start(i)} y={ABOVE} width={band} height={plot} />
               {inSlot?.(i, places)}
-              {(allLabels || isLabelled(i, slots.length, width - left, LABEL_ROOM)) && label(i, slot.label)}
+              {(allLabels || isLabelled(i, slots.length, width - left, LABEL_ROOM)) && label(i, slot)}
             </g>
           ))}
           <line className="chart-axis" x1={left} x2={width} y1={foot} y2={foot} />

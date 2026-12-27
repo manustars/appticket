@@ -7,6 +7,8 @@
 export interface Slot {
   /** Its name in short, under the axis. */
   label: string
+  /** The same on two lines, for a slot too narrow for it. */
+  stacked?: [string, string]
   /** Its name in full, in the tooltip and in the table. */
   name: string
   /** What to know to read its values, as that it is only a part of a week. */
@@ -151,6 +153,8 @@ export function barPath(x: number, y: number, length: number, thick: number): st
 const LETTER = 8
 const BESIDE_WORDS = 14
 
+const longest = (words: string[]) => LETTER * Math.max(0, ...words.map((word) => word.length)) + BESIDE_WORDS
+
 /**
  * Where the bars of a chart `width` wide start, after the longest of their names, which takes no more
  * than half of it, how long the longest can be, with room for its value after it, and how many letters
@@ -158,10 +162,16 @@ const BESIDE_WORDS = 14
  */
 export function barsIn(width: number, names: string[], values: string[]):
 { left: number; room: number; letters: number } {
-  const longest = (words: string[]) => LETTER * Math.max(0, ...words.map((word) => word.length)) + BESIDE_WORDS
   const left = Math.min(width / 2, longest(names))
   return { left, room: Math.max(0, width - left - longest(values)), letters: Math.max(0, Math.floor((left - BESIDE_WORDS) / LETTER)) }
 }
+
+/** What a letter takes in a name long enough for wide and narrow ones to even out. */
+const USUAL_LETTER = 7
+
+/** The same where each bar is under its name, `left` from the side, for names too long to be beside. */
+export const barsUnder = (width: number, left: number, values: string[]): { left: number; room: number; letters: number } =>
+  ({ left, room: Math.max(0, width - left - longest(values)), letters: Math.max(0, Math.floor((width - 2 * left) / USUAL_LETTER)) })
 
 /** The name as it is drawn where `letters` have room: one that is longer ends in an ellipsis. */
 export const cutName = (name: string, letters: number): string =>

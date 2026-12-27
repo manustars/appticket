@@ -1,10 +1,13 @@
 //! How long tickets take (docs/domain-rules.md, "Statistics"): the wait for the first response and
 //! the time to the solution, the latter split by where it went. What each ticket took is counted once,
-//! by [`Taken`], for every figure that tells it: the Times tab and the Overview's.
+//! by [`Taken`], for every figure that tells it: the Times tab and the Overview's. The tickets are read
+//! one after the other and only how long each took is kept, so that the core's memory does not grow
+//! with their history.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
+use futures_util::TryStreamExt;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
 use time::{Duration, OffsetDateTime};
@@ -16,11 +19,11 @@ use crate::customer_access::CustomerAccess;
 use crate::error::Result;
 use crate::migrations;
 use crate::slas::{self, Content, Settings, Times};
-use crate::ticket_deadlines::CountedBy;
-use crate::tickets::{Priority, is_a_reply};
+use crate::tickets::{Priority, TicketState, is_a_reply};
 // `ticket_counts!` expands to the last.
 use crate::topics::{self, TicketTopic, Topic, topic_or_under};
-use crate::working_time::Counting;
+use crate::waiting::WaitingReason;
+use crate::working_time::{Calculator, Counting};
 
 /// The hours that the times of the tickets are counted in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -67,6 +70,30 @@ pub struct Time {
     median_seconds: Option<i64>,
     /// The shortest that nine tickets in ten took no more than; null without tickets.
     nine_in_ten_seconds: Option<i64>,
+    /// What a day is worth in this time, in seconds: as in `hours`, but 24 hours when every ticket it
+    /// is of counts by the clock, as those of a priority their SLA counts at all hours do. Null when
+    /// it is not to be told in days.
+    day_seconds: Option<i64>,
+}
+
+/// The tickets whose time cannot be told, by why, so that they are in no figure of it.
+#[derive(Debug, Default, Clone, Copy, Serialize, ToSchema)]
+#[schema(as = StatisticsLeftOut)]
+pub struct LeftOut {
+    /// Opened before the core kept the changes of state.
+    before_history: i64,
+    /// Of an SLA whose coverage has no hours, or none the core can count.
+    without_hours: i64,
+}
+
+/// How long the tickets of a period took.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = StatisticsTimeOfPeriod)]
+pub struct TimeOfPeriod {
+    #[serde(flatten)]
+    time: Time,
+    /// The tickets that are of the period and not of this time.
+    left_out: LeftOut,
 }
 
 /// How long the tickets of the period took, beside those of the period before.
@@ -74,18 +101,19 @@ pub struct Time {
 #[schema(as = StatisticsTimeFigure)]
 pub struct TimeFigure {
     #[serde(flatten)]
-    time: Time,
+    time: TimeOfPeriod,
     /// Null when it cannot be known, as the period before starts before the day from which the
     /// figures are complete.
-    before: Option<Time>,
+    before: Option<TimeOfPeriod>,
 }
 
 /// The Times tab of the statistics: how long tickets take.
 ///
 /// A first response counts on the day of an agent's first reply, on a ticket from mail or from the
 /// portal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.
-/// Both times count from the ticket's opening. A ticket opened before the core kept the changes of
-/// state counts in none, nor one whose hours cannot be counted, as in a coverage with no hours.
+/// Both times count from the ticket's opening. The times of a ticket opened before the core kept the
+/// changes of state are left out, and those of one whose hours cannot be counted, as in a coverage
+/// with no hours: `left_out` says how many.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsTimes)]
 pub struct TimesFigures {
@@ -128,7 +156,8 @@ pub struct SingleReply {
 pub struct SingleReplyFigure {
     #[serde(flatten)]
     single_reply: SingleReply,
-    /// Null when it cannot be known, as for the times.
+    /// Null when it cannot be known, as the period before starts before the day from which the
+    /// figures are complete.
     before: Option<SingleReply>,
 }
 
@@ -183,15 +212,17 @@ impl Spent {
         Spent::AgreedIntervention,
     ];
 
-    /// Where the time goes from a change on, by the waiting reason or else the state it leads to; no
-    /// part of the time to the solution while the ticket is resolved.
-    fn since(changed_to: &str) -> Option<Spent> {
-        match changed_to {
-            "open" => Some(Spent::WorkedOn),
-            "waiting" | "customer" => Some(Spent::Customer),
-            "third_party" => Some(Spent::ThirdParty),
-            "agreed_intervention" => Some(Spent::AgreedIntervention),
-            _ => None,
+    /// Where the time goes from a change on, by the state it leads to and its waiting reason; no part
+    /// of the time to the solution while the ticket is resolved.
+    fn since(state: Option<TicketState>, reason: Option<WaitingReason>) -> Option<Spent> {
+        match (reason, state) {
+            (Some(WaitingReason::Customer), _) | (None, Some(TicketState::Waiting)) => {
+                Some(Spent::Customer)
+            }
+            (Some(WaitingReason::ThirdParty), _) => Some(Spent::ThirdParty),
+            (Some(WaitingReason::AgreedIntervention), _) => Some(Spent::AgreedIntervention),
+            (None, Some(TicketState::Open)) => Some(Spent::WorkedOn),
+            (None, Some(TicketState::Resolved | TicketState::Closed) | None) => None,
         }
     }
 }
@@ -216,14 +247,12 @@ pub struct TimesOfTopic {
 }
 
 /// The SQL condition that the row `h` of the history is the solution of the ticket `t`, in the period
-/// that ends at `$7` or in the one before it, from `$6`, of a ticket opened since the core keeps the
-/// changes of state, which is bound as `$8`, and among those counted. Expands to a literal, to put into
-/// `concat!`.
+/// that ends at `$7` or in the one before it, from `$6`, and of a ticket among those counted. Expands to
+/// a literal, to put into `concat!`.
 macro_rules! solutions {
     () => {
         concat!(
-            "h.changed_at >= $6 AND h.changed_at < $7
-             AND ($8::timestamptz IS NULL OR t.created_at >= $8) AND ",
+            "h.changed_at >= $6 AND h.changed_at < $7 AND ",
             solution_stands!(),
             " AND ",
             ticket_counts!()
@@ -241,8 +270,13 @@ const FIRST_RESPONSE_BANDS: [i64; 5] = [15 * MINUTE, 30 * MINUTE, HOUR, 4 * HOUR
 const SOLUTION_BANDS: [i64; 5] = [HOUR, 4 * HOUR, 8 * HOUR, 24 * HOUR, 72 * HOUR];
 
 impl Time {
-    fn of(times: impl Iterator<Item = Duration>) -> Time {
-        let mut times: Vec<Duration> = times.collect();
+    /// Of these tickets, in `hours`.
+    fn of<'a>(tickets: impl Iterator<Item = &'a Counted>, hours: &HoursCounted) -> Time {
+        let mut by_the_clock = true;
+        let mut times: Vec<Duration> = tickets
+            .inspect(|ticket| by_the_clock &= ticket.by_the_clock)
+            .map(|ticket| ticket.time)
+            .collect();
         times.sort_unstable();
         let last = times.len().checked_sub(1);
         Time {
@@ -253,6 +287,10 @@ impl Time {
             // As many tickets as make nine in ten, or just more, took no longer.
             nine_in_ten_seconds: last
                 .map(|_| times[(times.len() * 9).div_ceil(10) - 1].whole_seconds()),
+            day_seconds: match last {
+                Some(_) if by_the_clock => Some(Duration::DAY.whole_seconds()),
+                _ => hours.day_seconds,
+            },
         }
     }
 }
@@ -261,12 +299,12 @@ fn count(tickets: usize) -> i64 {
     i64::try_from(tickets).unwrap_or(i64::MAX)
 }
 
-/// How many of `times` are in each band, of those that end at `ends` and the one after them.
-fn in_bands(times: impl Iterator<Item = Duration>, ends: &[i64]) -> Vec<TicketsInBand> {
+/// How many of `counted` are in each band, of those that end at `ends` and the one after them.
+fn in_bands<'a>(counted: impl Iterator<Item = &'a Counted>, ends: &[i64]) -> Vec<TicketsInBand> {
     let mut tickets = vec![0; ends.len() + 1];
-    for time in times {
+    for Counted { time, .. } in counted {
         // One that ends with a band is still in it, as a deadline is met at its due instant.
-        tickets[ends.partition_point(|end| Duration::seconds(*end) < time)] += 1;
+        tickets[ends.partition_point(|end| Duration::seconds(*end) < *time)] += 1;
     }
     let from = [0].into_iter().chain(ends.iter().copied());
     let to = ends.iter().copied().map(Some).chain([None]);
@@ -280,40 +318,77 @@ fn in_bands(times: impl Iterator<Item = Duration>, ends: &[i64]) -> Vec<TicketsI
         .collect()
 }
 
-/// A ticket's first response, and how long the requester waited for it.
-struct FirstResponse {
-    of: Of,
-    wait: Duration,
-}
-
-/// A ticket's last solution, and how long it took.
-struct Solution {
-    of: Of,
-    /// For each of [`Spent::ALL`], in its order.
-    spent: [Duration; 4],
-}
-
-impl Solution {
-    fn time(&self) -> Duration {
-        self.spent.into_iter().sum()
-    }
-}
-
-/// What a figure counts a ticket by.
-#[derive(Clone, Copy)]
-struct Of {
+/// How long a ticket's first response or its solution took, and what a figure counts it by: all that
+/// is kept of a ticket.
+struct Counted {
     /// In the period, or in the one before.
     in_period: bool,
     priority: Priority,
     topic: Option<Uuid>,
+    /// Counted at all hours.
+    by_the_clock: bool,
+    time: Duration,
+}
+
+/// The first responses, or the solutions, of a period and of the one before it.
+#[derive(Default)]
+struct Ended {
+    counted: Vec<Counted>,
+    left_out: LeftOut,
+    left_out_before: LeftOut,
+}
+
+impl Ended {
+    /// Adds that of `ticket`, which took `time`, or could not be counted.
+    fn add(&mut self, ticket: &TicketRow, time: Option<Duration>, counters: &Counters) {
+        let left_out = if ticket.in_period {
+            &mut self.left_out
+        } else {
+            &mut self.left_out_before
+        };
+        if ticket.before_history {
+            left_out.before_history += 1;
+        } else if let Some(time) = time {
+            self.counted.push(Counted {
+                in_period: ticket.in_period,
+                priority: ticket.priority,
+                topic: ticket.topic_id,
+                by_the_clock: counters.by_the_clock(ticket),
+                time,
+            });
+        } else {
+            left_out.without_hours += 1;
+        }
+    }
+
+    fn in_period(&self) -> impl Iterator<Item = &Counted> {
+        self.counted.iter().filter(|ticket| ticket.in_period)
+    }
+
+    /// Of the period, beside the one before when it is `compared`.
+    fn figure(&self, hours: &HoursCounted, compared: bool) -> TimeFigure {
+        let before = self.counted.iter().filter(|ticket| !ticket.in_period);
+        TimeFigure {
+            time: TimeOfPeriod {
+                time: Time::of(self.in_period(), hours),
+                left_out: self.left_out,
+            },
+            before: compared.then(|| TimeOfPeriod {
+                time: Time::of(before, hours),
+                left_out: self.left_out_before,
+            }),
+        }
+    }
 }
 
 /// The first responses and the solutions of a period and of the one before it, each with how long it
 /// took: what every figure of the tickets' times is told from.
 pub(super) struct Taken {
     pub(super) hours: HoursCounted,
-    first_responses: Vec<FirstResponse>,
-    solutions: Vec<Solution>,
+    first_responses: Ended,
+    solutions: Ended,
+    /// Where the time of the solutions of the period went, for each of [`Spent::ALL`] in its order.
+    spent: [Duration; 4],
 }
 
 /// What a ticket's times are counted by.
@@ -321,6 +396,7 @@ pub(super) struct Taken {
 struct TicketRow {
     id: Uuid,
     in_period: bool,
+    before_history: bool,
     priority: Priority,
     topic_id: Option<Uuid>,
     version: Option<Uuid>,
@@ -329,28 +405,19 @@ struct TicketRow {
     at: OffsetDateTime,
 }
 
-impl TicketRow {
-    fn of(&self) -> Of {
-        Of {
-            in_period: self.in_period,
-            priority: self.priority,
-            topic: self.topic_id,
-        }
-    }
-}
-
-/// A change of the state or of the waiting reason of a ticket before its solution.
+/// A ticket resolved, with one of the changes of its state or waiting reason before the solution, if
+/// there is any.
 #[derive(sqlx::FromRow)]
 struct ChangeRow {
-    ticket_id: Uuid,
-    changed_at: OffsetDateTime,
-    /// The waiting reason it led to, or else the state.
-    changed_to: String,
+    #[sqlx(flatten)]
+    ticket: TicketRow,
+    changed_at: Option<OffsetDateTime>,
+    new_state: Option<TicketState>,
+    new_waiting_reason: Option<WaitingReason>,
 }
 
 impl Taken {
-    /// Reads them in the caller's transaction, whose reads are of one moment, and which joins without
-    /// parallel hash tables from here on.
+    /// Reads them in the caller's transaction, whose reads are of [`one_moment`].
     pub(super) async fn read(
         db: &mut PgConnection,
         access: &CustomerAccess,
@@ -358,143 +425,111 @@ impl Taken {
         span: &Span,
         hours: Hours,
     ) -> Result<Taken> {
-        // Over years of tickets a hash table that the parallel workers share takes more shared memory
-        // than a container gives the database unless told to, 64 MB, and the read would fail. Each
-        // worker can still make its own.
-        sqlx::query("SET LOCAL enable_parallel_hash = off")
-            .execute(&mut *db)
-            .await?;
         let kept_since = migrations::state_changes_kept_since(&mut *db).await?;
+        let (hours, mut counters) = counting_in(db, hours, span.end).await?;
+        // From the replies of the two periods, less those of a ticket with an earlier one, so that
+        // what is read does not grow with the years before.
         let query = sqlx::query_as(concat!(
-            "SELECT t.id, r.at >= $9 AS in_period, t.priority, t.topic_id, t.sla_version_id AS version,
-                    t.created_at, r.at
-             FROM tickets t JOIN (
+            "SELECT t.id, r.at >= $8 AS in_period, coalesce(t.created_at < $9, false) AS before_history,
+                    t.priority, t.topic_id, t.sla_version_id AS version, t.created_at, r.at
+             FROM (
                  SELECT m.ticket_id, min(m.created_at) AS at FROM messages m
-                 WHERE ",
+                 WHERE m.created_at >= $6 AND m.created_at < $7 AND ",
             is_a_reply!("m"),
             " GROUP BY m.ticket_id
-             ) r ON r.ticket_id = t.id
-             WHERE t.origin IN ('mail', 'portal') AND r.at >= $6 AND r.at < $7
-               AND ($8::timestamptz IS NULL OR t.created_at >= $8)
-               AND ",
+             ) r JOIN tickets t ON t.id = r.ticket_id
+             WHERE t.origin IN ('mail', 'portal')
+               AND NOT EXISTS (SELECT 1 FROM messages e
+                               WHERE e.ticket_id = r.ticket_id AND e.created_at < $6 AND ",
+            is_a_reply!("e"),
+            ") AND ",
             ticket_counts!()
         ));
-        let first_responses: Vec<TicketRow> = counting!(query, access, filters)
+        let mut rows = counting!(query, access, filters)
             .bind(span.before_from)
             .bind(span.end)
-            .bind(kept_since)
             .bind(span.starts[0])
-            .fetch_all(&mut *db)
-            .await?;
-        let query = sqlx::query_as(concat!(
-            "SELECT t.id, h.changed_at >= $9 AS in_period, t.priority, t.topic_id,
-                    t.sla_version_id AS version, t.created_at, h.changed_at AS at
-             FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE ",
-            solutions!()
-        ));
-        let solutions: Vec<TicketRow> = counting!(query, access, filters)
-            .bind(span.before_from)
-            .bind(span.end)
             .bind(kept_since)
-            .bind(span.starts[0])
-            .fetch_all(&mut *db)
-            .await?;
-        // Apart from the solutions, as most tickets have none of them.
+            .fetch(&mut *db);
+        let mut first_responses = Ended::default();
+        while let Some(ticket) = rows.try_next().await? {
+            let ticket: TicketRow = ticket;
+            let wait = counters
+                .left(&ticket, ticket.created_at)
+                .zip(counters.left(&ticket, ticket.at))
+                .map(|(opened, replied)| (opened - replied).max(Duration::ZERO));
+            first_responses.add(&ticket, wait, &counters);
+        }
+        drop(rows);
         let query = sqlx::query_as(concat!(
-            "SELECT e.ticket_id, e.changed_at,
-                    coalesce(e.new_waiting_reason, e.new_state) AS changed_to
-             FROM ticket_history e JOIN (
-                 SELECT h.ticket_id, h.id
+            "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
+             FROM (
+                 SELECT t.id, h.id AS solution, h.changed_at >= $8 AS in_period,
+                        coalesce(t.created_at < $9, false) AS before_history, t.priority, t.topic_id,
+                        t.sla_version_id AS version, t.created_at, h.changed_at AS at
                  FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
                  WHERE ",
             solutions!(),
-            ") solution ON solution.ticket_id = e.ticket_id AND e.id < solution.id
-             WHERE coalesce(e.new_waiting_reason, e.new_state) IS NOT NULL
-             ORDER BY e.id"
+            ") s LEFT JOIN ticket_history e
+                 ON e.ticket_id = s.id AND e.id < s.solution AND NOT s.before_history
+                    AND (e.new_state IS NOT NULL OR e.new_waiting_reason IS NOT NULL)
+             ORDER BY s.id, e.id"
         ));
-        let changes: Vec<ChangeRow> = counting!(query, access, filters)
+        let mut rows = counting!(query, access, filters)
             .bind(span.before_from)
             .bind(span.end)
+            .bind(span.starts[0])
             .bind(kept_since)
-            .fetch_all(&mut *db)
-            .await?;
-        let mut changes_of: HashMap<Uuid, Vec<ChangeRow>> = HashMap::new();
-        for change in changes {
-            changes_of.entry(change.ticket_id).or_default().push(change);
+            .fetch(&mut *db);
+        let mut solutions = Ended::default();
+        let mut spent = [Duration::ZERO; 4];
+        let mut solved = |ticket: Solving, counters: &mut Counters| {
+            let (ticket, parts) = ticket.solved(counters);
+            if ticket.in_period && !ticket.before_history {
+                for (sum, time) in spent.iter_mut().zip(parts.into_iter().flatten()) {
+                    *sum = sum.saturating_add(time);
+                }
+            }
+            let time = parts.map(|parts| parts.into_iter().sum());
+            solutions.add(&ticket, time, counters);
+        };
+        let mut ticket: Option<Solving> = None;
+        while let Some(row) = rows.try_next().await? {
+            let row: ChangeRow = row;
+            if ticket.as_ref().is_none_or(|t| t.ticket.id != row.ticket.id) {
+                let next = Solving::opened(row.ticket, &mut counters);
+                if let Some(before) = ticket.replace(next) {
+                    solved(before, &mut counters);
+                }
+            }
+            if let (Some(ticket), Some(at)) = (&mut ticket, row.changed_at) {
+                let next = Spent::since(row.new_state, row.new_waiting_reason);
+                ticket.changes(at, next, &mut counters);
+            }
         }
-        let versions = first_responses
-            .iter()
-            .chain(&solutions)
-            .filter_map(|ticket| ticket.version)
-            .collect();
-        let (hours, counting) = counting_in(db, hours, versions).await?;
+        if let Some(last) = ticket {
+            solved(last, &mut counters);
+        }
         Ok(Taken {
             hours,
-            first_responses: first_responses
-                .iter()
-                .filter_map(|ticket| {
-                    let by = counting.of(ticket)?;
-                    Some(FirstResponse {
-                        of: ticket.of(),
-                        wait: by.between(ticket.created_at, ticket.at).ok()?,
-                    })
-                })
-                .collect(),
-            solutions: solutions
-                .iter()
-                .filter_map(|ticket| {
-                    let changes = changes_of.get(&ticket.id).map_or(&[][..], Vec::as_slice);
-                    Some(Solution {
-                        of: ticket.of(),
-                        spent: spent(ticket, changes, counting.of(ticket)?)?,
-                    })
-                })
-                .collect(),
+            first_responses,
+            solutions,
+            spent,
         })
-    }
-
-    /// How long the first responses `of` holds for took.
-    fn waits(&self, of: impl Fn(&Of) -> bool) -> impl Iterator<Item = Duration> {
-        self.first_responses
-            .iter()
-            .filter(move |response| of(&response.of))
-            .map(|response| response.wait)
-    }
-
-    /// How long the solutions `of` holds for took.
-    fn solved_in(&self, of: impl Fn(&Of) -> bool) -> impl Iterator<Item = Duration> {
-        self.solutions
-            .iter()
-            .filter(move |solution| of(&solution.of))
-            .map(Solution::time)
     }
 
     /// The wait for the first response, beside the period before when it is `compared`.
     pub(super) fn first_response(&self, compared: bool) -> TimeFigure {
-        TimeFigure {
-            time: Time::of(self.waits(|of| of.in_period)),
-            before: compared.then(|| Time::of(self.waits(|of| !of.in_period))),
-        }
+        self.first_responses.figure(&self.hours, compared)
     }
 
     /// The time to the solution, likewise.
     pub(super) fn solution(&self, compared: bool) -> TimeFigure {
-        TimeFigure {
-            time: Time::of(self.solved_in(|of| of.in_period)),
-            before: compared.then(|| Time::of(self.solved_in(|of| !of.in_period))),
-        }
+        self.solutions.figure(&self.hours, compared)
     }
 
     fn time_spent(&self) -> TimeSpent {
-        let mut spent = [Duration::ZERO; 4];
-        let solutions = self.solutions.iter().filter(|s| s.of.in_period);
-        for of_ticket in solutions.map(|solution| solution.spent) {
-            for (sum, time) in spent.iter_mut().zip(of_ticket) {
-                *sum = sum.saturating_add(time);
-            }
-        }
-        let seconds = spent.map(Duration::whole_seconds);
+        let seconds = self.spent.map(Duration::whole_seconds);
         let whole_seconds = seconds.iter().sum();
         TimeSpent {
             whole_seconds,
@@ -538,25 +573,26 @@ impl Taken {
         let mut topics = Vec::new();
         walk(list, filtered, &mut topics);
         // The tickets are gone through once, however many topics there are.
-        let mut waits: HashMap<Option<Uuid>, Vec<Duration>> = HashMap::new();
-        for response in self.first_responses.iter().filter(|r| r.of.in_period) {
-            let of_topic = waits.entry(response.of.topic).or_default();
-            of_topic.push(response.wait);
-        }
-        let mut solved: HashMap<Option<Uuid>, Vec<Duration>> = HashMap::new();
-        for solution in self.solutions.iter().filter(|s| s.of.in_period) {
-            let of_topic = solved.entry(solution.of.topic).or_default();
-            of_topic.push(solution.time());
-        }
+        let by_own_topic = |ended: &'_ Ended| -> HashMap<Option<Uuid>, Vec<usize>> {
+            let mut of_topics: HashMap<_, Vec<usize>> = HashMap::new();
+            for (at, ticket) in ended.counted.iter().enumerate() {
+                if ticket.in_period {
+                    of_topics.entry(ticket.topic).or_default().push(at);
+                }
+            }
+            of_topics
+        };
+        let waits = by_own_topic(&self.first_responses);
+        let solved = by_own_topic(&self.solutions);
         let times = |topic: Option<TicketTopic>, ids: &[Option<Uuid>]| {
-            let of_these = |times: &HashMap<Option<Uuid>, Vec<Duration>>| {
-                let of_topics = ids.iter().filter_map(|id| times.get(id));
-                Time::of(of_topics.flatten().copied())
+            let of_these = |ended: &Ended, of_topics: &HashMap<Option<Uuid>, Vec<usize>>| {
+                let places = ids.iter().filter_map(|id| of_topics.get(id)).flatten();
+                Time::of(places.map(|at| &ended.counted[*at]), &self.hours)
             };
             let times = TimesOfTopic {
                 topic,
-                first_response: of_these(&waits),
-                solution: of_these(&solved),
+                first_response: of_these(&self.first_responses, &waits),
+                solution: of_these(&self.solutions, &solved),
             };
             (times.first_response.tickets + times.solution.tickets > 0).then_some(times)
         };
@@ -574,23 +610,42 @@ impl Taken {
     }
 }
 
-/// How long the solution of `ticket` took by where the time went, from the `changes` before it in
-/// order, counted `by`; none when it cannot be counted.
-fn spent(ticket: &TicketRow, changes: &[ChangeRow], by: &CountedBy) -> Option<[Duration; 4]> {
-    let mut spent = [Duration::ZERO; 4];
-    let mut since = ticket.created_at;
-    let mut on = Some(Spent::WorkedOn);
-    let changes = changes
-        .iter()
-        .map(|change| (change.changed_at, Spent::since(&change.changed_to)));
-    for (at, next) in changes.chain([(ticket.at, None)]) {
-        if let Some(on) = on {
-            let time = &mut spent[on as usize];
-            *time = time.saturating_add(by.between(since, at).ok()?);
+/// A ticket whose changes are gone through in order, up to its solution.
+struct Solving {
+    ticket: TicketRow,
+    /// Where its time goes since the last change, unless it is resolved.
+    on: Option<Spent>,
+    /// What [`Counters::left`] says of the last change; none when its time cannot be counted.
+    left: Option<Duration>,
+    /// For each of [`Spent::ALL`], in its order.
+    spent: [Duration; 4],
+}
+
+impl Solving {
+    fn opened(ticket: TicketRow, counters: &mut Counters) -> Solving {
+        Solving {
+            on: Some(Spent::WorkedOn),
+            left: counters.left(&ticket, ticket.created_at),
+            spent: [Duration::ZERO; 4],
+            ticket,
         }
-        (since, on) = (at, next);
     }
-    Some(spent)
+
+    /// From `at` on its time goes to `next`.
+    fn changes(&mut self, at: OffsetDateTime, next: Option<Spent>, counters: &mut Counters) {
+        let left = counters.left(&self.ticket, at);
+        if let (Some(on), Some(since), Some(left)) = (self.on, self.left, left) {
+            let time = &mut self.spent[on as usize];
+            *time = time.saturating_add((since - left).max(Duration::ZERO));
+        }
+        (self.on, self.left) = (next, self.left.and(left));
+    }
+
+    /// Where the time to its solution went.
+    fn solved(mut self, counters: &mut Counters) -> (TicketRow, Option<[Duration; 4]>) {
+        self.changes(self.ticket.at, None, counters);
+        (self.ticket, self.left.map(|_| self.spent))
+    }
 }
 
 /// How many of the tickets resolved in the period, and in the one before, were resolved with a
@@ -601,9 +656,8 @@ async fn single_replies(
     filters: Filters,
     span: &Span,
 ) -> Result<[SingleReply; 2]> {
-    let kept_since = migrations::state_changes_kept_since(&mut *db).await?;
     let query = sqlx::query_as(concat!(
-        "SELECT h.changed_at >= $9, count(*) FILTER (WHERE r.replies = 1), count(*)
+        "SELECT h.changed_at >= $8, count(*) FILTER (WHERE r.replies = 1), count(*)
          FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
          CROSS JOIN LATERAL (
              -- A reply to several key requesters is one, in a message each of the same instant.
@@ -618,7 +672,6 @@ async fn single_replies(
     let rows: Vec<(bool, i64, i64)> = counting!(query, access, filters)
         .bind(span.before_from)
         .bind(span.end)
-        .bind(kept_since)
         .bind(span.starts[0])
         .fetch_all(db)
         .await?;
@@ -633,26 +686,63 @@ async fn single_replies(
     }))
 }
 
-/// What the times of the tickets are counted by.
-enum Counters {
-    TheClock,
-    /// The hours of the SLAs: of each version, and of the default SLA.
-    Slas {
-        versions: HashMap<Uuid, SlaHours>,
-        default: SlaHours,
-    },
+/// What the times of the tickets are counted by, until the end of the period.
+struct Counters {
+    end: OffsetDateTime,
+    /// None by the clock.
+    slas: Option<SlasHours>,
+}
+
+/// The hours of the SLAs: of each version, and of the default SLA.
+struct SlasHours {
+    versions: HashMap<Uuid, SlaHours>,
+    default: SlaHours,
+}
+
+impl SlasHours {
+    /// Those `ticket` counts in; none for a version not among them.
+    fn of(&self, ticket: &TicketRow) -> Option<&SlaHours> {
+        match ticket.version {
+            Some(version) => self.versions.get(&version),
+            None => Some(&self.default),
+        }
+    }
+}
+
+impl Counters {
+    /// Whether the time of `ticket` is counted at all hours.
+    fn by_the_clock(&self, ticket: &TicketRow) -> bool {
+        self.slas.as_ref().is_none_or(|slas| {
+            let sla = slas.of(ticket);
+            sla.is_some_and(|sla| sla.times.of(ticket.priority).counting() == Counting::AtAllHours)
+        })
+    }
+
+    /// The time of `ticket` from `at` until the end; none when it cannot be counted. What it is less
+    /// at a later instant is the time between the two.
+    fn left(&mut self, ticket: &TicketRow, at: OffsetDateTime) -> Option<Duration> {
+        if self.by_the_clock(ticket) {
+            return Some(self.end - at);
+        }
+        let slas = self.slas.as_mut()?;
+        let sla = match ticket.version {
+            Some(version) => slas.versions.get_mut(&version)?,
+            None => &mut slas.default,
+        };
+        sla.coverage.as_mut()?.left(at)
+    }
 }
 
 /// The hours an SLA counts in: at all of them for the priorities it says, else in its coverage, which
 /// is none when no time can be counted in it.
 struct SlaHours {
     times: Times,
-    coverage: Option<CountedBy>,
+    coverage: Option<CoveredTime>,
 }
 
 impl SlaHours {
     /// The hours `content` says, under the installation's `settings`, if it has any the core knows.
-    fn new(content: &Content, settings: Option<&Settings>) -> SlaHours {
+    fn new(content: &Content, settings: Option<&Settings>, end: OffsetDateTime) -> SlaHours {
         let calculator = settings.and_then(|settings| content.calculator(settings).ok());
         SlaHours {
             times: content.times,
@@ -662,34 +752,53 @@ impl SlaHours {
                     let day = calculator.coverage.working_day(Counting::InCoverage);
                     day.is_ok()
                 })
-                .map(CountedBy::the_coverage_of),
+                .map(|calculator| CoveredTime::until(end, calculator)),
         }
     }
 }
 
-impl Counters {
-    /// What the times of `ticket` are counted by; none when they cannot be.
-    fn of(&self, ticket: &TicketRow) -> Option<&CountedBy> {
-        let Counters::Slas { versions, default } = self else {
-            return Some(&CountedBy::TheClock);
-        };
-        let sla = match ticket.version {
-            Some(version) => versions.get(&version)?,
-            None => default,
-        };
-        match sla.times.of(ticket.priority).counting() {
-            Counting::AtAllHours => Some(&CountedBy::TheClock),
-            Counting::InCoverage => sla.coverage.as_ref(),
+/// The working time from any instant until one end. The whole weeks before it are added up once, as
+/// they are asked for, so that a ticket open for years costs no more than one of a few days: the
+/// calculator goes along the days one by one.
+struct CoveredTime {
+    calculator: Calculator,
+    end: OffsetDateTime,
+    /// The working time of the last weeks before `end`: of none, of one, of two and so on.
+    weeks: Vec<Duration>,
+}
+
+impl CoveredTime {
+    fn until(end: OffsetDateTime, calculator: Calculator) -> CoveredTime {
+        CoveredTime {
+            calculator,
+            end,
+            weeks: vec![Duration::ZERO],
         }
+    }
+
+    /// The working time from `at` until the end; none when it cannot be counted.
+    fn left(&mut self, at: OffsetDateTime) -> Option<Duration> {
+        let between = |from, to| {
+            let time = self.calculator.between(Counting::InCoverage, from, to);
+            time.ok()
+        };
+        let weeks = usize::try_from((self.end - at).whole_weeks()).unwrap_or(0);
+        while self.weeks.len() <= weeks {
+            let last = self.weeks[self.weeks.len() - 1];
+            let to = self.end - Duration::WEEK * u32::try_from(self.weeks.len() - 1).ok()?;
+            let from = to.checked_sub(Duration::WEEK)?;
+            self.weeks.push(last + between(from, to)?);
+        }
+        let from_there = self.end - Duration::WEEK * u32::try_from(weeks).ok()?;
+        Some(self.weeks[weeks] + between(at, from_there)?)
     }
 }
 
-/// How the times are counted in the hours asked for, for tickets with `versions` of SLAs, and what
-/// is said of it.
+/// How the times are counted in the hours asked for, until `end`, and what is said of it.
 async fn counting_in(
     db: &mut PgConnection,
     asked: Hours,
-    mut versions: Vec<Uuid>,
+    end: OffsetDateTime,
 ) -> Result<(HoursCounted, Counters)> {
     let default_sla = slas::default_now(&mut *db)
         .await?
@@ -702,27 +811,40 @@ async fn counting_in(
                 default_sla,
                 day_seconds: Some(Duration::DAY.whole_seconds()),
             };
-            return Ok((hours, Counters::TheClock));
+            return Ok((hours, Counters { end, slas: None }));
         }
     };
     let settings = slas::stored_settings(&mut *db).await?.ok();
-    versions.sort_unstable();
-    versions.dedup();
+    let hours_of = |content: &Content| SlaHours::new(content, settings.as_ref(), end);
+    // Every version, before the tickets are gone through: a help desk has a few.
+    let versions: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM sla_versions")
+        .fetch_all(&mut *db)
+        .await?;
     let versions = slas::contents(&mut *db, &versions).await?;
-    let counters = Counters::Slas {
+    let slas = SlasHours {
         versions: versions
             .into_iter()
-            .map(|(version, content)| (version, SlaHours::new(&content, settings.as_ref())))
+            .map(|(version, content)| (version, hours_of(&content)))
             .collect(),
-        default: SlaHours::new(default, settings.as_ref()),
+        default: hours_of(default),
     };
-    let day = default.coverage()?.working_day(Counting::InCoverage).ok();
+    // A coverage the core cannot read has no day, as its tickets have no time.
+    let day = default.coverage().ok().and_then(|coverage| {
+        let day = coverage.working_day(Counting::InCoverage).ok()?;
+        Some(day.whole_seconds())
+    });
     let hours = HoursCounted {
         counted: Hours::Sla,
-        day_seconds: day.map(Duration::whole_seconds),
+        day_seconds: day,
         default_sla,
     };
-    Ok((hours, counters))
+    Ok((
+        hours,
+        Counters {
+            end,
+            slas: Some(slas),
+        },
+    ))
 }
 
 pub async fn times(
@@ -748,18 +870,21 @@ pub async fn times(
             single_reply,
             before: compared.then_some(single_reply_before),
         },
-        first_response_bands: in_bands(taken.waits(|of| of.in_period), &FIRST_RESPONSE_BANDS),
-        solution_bands: in_bands(taken.solved_in(|of| of.in_period), &SOLUTION_BANDS),
+        first_response_bands: in_bands(taken.first_responses.in_period(), &FIRST_RESPONSE_BANDS),
+        solution_bands: in_bands(taken.solutions.in_period(), &SOLUTION_BANDS),
         time_spent: taken.time_spent(),
         by_priority: PRIORITIES
             .into_iter()
             .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
             .map(|priority| {
-                let counted = |of: &Of| of.in_period && of.priority == priority;
+                let of = |ended: &Ended| {
+                    let tickets = ended.in_period().filter(|t| t.priority == priority);
+                    Time::of(tickets, &taken.hours)
+                };
                 TimesOfPriority {
                     priority,
-                    first_response: Time::of(taken.waits(counted)),
-                    solution: Time::of(taken.solved_in(counted)),
+                    first_response: of(&taken.first_responses),
+                    solution: of(&taken.solutions),
                 }
             })
             .collect(),
@@ -767,4 +892,51 @@ pub async fn times(
         covered: span.covered,
         hours: taken.hours,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::datetime;
+
+    use super::*;
+    use crate::working_time::{Country, Coverage, DayHours, TimeZone};
+
+    /// What is left at an instant less what is left at a later one is what the calculator counts
+    /// between the two, however many weeks they are from the end and across changes of the clock.
+    #[test]
+    fn the_time_left_is_the_calculator_s() {
+        let hours = |opens, closes| DayHours::new(opens, closes).unwrap();
+        let coverage = Coverage::new([
+            (
+                time::Weekday::Tuesday,
+                hours(time::macros::time!(8:30), time::macros::time!(18:00)),
+            ),
+            // The hours of the night the clock changes in.
+            (
+                time::Weekday::Sunday,
+                hours(time::Time::MIDNIGHT, time::Time::MIDNIGHT),
+            ),
+        ]);
+        let calculator = Calculator {
+            coverage: coverage.unwrap(),
+            closed_days: Default::default(),
+            national_holidays_closed: true,
+            country: Country::Italy,
+            time_zone: TimeZone::named("Europe/Rome").unwrap(),
+        };
+        let end = datetime!(2026-12-28 00:00 +1);
+        let mut covered = CoveredTime::until(end, calculator.clone());
+        let mut from = datetime!(2025-12-01 03:17 UTC);
+        while from < end {
+            for later in [Duration::hours(5), Duration::days(7), Duration::days(200)] {
+                let to = (from + later).min(end);
+                assert_eq!(
+                    covered.left(from).unwrap() - covered.left(to).unwrap(),
+                    calculator.between(Counting::InCoverage, from, to).unwrap(),
+                    "{from} {to}"
+                );
+            }
+            from += Duration::hours(37);
+        }
+    }
 }

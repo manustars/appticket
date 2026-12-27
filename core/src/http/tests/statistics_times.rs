@@ -13,7 +13,8 @@ use uuid::Uuid;
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::ticket_origin::opened;
-use super::{ADA, agent_with};
+use super::{ADA, addon, agent_with};
+use crate::addons::{TICKETS_READ, TICKETS_WRITE};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
@@ -75,6 +76,12 @@ fn one(seconds: i64) -> (i64, Option<i64>, Option<i64>) {
 
 const NONE: (i64, Option<i64>, Option<i64>) = (0, None, None);
 
+/// The tickets left out of a time: opened before the history, and of an SLA without hours.
+fn left_out(time: &Value) -> (i64, i64) {
+    let of = |why: &str| time["left_out"][why].as_i64().unwrap();
+    (of("before_history"), of("without_hours"))
+}
+
 /// Where the time went: worked on, waiting for the customer, for a third party, for a date agreed.
 fn spent(times: &Value) -> [i64; 4] {
     let spent = &times["time_spent"];
@@ -126,12 +133,11 @@ async fn the_times_count_in_the_hours_of_the_sla_or_by_the_clock(db: PgPool) {
             assert_eq!(coverage[0]["opens"], "08:30", "{hours}");
         }
     }
-    let (status, _) = desk
-        .admin()
-        .await
-        .call("GET", &format!("{TIMES}?hours=office"), None)
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    for tab in ["overview", "sla", "times", "team"] {
+        let uri = format!("/api/statistics/{tab}?hours=office");
+        let (status, _) = desk.admin().await.call("GET", &uri, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{tab}");
+    }
 }
 
 /// While the help desk has no SLA the times count by the clock, and the answer says so. Once it has
@@ -154,8 +160,8 @@ async fn a_ticket_without_an_sla_counts_in_the_hours_of_the_default_one(db: PgPo
 }
 
 /// Each ticket counts by its own SLA as it was when it took it, and a priority the SLA counts at all
-/// hours by the clock. In a coverage with no hours no time can be told, and the ticket counts in none
-/// but by the clock.
+/// hours by the clock, in days of 24 hours. In a coverage with no hours no time can be told, and the
+/// ticket is left out, but by the clock.
 #[sqlx::test]
 async fn each_ticket_counts_in_the_hours_of_its_own_sla(db: PgPool) {
     let desk = desk(db).await;
@@ -215,9 +221,18 @@ async fn each_ticket_counts_in_the_hours_of_its_own_sla(db: PgPool) {
         solution(of(fernside, "normal") + "&hours=clock").await,
         one(16 * HOUR)
     );
-    // A day is the default SLA's whatever the customer.
-    let times = desk.times(&format!("customer={oakmont}")).await;
-    assert_eq!(times["hours"]["day_seconds"], 9 * HOUR + 30 * MINUTE);
+    // A day is the default SLA's whatever the customer, unless every ticket counts by the clock.
+    let day = 9 * HOUR + 30 * MINUTE;
+    let times = desk.times(&format!("{MARCH}&customer={oakmont}")).await;
+    assert_eq!(times["hours"]["day_seconds"], day);
+    assert_eq!(times["solution"]["day_seconds"], day);
+    let days = [0, 2].map(|at| times["by_priority"][at]["solution"]["day_seconds"].clone());
+    assert_eq!(days, [json!(24 * HOUR), json!(day)]);
+    let times = desk.times(MARCH).await;
+    assert_eq!(times["solution"]["tickets"], 3);
+    assert_eq!(left_out(&times["solution"]), (0, 1));
+    let by_the_clock = desk.times(&format!("{MARCH}&hours=clock")).await;
+    assert_eq!(left_out(&by_the_clock["solution"]), (0, 0));
 }
 
 /// The time to the solution goes from the opening to the last solution, without what the ticket spent
@@ -473,7 +488,7 @@ async fn the_tickets_resolved_with_a_single_reply_are_counted(db: PgPool) {
 
 /// The times are told by priority, every one, and by topic, where a ticket counts under its topic and
 /// under those above it, retired ones too; under a filter on a topic, up to that one. Each filter
-/// narrows them, and a moved ticket counts whole where it is now.
+/// narrows them, on the Overview too.
 #[sqlx::test]
 async fn the_times_are_told_by_priority_and_by_topic(db: PgPool) {
     let desk = desk(db).await;
@@ -496,7 +511,6 @@ async fn the_times_are_told_by_priority_and_by_topic(db: PgPool) {
         desk.gives(number, priority, "2026-03-03T08:00:00Z").await;
         let at = format!("2026-03-03T{:02}:00:00Z", 8 + hours);
         desk.moves(number, &[("resolved", &at)]).await;
-        number
     };
     solves(Some(&hardware), "urgent", 1).await;
     solves(Some(&printers), "urgent", 3).await;
@@ -568,25 +582,130 @@ async fn the_times_are_told_by_priority_and_by_topic(db: PgPool) {
     assert_eq!(low["by_priority"].as_array().unwrap().len(), 1);
 }
 
-/// A ticket opened before the core kept the changes of state has no time that counts, also resolved or
-/// replied to after; and the figures say from which day they are complete and compare nothing older.
+/// A ticket keeps its times when it is moved or its priority changes, unlike its deadlines: they count
+/// from its opening, whole, in the hours of the SLA and of the priority it has now, and under the
+/// customer it is of now.
 #[sqlx::test]
-async fn a_ticket_from_before_the_history_counts_in_no_time(db: PgPool) {
+async fn a_move_or_another_priority_starts_no_time_again(db: PgPool) {
     let desk = desk(db).await;
-    let old = desk.writes(ADA, "2026-03-02T08:00:00Z").await;
-    desk.replies(old, "resolved", "2026-03-04T08:00:00Z").await;
+    let admin = desk.admin().await;
+    let mut standard = office_hours();
+    standard["times"]["urgent"]["at_all_hours"] = json!(true);
+    make(&admin, "Standard", standard).await;
+    let mut long = office_hours();
+    long["coverage"] = json!([
+        {"day": "tuesday", "opens": "08:00", "closes": "20:00"},
+        {"day": "wednesday", "opens": "08:00", "closes": "20:00"},
+    ]);
+    let long = make(&admin, "Long", long).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let uri = format!("/api/customers/{oakmont}/sla");
+    let body = json!({"choice": "named", "sla_id": long});
+    admin.does("PUT", &uri, body, DONE).await;
+
+    // From Tuesday at 17:00 to Wednesday at 10:00: two hours and a half at Brightfield, five at Oakmont.
+    let number = desk.opens(desk.brightfield, "2026-03-03T16:00:00Z").await;
+    desk.at("2026-03-04T08:00:00Z");
+    let uri = format!("/api/tickets/{number}/customer");
+    let to = json!({"customer_id": oakmont, "requester": "remove"});
+    let (status, json) = desk.admin().await.call("PUT", &uri, Some(to)).await;
+    assert!(status.is_success(), "{status} {json}");
+    desk.moves(number, &[("resolved", "2026-03-04T09:00:00Z")])
+        .await;
+    let of = async |customer: Uuid| {
+        let times = desk.times(&format!("{MARCH}&customer={customer}")).await;
+        both(&times)
+    };
+    assert_eq!(of(oakmont).await, [NONE, one(5 * HOUR)]);
+    assert_eq!(of(desk.brightfield).await, [NONE, NONE]);
+
+    // Urgent from Wednesday morning, it counts at all hours since Tuesday, the night included.
+    let number = desk.writes(ADA, "2026-03-03T16:00:00Z").await;
+    desk.gives(number, "urgent", "2026-03-04T08:00:00Z").await;
+    desk.replies(number, "resolved", "2026-03-04T09:00:00Z")
+        .await;
+    let night = one(17 * HOUR);
+    assert_eq!(of(desk.brightfield).await, [night, night]);
+}
+
+/// A ticket closed without being resolved has no solution, and nothing of it is left out. One an
+/// add-on opened has one, and no first response, as nobody awaits a reply on it.
+#[sqlx::test]
+async fn a_ticket_closed_unresolved_has_no_solution_nor_an_add_on_s_a_first_response(db: PgPool) {
+    let desk = desk(db).await;
+    let closed = desk.writes(ADA, "2026-03-03T08:00:00Z").await;
+    desk.moves(closed, &[("closed", "2026-03-03T09:00:00Z")])
+        .await;
+    let times = desk.times(MARCH).await;
+    assert_eq!(both(&times), [NONE, NONE]);
+    assert_eq!(spent(&times), [0; 4]);
+    for figure in ["first_response", "solution"] {
+        assert_eq!(left_out(&times[figure]), (0, 0), "{figure}");
+    }
+
+    desk.at("2026-03-04T08:00:00Z");
+    let kim = testing::requester(&desk.db, desk.brightfield, "kim@brightfield.test").await;
+    crate::key_requesters::mark(&desk.db, kim, None)
+        .await
+        .unwrap();
+    let watchtower = addon(
+        &desk.db,
+        &desk.admin().await,
+        "watchtower",
+        &[TICKETS_READ, TICKETS_WRITE],
+    )
+    .await
+    .in_state(desk.state.clone());
+    let body = json!({"customer_id": desk.brightfield, "title": "Disk full"});
+    let watched = opened(&watchtower, "/api/addon/tickets", body).await;
+    desk.replies(watched, "resolved", "2026-03-04T10:00:00Z")
+        .await;
+    let times = desk.times(MARCH).await;
+    assert_eq!(both(&times), [NONE, one(2 * HOUR)]);
+    let times = desk.times(&format!("{MARCH}&origin=addon")).await;
+    assert_eq!(times["solution"]["tickets"], 1);
+}
+
+/// The times of a ticket opened before the core kept the changes of state are left out, whenever it is
+/// replied to or resolved, and the figures say how many are: also in a period that is complete, and
+/// for the one before it, and where no other ticket counts. Its replies are known, so that it counts
+/// among those resolved with a single one.
+#[sqlx::test]
+async fn the_times_of_a_ticket_from_before_the_history_are_left_out(db: PgPool) {
+    let desk = desk(db).await;
+    let mut old = Vec::new();
+    for _ in 0..3 {
+        old.push(desk.writes(ADA, "2026-03-02T08:00:00Z").await);
+    }
+    desk.replies(old[0], "resolved", "2026-03-04T08:00:00Z")
+        .await;
     let new = desk.writes(ADA, "2026-03-04T08:00:00Z").await;
     desk.replies(new, "resolved", "2026-03-04T09:00:00Z").await;
-    let query = "from=2026-03-04&to=2026-03-04";
-    assert_eq!(desk.times(query).await["solution"]["tickets"], 2);
+    desk.replies(old[1], "resolved", "2026-03-10T08:00:00Z")
+        .await;
+    desk.replies(old[2], "resolved", "2026-03-11T08:00:00Z")
+        .await;
+    let first = "from=2026-03-04&to=2026-03-04";
+    assert_eq!(desk.times(first).await["solution"]["tickets"], 2);
     desk.keeps_changes_of_state_since("2026-03-03T07:00:00Z")
         .await;
-    let times = desk.times(query).await;
+    let times = desk.times(first).await;
     assert_eq!(both(&times), [one(HOUR), one(HOUR)]);
-    assert_eq!(times["single_reply"]["of"], 1);
+    assert_eq!(times["single_reply"]["of"], 2);
     assert_eq!(times["complete_from"], "2026-03-04");
     for figure in ["first_response", "solution", "single_reply"] {
         assert_eq!(times[figure]["before"], Value::Null, "{figure}");
+    }
+    let later = "from=2026-03-11&to=2026-03-11";
+    let overview = desk.overview(later).await;
+    assert_eq!(overview["resolved"]["value"], 1);
+    for told in [desk.times(later).await, overview] {
+        assert_eq!(told["complete_from"], Value::Null);
+        assert_eq!(both(&told), [NONE, NONE]);
+        for figure in ["first_response", "solution"] {
+            assert_eq!(left_out(&told[figure]), (1, 0), "{figure}");
+            assert_eq!(left_out(&told[figure]["before"]), (1, 0), "{figure}");
+        }
     }
 }
 
