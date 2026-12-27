@@ -1065,21 +1065,19 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
    empty part needs no border. The bars are as wide as each other, so that they compare; the
    line's baseline is its value's, which its label lines up with. */
 .measure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
-.measure-bar { flex: 0 1 12rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+.measure-bar { flex: 1 1 3rem; align-self: center; block-size: 0.6rem; border-radius: 999px; background: var(--line); overflow: hidden; }
 .measure-bar > span { display: block; inline-size: calc(var(--fill, 0) * 100%); block-size: 100%; background: var(--muted); }
 .measure:is(.state-ok, .state-warning, .state-problem) .measure-bar > span { background: var(--state-colour); }
-/* On the asset's page and on a ticket the bars take the width there is, and beside each the
-   percentage, in a column as wide on every line; a value in another unit goes under them. */
-:is(.addon-card, .context-asset) .measure-bar { flex: 1 1 4rem; }
-:is(.addon-card, .context-asset) .measure:has(.measure-bar) > :is(.measure-reading, .measure-share) { min-width: 3.2rem; justify-content: flex-end; text-align: end; }
-:is(.addon-card, .context-asset) .measure:has(.measure-share) > .measure-reading { order: 1; flex: 1 0 100%; justify-content: flex-start; text-align: start; font-size: 0.8667rem; }
-:is(.addon-card, .context-asset) .measure > .updated { order: 2; }
+/* The bars take the width there is, and beside each the percentage, in a column as wide on every
+   line; a value in another unit goes under them. */
+.measure:has(.measure-bar) > :is(.measure-reading, .measure-share) { min-width: 3.2rem; justify-content: flex-end; text-align: end; }
+.measure:has(.measure-share) > .measure-reading { order: 1; flex: 1 0 100%; justify-content: flex-start; text-align: start; font-size: 0.8667rem; }
+.measure > .updated { order: 2; }
 /* The labels take at most two fifths of an add-on's card, a long one wrapping, and leave the rest to
    the bars; when a bar's value was read goes under it, so that the bars stay as long as each other. */
 .addon-card .label-values { grid-template-columns: fit-content(40%) minmax(0, 1fr); }
 .addon-card .label-values dt { overflow-wrap: anywhere; }
 .addon-card .measure:has(.measure-bar) > .updated { flex: 1 0 100%; }
-.addon-card .measure-bar { flex-basis: 3rem; }
 .addon-card .measure-value { white-space: normal; }
 .addon-card .measure-share { color: var(--text); }
 .addon-card :is(.measure-share, .measure-bar + .measure-reading:not(:has(+ .measure-share))) { font-weight: 600; }
@@ -1129,8 +1127,8 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .asset-tickets .when { color: var(--muted); font-size: 0.8667rem; white-space: nowrap; }
 .asset-tickets p { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; font-size: 0.8667rem; }
 .asset-tickets + a { justify-self: start; }
-/* On the asset's page, where there is room, on one line: the state, the assignee and the last update
-   in columns at the end, as wide on every row. */
+/* On the asset's page, where there is room, on one line: the state with the assignee, then the last
+   update, in two columns at the end, each as wide on every row. */
 @media (width >= 600px) {
   .asset-main .asset-tickets { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(40%) auto; column-gap: 1rem; }
   .asset-main .asset-tickets li { grid-column: 1 / -1; grid-template-columns: subgrid; }
@@ -1248,13 +1246,13 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .addon-lines { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; font-size: 0.8667rem; }
 .asset-state.addon-says { display: inline; color: var(--text); font-weight: 400; white-space: normal; }
 .asset-state.addon-says::before { display: inline-block; margin: 0 0.4em 0 0.15em; vertical-align: 0.05em; background: var(--state-colour); }
-.addon-lines .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
+:is(.addon-lines, .state-why ul) .asset-state.state-no_answer { font-weight: 400; white-space: normal; }
 /* The names of an add-on's open problems under its line, as close together as the lines. */
 .addon-lines .live-problems { margin-block: 0.2rem 0.1rem; }
 .addon-lines .live-problems ul { gap: 0.15rem; }
 .addon-lines .live-problems p { margin-block-start: 0.15rem; }
 @media (forced-colors: active) {
-  .addon-lines .asset-state.addon-says::before { background: CanvasText; }
+  .asset-state.addon-says::before { background: CanvasText; }
 }
 .row-remote-access { display: flex; align-items: center; gap: 0.3rem; }
 .row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.8667rem; }
@@ -1330,8 +1328,8 @@ button.link.danger { color: var(--danger); }
 .ticket-side .wraps > li { flex-wrap: nowrap; }
 .ticket-side .wraps button { flex: none; }
 .danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
-/* Offboarding a customer and retiring a service: the panel's line in the danger colours, besides the
-   button's word and its confirmation. */
+/* Offboarding a customer, retiring a service or an asset: the panel's line in the danger colours,
+   besides the button's word and its confirmation. */
 :is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
 /* A message written from a parent ticket: an announcement, or what resolves its children. */

@@ -25,7 +25,7 @@ import {
 import { addonName, displayNameOn } from './addon'
 import { assetGroups, groupAssets, groupsShown, type AssetGroup, type GroupedAssets } from './assetGroups'
 import { WhereItIs } from './Assets'
-import { AddonEntry, AssetStateWord } from './AssetStateWord'
+import { AddonAnswer, AssetStateWord } from './AssetStateWord'
 import { Card } from './Card'
 import { CompactSelect } from './CompactSelect'
 import { CountBox } from './CountBox'
@@ -509,11 +509,7 @@ function AddonLines({ asset: a, addons, offboarded, live }: {
         return (
           <li key={addon}>
             <strong>{addonName(addon, displayNameOn(a, addon))}</strong>{' '}
-            {!entry ? (
-              <span className="muted">{t('assetList.addonNoState')}</span>
-            ) : (
-              <AddonEntry entry={entry} />
-            )}
+            <AddonAnswer entry={entry} />
             {details && <LiveProblems details={details} brief />}
           </li>
         )

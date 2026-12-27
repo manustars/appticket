@@ -26,11 +26,12 @@ export function AssetStateWord({ asset: a, named = false }: { asset: AssetWithSt
 }
 
 /**
- * What an add-on answered of an asset in the read of the states of all its assets: its state and
- * why, or that it did not answer in time.
+ * What came of the read of the states of all of an add-on's assets for one of them: its state and
+ * why, that the add-on did not answer in time, or, without an entry, that it gives no state.
  */
-export function AddonEntry({ entry }: { entry: AssetWithState['state_by_addon'][number] }) {
+export function AddonAnswer({ entry }: { entry: AssetWithState['state_by_addon'][number] | undefined }) {
   const { t } = useI18n()
+  if (!entry) return <span className="muted">{t('assetList.addonNoState')}</span>
   if (entry.state === 'no_answer') return <AssetStateMark state="no_answer">{t('assetList.addonNoAnswer')}</AssetStateMark>
   return <AddonSaying state={entry.state} summary={entry.summary} />
 }

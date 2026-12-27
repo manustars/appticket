@@ -27,7 +27,7 @@ import { addonName, detailsFrom, displayNameOn } from './addon'
 import { AddonPanel } from './AddonPanel'
 import { AssetRemoteSessions } from './AssetRemoteSessions'
 import { AssetTickets } from './AssetTickets'
-import { AddonEntry } from './AssetStateWord'
+import { AddonAnswer } from './AssetStateWord'
 import { draftOf, type Draft } from './assetDraft'
 import { DecidedLinkProposals, WhereItIs } from './Assets'
 import { Card } from './Card'
@@ -91,10 +91,19 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const [refreshing, setRefreshing] = useState(false)
   const [openingTicket, setOpeningTicket] = useState(false)
   const openTicketButton = useRef<HTMLButtonElement>(null)
-  // Where the keyboard goes when what it was on is gone: the band once the asset is retired, where
-  // it comes from once a link proposal is decided or the asset is linked into another.
-  const band = useRef<HTMLDivElement>(null)
+  // Once the asset is retired here the button pressed is gone: the keyboard, if it was left nowhere,
+  // goes to the band or, when the asset was linked into another, to where it comes from.
+  const band = useRef<HTMLElement>(null)
   const whereFrom = useRef<HTMLElement>(null)
+  const afterRetiring = useRef<HTMLElement>(null)
+  const retired = Boolean(a?.retired_at)
+  useEffect(() => {
+    if (!retired) return
+    if (document.activeElement === document.body) afterRetiring.current?.focus()
+    afterRetiring.current = null
+  }, [retired])
+  // Its details are being edited: it is not retired meanwhile, which would lose what was typed.
+  const [editing, setEditing] = useState(false)
   // The new ticket form, closed by Cancel, gives the focus back to the button that opened it,
   // rather than leaving it nowhere once the form is gone.
   const wasOpeningTicket = useRef(false)
@@ -229,15 +238,15 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         </div>
         <div className="asset-side">
           <AssetData asset={a} editWith={manages && changeable ? c : null} onChanged={reloadAsset}
-            onSignedOut={onSignedOut} />
+            onEditing={setEditing} onSignedOut={onSignedOut} />
           <WhereItComesFrom ref={whereFrom} asset={a}
             linksInto={manages && changeable && a.source_addon
               ? {
                   // Said also when the proposals could not be read: there may be some.
                   hasProposals: proposals.data?.some((p) => p.asset_id === a.id) ?? true,
-                  onLinked: async () => {
-                    await Promise.all([reloadAsset(), reloadTickets(), reloadProposals()])
-                    whereFrom.current?.focus()
+                  onLinked: () => {
+                    afterRetiring.current = whereFrom.current
+                    return Promise.all([reloadAsset(), reloadTickets(), reloadProposals()])
                   },
                 }
               : null}
@@ -250,21 +259,14 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
           {/* Accepting links the add-on to the asset: it then says where the asset comes from, and
               what that add-on says of it now. */}
           <DecidedLinkProposals proposals={proposals.data?.filter((p) => p.asset_id === a.id) ?? []}
-            readOnly={!manages || !changeable} asCard
-            onAccepted={async () => {
-              await Promise.all([reloadProposals(), reloadAsset(), reloadLive()])
-              whereFrom.current?.focus()
-            }}
-            onDiscarded={async () => {
-              await reloadProposals()
-              whereFrom.current?.focus()
-            }}
-            onSignedOut={onSignedOut} />
+            readOnly={!manages || !changeable}
+            onAccepted={() => Promise.all([reloadProposals(), reloadAsset(), reloadLive()])}
+            onDiscarded={reloadProposals} onNoneLeft={() => whereFrom.current?.focus()} onSignedOut={onSignedOut} />
           {/* An asset an add-on supplies is retired by its source. */}
-          {manages && changeable && !a.source_addon && (
-            <Retire asset={a} onSignedOut={onSignedOut} onRetired={async () => {
-              await reloadAsset()
-              band.current?.focus()
+          {manages && changeable && !a.source_addon && !editing && (
+            <Retire asset={a} onSignedOut={onSignedOut} onRetired={() => {
+              afterRetiring.current = band.current
+              return reloadAsset()
             }} />
           )}
         </div>
@@ -286,13 +288,13 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
   /** Shows the form of a new ticket on the asset; null when it is not offered. */
   onOpenTicket: (() => void) | null
   openTicketRef: Ref<HTMLButtonElement>
-  ref: Ref<HTMLDivElement>
+  ref: Ref<HTMLElement>
 }) {
   const { t, rich, formatTime } = useI18n()
   if (a.retired_at) {
     const into = a.linked_into
     return (
-      <div className="state-band state-retired" ref={ref} tabIndex={-1}>
+      <section className="state-band state-retired" aria-label={t('marker.retired')} ref={ref} tabIndex={-1}>
         <p className="state-why"><strong>{t('asset.retiredOn', { date: formatTime(a.retired_at) })}</strong></p>
         {into && a.source_addon && (
           <p>{rich('asset.linkedInto', {
@@ -302,23 +304,22 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
           })}</p>
         )}
         <p className="hint">{t('asset.retiredHint')}</p>
-      </div>
+      </section>
     )
   }
   const state = a.state ?? null
-  const withAddons = Boolean(a.source_addon) || a.linked_addons.length > 0
+  const addons = addonsOf(a)
   return (
-    <div className={`state-band state-${state ?? 'none'}`} ref={ref} tabIndex={-1}>
+    <section className={`state-band state-${state ?? 'none'}`} aria-label={t('assetList.state')} ref={ref} tabIndex={-1}>
       <div className="state-why">
-        <p>
-          <span className="visually-hidden">{t('asset.stateLabel')} </span>
-          <AssetStateMark state={state ?? 'none'}>{state ? t(`assetState.${state}`) : t('asset.noState')}</AssetStateMark>
-        </p>
+        <AssetStateMark state={state ?? 'none'}>{state ? t(`assetState.${state}`) : t('asset.noState')}</AssetStateMark>
+        {/* When none of them has an entry, the line below says so. */}
         {a.state_by_addon.length > 0 && (
           <ul>
-            {a.state_by_addon.map((entry) => (
-              <li key={entry.addon}>
-                <strong>{addonName(entry.addon, entry.addon_display_name)}</strong> <AddonEntry entry={entry} />
+            {addons.map((addon) => (
+              <li key={addon}>
+                <strong>{addonName(addon, displayNameOn(a, addon))}</strong>{' '}
+                <AddonAnswer entry={a.state_by_addon.find((e) => e.addon === addon)} />
               </li>
             ))}
           </ul>
@@ -326,7 +327,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
       </div>
       {!state && (
         <p className="hint">
-          {!withAddons ? t('asset.noAddons') : notAsked ? t('asset.notAsked') : t('asset.noStateRead')}
+          {addons.length === 0 ? t('asset.noAddons') : notAsked ? t('asset.notAsked') : t('asset.noStateRead')}
         </p>
       )}
       {onOpenTicket && (
@@ -334,7 +335,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
           {t('asset.openTicket')}
         </button>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -344,11 +345,13 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
  * hand its kind, name, serial number, own site and holder; one an add-on supplies only its holder,
  * its source changing the rest.
  */
-function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
+function AssetData({ asset: a, editWith, onChanged, onEditing, onSignedOut }: {
   asset: AssetWithState
   /** Its customer, when the agent may change the asset: the sites and requesters to choose from. */
   editWith: CustomerDetail | null
   onChanged: () => Promise<void>
+  /** Whether it is being edited, whenever that changes. */
+  onEditing: (editing: boolean) => void
   onSignedOut: () => void
 }) {
   const { t } = useI18n()
@@ -367,13 +370,15 @@ function AssetData({ asset: a, editWith, onChanged, onSignedOut }: {
       action.clear()
     }
   }
+  const isEditing = draft !== null
+  useEffect(() => onEditing(isEditing), [onEditing, isEditing])
   // Once the form is gone, by Cancel or Save, the focus goes back to Edit rather than nowhere.
   const editButton = useRef<HTMLButtonElement>(null)
   const wasEditing = useRef(false)
   useEffect(() => {
-    if (wasEditing.current && !draft) editButton.current?.focus()
-    wasEditing.current = draft !== null
-  }, [draft])
+    if (wasEditing.current && !isEditing && document.activeElement === document.body) editButton.current?.focus()
+    wasEditing.current = isEditing
+  }, [isEditing])
   // The kinds to choose from, once an asset entered by hand is being edited.
   const needsKinds = draft !== null && !draft.source
   const loadKindsWhenNeeded = useCallback(() => (needsKinds ? listAssetKinds() : Promise.resolve(null)), [needsKinds])
@@ -636,11 +641,12 @@ function LinkInto({ asset: a, hasProposals, onLinked, onSignedOut }: {
     () => (open ? listCustomerAssets(customerId) : Promise.resolve(null)),
     [open, customerId])
   const assets = useLoad(loadAssets, onSignedOut)
-  // Once the form is gone, by Cancel, the focus goes back to the button that opened it.
+  // Once the form is gone, by Cancel or once linked, the focus goes back to the button that opened
+  // it rather than nowhere.
   const openButton = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
   useEffect(() => {
-    if (wasOpen.current && !open) openButton.current?.focus()
+    if (wasOpen.current && !open && document.activeElement === document.body) openButton.current?.focus()
     wasOpen.current = open
   }, [open])
   const addon = addonName(a.source_addon ?? '', a.source_addon_display_name)
