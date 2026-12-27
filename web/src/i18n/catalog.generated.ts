@@ -521,7 +521,7 @@ export interface Messages {
   "assetList.customerEmpty": { plural: false; placeholders: never; tags: never }
   "assetList.noMatch": { plural: false; placeholders: never; tags: never }
   "assetList.groupEmpty": { plural: false; placeholders: "group"; tags: never }
-  "assetList.tally": { plural: false; placeholders: never; tags: never }
+  "assetList.groups": { plural: false; placeholders: never; tags: never }
   "assetList.group.problem": { plural: false; placeholders: never; tags: never }
   "assetList.group.warning": { plural: false; placeholders: never; tags: never }
   "assetList.group.no_answer": { plural: false; placeholders: never; tags: never }
@@ -546,6 +546,8 @@ export interface Messages {
   "assetList.notShown": { plural: true; placeholders: "count"; tags: never }
   "assetList.filters": { plural: false; placeholders: never; tags: never }
   "assetList.searchPlaceholder": { plural: false; placeholders: never; tags: never }
+  "assetList.allCustomers": { plural: false; placeholders: never; tags: never }
+  "assetList.allSites": { plural: false; placeholders: never; tags: never }
   "assetList.allKinds": { plural: false; placeholders: never; tags: never }
   "assetList.addon": { plural: false; placeholders: never; tags: never }
   "assetList.allAddons": { plural: false; placeholders: never; tags: never }
