@@ -92,6 +92,9 @@ export type StatisticsMissedDeadline = Schemas['StatisticsMissedDeadline']
 export type TicketDeadline = Schemas['TicketDeadline']
 export type StatisticsProposals = Schemas['StatisticsProposals']
 export type StatisticsTeam = Schemas['StatisticsTeam']
+export type StatisticsCustomers = Schemas['StatisticsCustomers']
+export type StatisticsPartOfOpened = Schemas['StatisticsPartOfOpenedFigure']
+export type StatisticsLeftOut = Schemas['StatisticsLeftOut']
 export type TicketChange = Schemas['TicketChange']
 export type TicketDetail = Schemas['AgentTicket']
 export type TicketOrigin = Schemas['TicketOrigin']
@@ -368,6 +371,11 @@ export function statisticsSla(query: StatisticsQuery): Promise<StatisticsSla> {
 /** The Times tab of the statistics: how long first responses and solutions took. */
 export function statisticsTimes(query: StatisticsQuery): Promise<StatisticsTimes> {
   return json('GET', withQuery('/api/statistics/times', query))
+}
+
+/** The Customers and assets tab of the statistics: who and what takes the work. */
+export function statisticsCustomers(query: StatisticsQuery): Promise<StatisticsCustomers> {
+  return json('GET', withQuery('/api/statistics/customers', query))
 }
 
 /** The Team tab of the statistics: the tickets open now, the proposals accepted and the remote sessions. */

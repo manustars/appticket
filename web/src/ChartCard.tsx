@@ -20,9 +20,11 @@ interface Props {
   none?: string
   /** The slots and the series drawn; the card makes their table. */
   chart: ReactNode
+  /** Under the chart or its table: the button for the slots that are not drawn. */
+  more?: ReactNode
 }
 
-export function ChartCard({ title, line, slotHeading, slots, series, none, chart }: Props) {
+export function ChartCard({ title, line, slotHeading, slots, series, none, chart, more }: Props) {
   const { t } = useI18n()
   const [asTable, setAsTable] = useState(false)
   if (none) return <Card title={title} className="chart-card"><p className="empty">{none}</p></Card>
@@ -39,6 +41,7 @@ export function ChartCard({ title, line, slotHeading, slots, series, none, chart
       {asTable
         ? <ChartTable slotHeading={slotHeading} slots={slots} series={series} />
         : chart}
+      {more}
     </Card>
   )
 }

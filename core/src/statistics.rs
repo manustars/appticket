@@ -24,7 +24,7 @@ use crate::remote_access::View;
 use crate::slas::{self, Day, Times, written_day};
 use crate::ticket_deadlines::{self, Kind};
 use crate::tickets::{Priority, TicketOrigin, message_shown};
-use crate::topics::topic_or_under;
+use crate::topics::{TicketTopic, Topic, topic_or_under};
 use crate::triage::attributed_customer;
 use crate::working_time::TimeZone;
 
@@ -316,11 +316,13 @@ macro_rules! deadline_counts {
 
 // After the macros above, which they use too.
 mod changed_tickets;
+mod customers;
 mod deadlines;
 mod sorted_messages;
 mod times;
 
 pub use changed_tickets::ChangedTickets;
+pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
 pub use sorted_messages::SortedFigure;
 pub use times::{Hours, TimesFigures, times};
@@ -1095,6 +1097,39 @@ pub struct SharesOfCustomer {
     solution: Share,
     /// Of both kinds.
     missed: i64,
+}
+
+/// The topics of `list` as the figures by topic tell them, in its order, a topic before those under it:
+/// all, or with a topic `filtered` on that one and those under it, each with its id and those of all
+/// the topics under it, whose tickets count under it too.
+fn topics_told(list: Vec<Topic>, filtered: Option<Uuid>) -> Vec<(TicketTopic, Vec<Uuid>)> {
+    /// Adds to `into` each of `topics` that `filtered` leaves, with itself and those under it.
+    fn walk(
+        topics: Vec<Topic>,
+        filtered: Option<Uuid>,
+        into: &mut Vec<(TicketTopic, Vec<Uuid>)>,
+    ) -> Vec<Uuid> {
+        let mut all = Vec::new();
+        for topic in topics {
+            let left = filtered.filter(|asked| *asked != topic.id);
+            let place = into.len();
+            let mut ids = walk(topic.children, left, into);
+            ids.push(topic.id);
+            if left.is_none() {
+                let told = TicketTopic {
+                    id: topic.id,
+                    path: topic.path,
+                    retired_at: topic.retired_at,
+                };
+                into.insert(place, (told, ids.clone()));
+            }
+            all.extend(ids);
+        }
+        all
+    }
+    let mut told = Vec::new();
+    walk(list, filtered, &mut told);
+    told
 }
 
 /// The share `part` is of `of`, in whole hundredths, rounded down; none of nothing.

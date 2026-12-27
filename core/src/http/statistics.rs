@@ -13,7 +13,7 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
 use crate::statistics::{
-    self, Asked, Filters, Hours, Overview, SlaFigures, TeamFigures, TimesFigures,
+    self, Asked, CustomersFigures, Filters, Hours, Overview, SlaFigures, TeamFigures, TimesFigures,
 };
 use crate::tickets::{Priority, TicketOrigin};
 
@@ -22,6 +22,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(statistics_overview))
         .routes(routes!(statistics_sla))
         .routes(routes!(statistics_times))
+        .routes(routes!(statistics_customers))
         .routes(routes!(statistics_team))
 }
 
@@ -234,6 +235,38 @@ async fn statistics_times(
 ) -> Result<Json<TimesFigures>, ApiError> {
     Ok(Json(
         statistics::times(
+            &state.db,
+            &agent.customer_access,
+            filter.asked()?,
+            filter.filters()?,
+            filter.hours()?,
+            state.clock.now(),
+        )
+        .await?,
+    ))
+}
+
+/// The Customers and assets tab, who and what takes the work: how many customers had a ticket opened in
+/// the period, and how many of those tickets have an asset linked, came from the portal or were opened
+/// by add-ons, each beside the period before; each customer's tickets, usual time to the solution and
+/// share of deadlines met; and the tickets opened by topic, with the requesters and the assets that had
+/// the most. Only what is of customers within the agent's customer access is counted and named: a filter
+/// on another customer counts none, as one on a customer that does not exist.
+#[utoipa::path(get, path = "/api/statistics/customers", tag = "statistics",
+    params(StatisticsFilter),
+    responses((status = OK, body = CustomersFigures), (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem,
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, or a time zone of the \
+                           installation that the core does not know"),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_customers(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<StatisticsFilter>,
+) -> Result<Json<CustomersFigures>, ApiError> {
+    Ok(Json(
+        statistics::customers(
             &state.db,
             &agent.customer_access,
             filter.asked()?,

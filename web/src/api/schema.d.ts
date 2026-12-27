@@ -2671,6 +2671,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/statistics/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Customers and assets tab, who and what takes the work: how many customers had a ticket opened in
+         *     the period, and how many of those tickets have an asset linked, came from the portal or were opened
+         *     by add-ons, each beside the period before; each customer's tickets, usual time to the solution and
+         *     share of deadlines met; and the tickets opened by topic, with the requesters and the assets that had
+         *     the most. Only what is of customers within the agent's customer access is counted and named: a filter
+         *     on another customer counts none, as one on a customer that does not exist.
+         */
+        get: operations["statistics_customers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/statistics/overview": {
         parameters: {
             query?: never;
@@ -5896,6 +5920,17 @@ export interface components {
             by_hour: number[];
             day: components["schemas"]["Weekday"];
         };
+        StatisticsAssetWithTickets: {
+            customer_name: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            name: string;
+            /** @description Whether it was retired: it stays on its tickets. */
+            retired: boolean;
+            /** Format: int64 */
+            tickets: number;
+        };
         /**
          * @description A day, a week or a month of the period: its first and its last day, both included, of those
          *     that are in the period.
@@ -5937,6 +5972,34 @@ export interface components {
             period: components["schemas"]["StatisticsPeriod"];
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
+        };
+        /** @description The Customers and assets tab of the statistics: who and what takes the work. */
+        StatisticsCustomers: components["schemas"]["StatisticsCovered"] & {
+            assets: components["schemas"]["StatisticsMostAssets"];
+            /**
+             * @description The customers with a ticket opened or resolved in the period, one open now or a deadline that
+             *     counts in the period: the one with the most tickets opened first, then by name.
+             */
+            by_customer: components["schemas"]["StatisticsTicketsOfCustomer"][];
+            /**
+             * @description The tickets opened in the period by the topic they have now, those with a ticket: the one with
+             *     the most first. A ticket counts under its topic and under each above it, up to the one the
+             *     figures are filtered on; those without a topic are last.
+             */
+            by_topic: components["schemas"]["StatisticsOpenedOnTopic"][];
+            /** @description Those that add-ons opened. */
+            from_addons: components["schemas"]["StatisticsPartOfOpenedFigure"];
+            /** @description Those that requesters opened in the portal. */
+            from_portal: components["schemas"]["StatisticsPartOfOpenedFigure"];
+            /** @description The hours that the times to the solution are counted in. */
+            hours: components["schemas"]["StatisticsHours"];
+            requesters: components["schemas"]["StatisticsMostRequesters"];
+            /** @description The tickets resolved in the period that are in none of the times above. */
+            solutions_left_out: components["schemas"]["StatisticsLeftOut"];
+            /** @description The tickets opened in the period that link an asset now, one or several. */
+            with_asset: components["schemas"]["StatisticsPartOfOpenedFigure"];
+            /** @description The customers with a ticket opened in the period. */
+            with_ticket: components["schemas"]["StatisticsFigure"];
         };
         /** @description The tickets open now with a deadline that has not ended, whatever the period. */
         StatisticsDeadlinesNow: {
@@ -6039,6 +6102,29 @@ export interface components {
             ticket_number: number;
             title: string;
         };
+        /** @description The assets linked to the tickets opened in the period. */
+        StatisticsMostAssets: {
+            /**
+             * @description The first 100 of them: the one with the most tickets first, then by name. A ticket that links
+             *     several counts for each.
+             */
+            assets: components["schemas"]["StatisticsAssetWithTickets"][];
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            of: number;
+        };
+        /** @description The requesters of the tickets opened in the period. */
+        StatisticsMostRequesters: {
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            of: number;
+            /** @description The first 100 of them: the one with the most tickets first, then by name or address. */
+            requesters: components["schemas"]["StatisticsRequesterWithTickets"][];
+        };
         /**
          * @description The tickets open or waiting when the figures are read, whatever the period: they are compared
          *     with nothing.
@@ -6086,6 +6172,12 @@ export interface components {
             origin: components["schemas"]["TicketOrigin"];
             /** Format: int64 */
             tickets: number;
+        };
+        /** @description The tickets opened with a topic or one under it. */
+        StatisticsOpenedOnTopic: {
+            /** Format: int64 */
+            tickets: number;
+            topic?: components["schemas"]["TicketTopic"] | null;
         };
         StatisticsOpenedWithPriority: {
             priority: components["schemas"]["Priority"];
@@ -6138,6 +6230,25 @@ export interface components {
             resolved: components["schemas"]["StatisticsFigure"];
             solution: components["schemas"]["StatisticsTimeFigure"];
         };
+        /** @description How many of the tickets opened are of a kind. */
+        StatisticsPartOfOpened: {
+            /**
+             * Format: int64
+             * @description All the tickets opened.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share of them in whole hundredths, rounded down. Null when none was opened.
+             */
+            percent?: number | null;
+            /** Format: int64 */
+            tickets: number;
+        };
+        /** @description The same over the period, beside the period before. */
+        StatisticsPartOfOpenedFigure: components["schemas"]["StatisticsPartOfOpened"] & {
+            before: components["schemas"]["StatisticsPartOfOpened"];
+        };
         StatisticsPartOfTime: {
             /**
              * Format: int64
@@ -6187,6 +6298,21 @@ export interface components {
             /** Format: int64 */
             opened: number;
             view: components["schemas"]["View"];
+        };
+        StatisticsRequesterWithTickets: {
+            /**
+             * @description The first registered of their addresses; none for a departed requester whose addresses passed
+             *     to others.
+             */
+            address?: string | null;
+            customer_name: string;
+            /** @description Whether they left their customer. */
+            departed: boolean;
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+            /** Format: int64 */
+            tickets: number;
         };
         /** @description How many of the deadlines that ended were met. */
         StatisticsShare: {
@@ -6412,6 +6538,38 @@ export interface components {
             opened: number;
             /** Format: int64 */
             resolved: number;
+        };
+        /** @description The tickets of a customer. */
+        StatisticsTicketsOfCustomer: {
+            /** @description The deadlines that count in the period, of first responses and of solutions together. */
+            deadlines: components["schemas"]["StatisticsShare"];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Whether the customer was offboarded: its past stays. */
+            offboarded: boolean;
+            /**
+             * Format: int64
+             * @description Open or waiting when the figures are read, whatever the period.
+             */
+            open_now: number;
+            /**
+             * Format: int64
+             * @description In the period.
+             */
+            opened: number;
+            /**
+             * Format: int64
+             * @description In the period, as the Overview counts them.
+             */
+            resolved: number;
+            /** @description The time to the solution of those resolved in the period. */
+            solution: components["schemas"]["StatisticsTime"];
+            /**
+             * Format: int32
+             * @description The share to respect for this customer, in hundredths: its own, or the installation's.
+             */
+            to_respect_percent: number;
         };
         /**
          * @description The tickets opened and the tickets resolved over the period, day by day, week by week or month
@@ -13588,6 +13746,75 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_customers: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsCustomers"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
             409: {
                 headers: {
                     [name: string]: unknown;

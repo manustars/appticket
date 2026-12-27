@@ -96,6 +96,22 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     .execute(&db)
     .await
     .unwrap();
+    // An asset of each, at the site of its requester.
+    let kind = testing::asset_kind(&db, "Printer").await;
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO assets (id, customer_id, kind_id, name, site_id)
+             SELECT gen_random_uuid(), r.customer_id, $1, 'PRN-1', r.site_id
+             FROM tickets t JOIN requesters r ON r.id = t.requester_id
+             RETURNING id, customer_id
+         )
+         INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
+         SELECT t.id, t.customer_id, made.id FROM tickets t JOIN made USING (customer_id)",
+    )
+    .bind(kind)
+    .execute(&db)
+    .await
+    .unwrap();
     // And a first response.
     sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, author_id, from_address, to_address, subject,
@@ -161,6 +177,13 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
                 tickets.len(),
                 "{filter}"
             );
+            let customers = agent
+                .get(&format!("/api/statistics/customers?{filter}"))
+                .await;
+            for list in ["/by_customer", "/requesters/requesters", "/assets/assets"] {
+                let listed = customers.pointer(list).and_then(Value::as_array).unwrap();
+                assert_eq!(listed.len(), tickets.len(), "{list} {filter}");
+            }
             let team = agent.get(&format!("/api/statistics/team?{filter}")).await;
             assert_eq!(team["open_now"]["tickets"], tickets.len(), "{filter}");
         }

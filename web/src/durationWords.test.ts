@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlaContent, StatisticsTimeFigure } from './api/client'
 import {
-  bandSlot, countedHoursWords, durationWords, fewWords, hoursWords, leftOutWords, noTimeWords, partWords, timeChangeWords,
+  bandSlot, countedHoursWords, durationWords, fewWords, hoursWords, leftOutWords, noTimeWords, partWords, solutionsLeftOutWords,
+  timeChangeWords,
 } from './durationWords'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
@@ -130,6 +131,14 @@ describe('the tickets without a time', () => {
     ])
     expect(leftOutWords(figure(1, 1), figure(1, 0, 4), inItalian)).toHaveLength(2)
   })
+})
+
+it('the solutions without a time are said by why they have none', () => {
+  expect(solutionsLeftOutWords({ before_history: 0, without_hours: 0 }, english)).toEqual([])
+  expect(solutionsLeftOutWords({ before_history: 1200, without_hours: 0 }, english)).toEqual([
+    'The times of tickets opened before the help desk recorded changes of state are left out: 1,200 of those resolved in this period.',
+  ])
+  expect(solutionsLeftOutWords({ before_history: 1, without_hours: 2 }, inItalian)).toHaveLength(2)
 })
 
 it('a part of the time says its share and its hours', () => {

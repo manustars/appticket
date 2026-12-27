@@ -7,7 +7,8 @@ const FIRST = 10
 /** `all`: what the button that shows every row says, and `first` the one that goes back to the first. `more`: the button, none for a table that is short. */
 export function useFirstRows<Row>(
   rows: Row[],
-  all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics',
+  all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics'
+    | 'statistics.customers.allRequesters' | 'statistics.customers.allAssets',
   first: 'statistics.firstRows' | 'statistics.firstRowsFeminine' = 'statistics.firstRows',
 ): { shown: Row[]; more: ReactNode } {
   const { t } = useI18n()

@@ -61,14 +61,13 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   if (answer.data && answer.data !== last) setLast(answer.data)
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
   const loading = !cannotAsk && answer.data === null && answer.error === null
-  const figures = shown?.tab === tab.id ? shown.figures() : null
-
   const notFound = t('filters.notFound')
   const names = {
     customer: customers.data && (customers.data.find((c) => c.id === shown?.filters.customer)?.name ?? notFound),
     topic: topics.data && topicName(topics.data, shown?.filters.topic, (x) => inLocale(x.path, locale), notFound),
   }
   const href = (change: Partial<StatisticsFilters>) => statisticsHref(tab.id, { ...filters, ...change })
+  const figures = shown?.tab === tab.id ? shown.figures((customer) => href({ customer })) : null
   const narrowed = Boolean(filters.customer || filters.topic || filters.priority || filters.origin)
   // The days the choice of two days starts from: those of the figures shown.
   const days = shown?.period ?? last?.period
