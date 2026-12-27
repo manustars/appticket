@@ -1,17 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  getAsset,
-  getCustomer,
-  listAgents,
-  listAllCustomers,
-  listTopics,
-  type AgentEntry,
-  type CustomerDetail,
-  type CustomerSummary,
-  type TicketState,
-  type TicketSummary,
-  type Topic,
-} from './api/client'
+import type { TicketState, TicketSummary } from './api/client'
 import { CustomerOptions, TopicOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
@@ -26,7 +14,7 @@ import {
   type TicketFilters,
 } from './route'
 import { filtersInForce, isOnSwitch, withoutBarFilters } from './queue'
-import { useLoad } from './useAction'
+import type { FilterChoices } from './useFilterChoices'
 
 /** How long typing pauses before the search is sent. */
 const searchDelay = 300
@@ -78,18 +66,17 @@ function stateChoice(states: TicketState[]): 'all' | 'notClosed' | 'other' {
   return 'other'
 }
 
-const loadCustomers = () => listAllCustomers()
-const loadTopics = () => listTopics()
-
 /**
  * The filters of the queue but whose tickets it shows, which the bench's switch picks: the state,
  * the customer and its site, the topic, the asset an address asks for and the words to search.
- * `onChange` is told the filters to show next.
+ * `onChange` is told the filters to show next; `onReset` that none is left in force, and the button
+ * that did it is gone.
  */
-export function TicketFilterBar({ filters, onChange, onSignedOut }: {
+export function TicketFilterBar({ filters, choices, onChange, onReset }: {
   filters: TicketFilters
+  choices: FilterChoices
   onChange: (filters: TicketFilters) => void
-  onSignedOut: () => void
+  onReset: () => void
 }) {
   const { t } = useI18n()
   // The filters and what to tell of them as they are when a change is made, which for the search
@@ -101,26 +88,10 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
   const setFilters = useCallback((change: Partial<TicketFilters>) => {
     latest.current.onChange({ ...latest.current.filters, ...change })
   }, [])
-  // Agents are named only for an agent's id in the address; the switch needs none.
-  const byAgent = !isOnSwitch(filters.assignee)
-  const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
-  const agents = useLoad<AgentEntry[]>(loadAgents, onSignedOut)
-  const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
-  // A site is picked among the chosen customer's: site names are only unique within a customer.
-  const loadSites = useCallback(
-    () => (filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
-    [filters.customer])
-  const sites = useLoad<CustomerDetail['sites']>(loadSites, onSignedOut)
-  // An asset is named only for an asset's id in the address, which its page and the asset list
-  // link to: the bar has no list of assets to pick from.
-  const loadAsset = useCallback(
-    () => (filters.asset ? getAsset(filters.asset).then((a) => a.name) : Promise.resolve(null)),
-    [filters.asset])
-  const assetName = useLoad<string | null>(loadAsset, onSignedOut)
-  const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
+  const { customers, topics, sites, valueOf } = choices
   const choice = stateChoice(filters.states)
   const reset = withoutBarFilters(filters)
-  const isDefault = !filtersInForce(filters)
+  const isDefault = filtersInForce(filters).length === 0
 
   // The search box keeps what is typed; the address follows once typing pauses.
   const [text, setText] = useState(filters.q)
@@ -139,10 +110,9 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
   }, [setFilters])
 
   // Retired sites keep the tickets closed at them, so they can be picked too, apart from the others.
-  const activeSites = sites.data?.filter((s) => !s.retired_at) ?? []
-  const retiredSites = sites.data?.filter((s) => s.retired_at) ?? []
-  const knownSite = !filters.site || sites.data?.some((s) => s.id === filters.site)
-  const agentName = agents.data?.find((a) => a.id === filters.assignee)?.name
+  const activeSites = sites?.filter((s) => !s.retired_at) ?? []
+  const retiredSites = sites?.filter((s) => s.retired_at) ?? []
+  const knownSite = !filters.site || sites?.some((s) => s.id === filters.site)
 
   return (
     <form className="filters" role="search" aria-label={t('filters.label')}
@@ -158,26 +128,25 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
         <Pill pressed={choice === 'all'} onPress={() => setFilters({ states: allStates })}>
           {t('filters.allStates')}
         </Pill>
-        {choice === 'other' && <Pill pressed>{filters.states.map((s) => t(`state.${s}`)).join(', ')}</Pill>}
+        {choice === 'other' && <Pill pressed>{valueOf('states')}</Pill>}
       </Pills>
-      {byAgent && (
+      {!isOnSwitch(filters.assignee) && (
         <Pills label={t('filters.assignee')}>
           <Pill pressed={false} onPress={() => setFilters({ assignee: '' })}>{t('filters.anyone')}</Pill>
-          <Pill pressed>{agentName ?? filters.assignee}</Pill>
+          <Pill pressed>{valueOf('assignee')}</Pill>
         </Pills>
       )}
       {filters.asset && (
-        // An asset outside the agent's customer access reads as one that does not exist: by its id.
         <Pills label={t('filters.asset')}>
           <Pill pressed={false} onPress={() => setFilters({ asset: '' })}>{t('filters.anyAsset')}</Pill>
-          <Pill pressed>{assetName.data ?? (assetName.error ? filters.asset : '…')}</Pill>
+          <Pill pressed>{valueOf('asset')}</Pill>
         </Pills>
       )}
       <label>
         {t('filters.customer')}
         <select value={filters.customer} onChange={(e) => setFilters({ customer: e.target.value, site: '' })}>
           <option value="">{t('filters.allCustomers')}</option>
-          <CustomerOptions list={customers.data} chosen={filters.customer} unknown={filters.customer} />
+          <CustomerOptions list={customers} chosen={filters.customer} unknown={t('filters.notFound')} />
         </select>
       </label>
       {(filters.customer || filters.site) && (
@@ -191,7 +160,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
                 {retiredSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </optgroup>
             )}
-            {!knownSite && sites.data && <option value={filters.site}>{filters.site}</option>}
+            {!knownSite && sites && <option value={filters.site}>{valueOf('site')}</option>}
           </select>
         </label>
       )}
@@ -199,7 +168,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
         {t('filters.topic')}
         <select value={filters.topic} onChange={(e) => setFilters({ topic: e.target.value })}>
           <option value="">{t('filters.allTopics')}</option>
-          <TopicOptions list={topics.data} chosen={filters.topic} unknown={filters.topic} />
+          <TopicOptions list={topics} chosen={filters.topic} unknown={t('filters.notFound')} />
         </select>
       </label>
       <label className="search">
@@ -211,6 +180,7 @@ export function TicketFilterBar({ filters, onChange, onSignedOut }: {
         <button type="button" className="quiet" onClick={() => {
           clearTimeout(timer.current)
           onChange(reset)
+          onReset()
         }}>{t('filters.reset')}</button>
       )}
     </form>

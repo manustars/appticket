@@ -2775,6 +2775,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/my-open-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The number of Open tickets assigned to the signed-in agent, within their customer access: all
+         *     of them, where the ticket list ends each page at 200, and with no add-on to wait for.
+         */
+        get: operations["my_open_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{number}": {
         parameters: {
             query?: never;
@@ -4796,6 +4816,11 @@ export interface components {
              * @description How many asset and service links were removed because they did not fit the new customer.
              */
             unlinked: number;
+        };
+        /** @description How many tickets wait for the signed-in agent. */
+        MyOpenCount: {
+            /** Format: int64 */
+            open: number;
         };
         /** @description An external reference as add-ons read it: a name in a system, without the core's id. */
         NameInSystem: {
@@ -13506,6 +13531,33 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    my_open_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyOpenCount"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

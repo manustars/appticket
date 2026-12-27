@@ -443,7 +443,7 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
         <p className="empty">{t('customer.noDomains')}</p>
       ) : (
         // Each domain a pill; its cross, named for screen readers and under the pointer, removes it.
-        <ul className="chips domain-pills">
+        <ul className="chips cross-pills">
           {c.domains.map((d) => (
             <li key={d}>
               {d}

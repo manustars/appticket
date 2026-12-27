@@ -295,6 +295,11 @@ export async function listBenchPage(
   return { rows: (await response.json()) as TicketSummary[], next: response.headers.get('hd-next-cursor') }
 }
 
+/** How many Open tickets are assigned to the signed-in agent: all of them, however many. */
+export async function countMyOpenTickets(ownRefresh: OwnRefresh = false): Promise<number> {
+  return (await json<Schemas['MyOpenCount']>('GET', '/api/tickets/my-open-count', undefined, { ownRefresh })).open
+}
+
 /** `path` with the parts of `query` that are set as its query string, if any. */
 function withQuery(path: string, query: Readonly<Record<string, string | undefined>>): string {
   const params = new URLSearchParams()

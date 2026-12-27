@@ -1,6 +1,6 @@
 // A count box: a number under what it counts, with a line under it if any, in a row of them
 // (.count-boxes in index.css). One that narrows what is shown below it is a button, pressed while it
-// does.
+// does; one that leads to what it counts is a link.
 import type { ReactNode } from 'react'
 
 interface Props {
@@ -21,9 +21,11 @@ interface Props {
   onPress?: () => void
   pressed?: boolean
   disabled?: boolean
+  /** The page of what is counted, which makes the box a link to it. */
+  href?: string
 }
 
-export function CountBox({ label, value, line, tone, empty = false, onPress, pressed = false, disabled = false }: Props) {
+export function CountBox({ label, value, line, tone, empty = false, onPress, pressed = false, disabled = false, href }: Props) {
   const classes = ['count-box', !empty && tone, empty && 'none'].filter(Boolean).join(' ')
   const content = (
     <>
@@ -32,6 +34,7 @@ export function CountBox({ label, value, line, tone, empty = false, onPress, pre
       {line && <span className="count-line">{line}</span>}
     </>
   )
+  if (href) return <a className={classes} href={href}>{content}</a>
   if (!onPress) return <div className={classes}>{content}</div>
   return (
     <button type="button" className={classes} aria-pressed={pressed} disabled={disabled} onClick={onPress}>
