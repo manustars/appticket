@@ -34,3 +34,11 @@ export function chainTo(topics: readonly PickableTopic[], id: string): PickableT
   }
   return null
 }
+
+/** What requesters get of a topic: it is `shown`, `hidden` by its own mark, or hidden with a topic above it. */
+export type RequesterSight = 'shown' | 'hidden' | 'hiddenAbove'
+
+export function sightOf(topic: Pick<Topic, 'seen_by_requesters' | 'requesters_see'>): RequesterSight {
+  if (!topic.seen_by_requesters) return 'hidden'
+  return topic.requesters_see ? 'shown' : 'hiddenAbove'
+}

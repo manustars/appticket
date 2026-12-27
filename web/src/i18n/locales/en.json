@@ -1082,6 +1082,7 @@
   "topics.hideNamed": "Hide {name} from requesters",
   "topics.show": "Show to requesters",
   "topics.showNamed": "Show {name} to requesters",
+  "topics.shown": "Visible to requesters",
   "topics.hidden": "Hidden from requesters",
   "topics.hiddenAbove": "Hidden with the topic above",
   "topics.retire": "Retire",
