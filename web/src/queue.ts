@@ -1,7 +1,7 @@
 // What the bench's queue says, apart from how it is drawn (Bench.tsx): the groups its rows go in,
-// how a page of rows joins those already read, which ticket is open beside it, the count above its
-// groups, the words for how long a ticket has waited, since when it waits and when it was resolved,
-// in the agent's language, and which of its filters are in force.
+// how a page of rows joins those already read, which ticket is open beside it, which of its filters
+// are in force, what it says when it is empty, and the words for how long a ticket has waited, since
+// when it waits and when it was resolved, in the agent's language.
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import { shortTime } from './dates'
 import { formattingLocale, type Locale } from './i18n/locale'
@@ -121,16 +121,6 @@ export function chooseOpen(
   return next.ticket === held.ticket && next.chosenFor === held.chosenFor ? held : next
 }
 
-/**
- * What the line above the groups counts, of the tickets the list gives for the queue's filters: how
- * many are not closed, and how many of those are unassigned (a closed ticket is no work left,
- * assigned or not).
- */
-export function countsOf(tickets: readonly TicketSummary[]): { notClosed: number; unassigned: number } {
-  const left = tickets.filter((ticket) => ticket.state !== 'closed')
-  return { notClosed: left.length, unassigned: left.filter((ticket) => !ticket.assignee_name).length }
-}
-
 /** Whose tickets the bench's switch picks, in its order: the agent's, nobody's, anyone's. */
 export const switchChoices = ['me', 'none', ''] as const
 
@@ -145,21 +135,55 @@ export function withoutBarFilters(filters: TicketFilters): TicketFilters {
   return { ...defaultFilters, assignee: isOnSwitch(filters.assignee) ? filters.assignee : '' }
 }
 
-/**
- * How many of the filter bar's filters narrow the queue: the states, when they are not those of the
- * list as it opens, the customer, its site, the topic, the asset, the words searched and another
- * agent's tickets, each counted once.
- */
-export function filtersInForceCount(filters: TicketFilters): number {
-  const none = withoutBarFilters(filters)
-  const states = ticketsHref({ ...none, states: filters.states }) !== ticketsHref(none)
-  const others = (['assignee', 'customer', 'site', 'asset', 'topic', 'q'] as const)
-    .filter((name) => filters[name] !== none[name])
-  return (states ? 1 : 0) + others.length
+/** One of the filter bar's filters, by the name of what it narrows. */
+export type FilterName = keyof TicketFilters
+
+/** A filter in force, and the filters left once it is removed. */
+export interface FilterInForce {
+  name: FilterName
+  without: TicketFilters
 }
 
-/** Whether one of the filter bar's filters narrows the queue. */
-export const filtersInForce = (filters: TicketFilters) => filtersInForceCount(filters) > 0
+/**
+ * The filter bar's filters that narrow the queue, in the bar's order: the states, when they are not
+ * those of the list as it opens, another agent's tickets, the asset, the customer, its site, the
+ * topic and the words searched. Removing a customer removes its site too, which is picked among the
+ * customer's.
+ */
+export function filtersInForce(filters: TicketFilters): FilterInForce[] {
+  const none = withoutBarFilters(filters)
+  const names = (['assignee', 'asset', 'customer', 'site', 'topic', 'q'] as const)
+    .filter((name) => filters[name] !== none[name])
+  const states = ticketsHref({ ...none, states: filters.states }) !== ticketsHref(none)
+  return [
+    ...(states ? [{ name: 'states' as const, without: { ...filters, states: none.states } }] : []),
+    ...names.map((name) => ({
+      name,
+      without: { ...filters, [name]: none[name], ...(name === 'customer' && { site: none.site }) },
+    })),
+  ]
+}
+
+/**
+ * What a queue without a ticket says to do next: where to look for each position of the switch, and
+ * to remove a filter while some are in force, with where the closed tickets are when they are left
+ * out of everyone's.
+ */
+export function emptyWords(filters: TicketFilters, t: I18n['t']): string {
+  const unassigned = t('bench.unassigned')
+  const everyones = t('bench.everyones')
+  // Where the state of the closed tickets is picked.
+  const past = { all: t('filters.allStates'), filters: t('bench.filters') }
+  const narrowed = filtersInForce(filters).length > 0
+  if (filters.assignee === 'me') {
+    return narrowed ? t('bench.empty.mineFiltered', { everyones }) : t('bench.empty.mine', { unassigned })
+  }
+  if (filters.assignee === 'none') {
+    return narrowed ? t('bench.empty.unassignedFiltered', { everyones }) : t('bench.empty.unassigned', { everyones })
+  }
+  if (!narrowed) return t('bench.empty.everyones', past)
+  return filters.states.includes('closed') ? t('bench.empty.filtered') : t('bench.empty.filteredNotClosed', past)
+}
 
 /** What the queue and the open ticket's page both know of a ticket's turn. */
 type Turn = Pick<TicketSummary, 'state' | 'turn_since'>

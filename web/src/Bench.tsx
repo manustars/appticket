@@ -1,24 +1,29 @@
 // The bench: the Tickets section. The queue on the left, in its groups, and the open ticket beside
 // it, so that an agent answers one ticket after another without leaving the page (.bench in
 // index.css).
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Refused, type TicketState, type TicketSummary } from './api/client'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { countMyOpenTickets, Refused, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
+import { CountBox } from './CountBox'
 import {
-  chooseOpen, countsOf, filtersInForceCount, groupRows, isLongWait, rowWhen, switchChoices, type Group, type OpenTicket,
+  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, rowWhen, switchChoices,
+  type FilterInForce, type FilterName, type Group, type OpenTicket,
 } from './queue'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { NewTicket } from './NewTicket'
 import { PageHeadSlot } from './pageHeadSlot'
-import { ticketHref, type TicketFilters } from './route'
+import { inboxHref, ticketHref, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { Tag } from './Tag'
 import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
+import { useLoad } from './useAction'
+import { useFilterChoices, type FilterChoices } from './useFilterChoices'
 import { useNow } from './useNow'
+import { usePoll } from './usePoll'
 import { useQueue } from './useQueue'
 
 /** The window is too narrow for the queue and the ticket side by side (index.css). */
@@ -42,21 +47,21 @@ interface Props {
   number: number | null
   /** The address of the list with these filters: the way back from the ticket in a narrow window. */
   listHref: string
-  /**
-   * The tickets the list gives for these filters, at most 200, as the desk reads them for the bar's
-   * count; null until it has them for these very filters. The line above the groups counts them.
-   */
-  tickets: TicketSummary[] | null
+  /** How many messages wait in the inbox, as the bar says it; null while not known. */
+  inbox: number | null
   onFilters: (filters: TicketFilters) => void
   /** A ticket changed: what else shows tickets reads them again. */
   onChanged: () => void
   onSignedOut: () => void
 }
 
-export function Bench({ filters, number, listHref, tickets, onFilters, onChanged, onSignedOut }: Props) {
+export function Bench({ filters, number, listHref, inbox, onFilters, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   // Opening tickets by hand is a permission of its own; reading the queue is not.
   const canOpen = useSession().can('tickets.open')
+  // Whatever the queue shows, how many tickets wait for the agent themself.
+  const mine = useLoad(countMyOpenTickets, onSignedOut)
+  usePoll(mine.reload)
   const queue = useQueue(filters, onSignedOut)
   const { readings, refresh, put } = queue
   // Every wait on the queue is counted from the same instant, a minute at a time.
@@ -64,17 +69,18 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   const groups = useMemo(() => groupRows(readings ?? {}, filters.states, now), [readings, filters.states, now])
   const narrow = useNarrow()
   const [opening, setOpening] = useState(false)
-  // Whether the filter bar is in sight: as the agent left it, and opened when a filter comes into
-  // force, as with an address that asks for one. Closed, its summary says how many are in force.
-  const inForceCount = filtersInForceCount(filters)
-  const inForce = inForceCount > 0
-  const [filtersOpen, setFiltersOpen] = useState(inForce)
-  const [wasInForce, setWasInForce] = useState(inForce)
-  if (wasInForce !== inForce) {
-    setWasInForce(inForce)
-    if (inForce) setFiltersOpen(true)
+  const choices = useFilterChoices(filters, onSignedOut)
+  // Closed until the agent opens it: the pills under it say which filters are in force.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filtersButton = useRef<HTMLButtonElement>(null)
+  const filtersId = useId()
+  const closeOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !filtersOpen || e.nativeEvent.isComposing) return
+    // Escape would also empty the search field in some browsers.
+    e.preventDefault()
+    setFiltersOpen(false)
+    filtersButton.current?.focus()
   }
-  const counts = useMemo(() => tickets && countsOf(tickets), [tickets])
 
   // Which ticket is open beside the queue (chooseOpen in queue.ts): the address's, or the first row
   // of the first group, chosen once when the queue answers.
@@ -88,35 +94,53 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
   // as a draft when it goes, and comes back with it.
   const open = number ?? (narrow ? null : chosen.ticket)
 
+  const recount = mine.reload
   const changed = useCallback(() => {
     refresh()
+    void recount()
     onChanged()
-  }, [refresh, onChanged])
+  }, [refresh, recount, onChanged])
   // Held in state, not a ref: the ticket draws its head once the element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const openRow = groups.flatMap((group) => group.rows).find((row) => row.number === open) ?? null
   const empty = readings !== null && groups.every((group) => group.rows.length === 0)
+
+  // How many rows the queue answered with for these filters, told to screen readers once for each
+  // change of them: not again at every refresh, nor when a group is read on.
+  const [told, setTold] = useState<{ listHref: string; count: number; more: boolean } | null>(null)
+  if (readings === null ? told !== null : told?.listHref !== listHref) {
+    setTold(readings && {
+      listHref,
+      count: groups.reduce((count, group) => count + group.rows.length, 0),
+      more: groups.some((group) => group.more !== null),
+    })
+  }
 
   return (
     <div className={`bench ${number === null ? 'on-queue' : 'on-ticket'}`}>
       <section className="bench-queue" aria-label={t('bench.queue')}>
         {/* The ticket's title is the page's heading; without a ticket, the section's name is. */}
         {open === null && <h1 className="visually-hidden">{t('desk.tickets')}</h1>}
-        <div className="bench-tools">
+        <BenchTop mine={mine.data} inbox={inbox} />
+        <div className="bench-tools" onKeyDown={closeOnEscape}>
           <Segmented<string> label={t('bench.whose')} value={filters.assignee}
             segments={switchChoices.map((value) => ({ value, label: t(whoseLabel[value]) }))}
             onChange={(assignee) => onFilters({ ...filters, assignee })} />
+          <button type="button" ref={filtersButton} aria-expanded={filtersOpen} aria-controls={filtersId}
+            onClick={() => setFiltersOpen(!filtersOpen)}>{t('bench.filters')}</button>
           {canOpen && !opening && (
             <button type="button" className="new-ticket" onClick={() => setOpening(true)}>{t('tickets.new')}</button>
           )}
         </div>
-        {/* The browser opens and closes it, and the bench follows, so that what it holds is what
-            the element shows. The summary says how many filters are in force: closed, the control
-            never hides that the queue is narrowed. */}
-        <details className="bench-filters" open={filtersOpen} onToggle={(e) => setFiltersOpen(e.currentTarget.open)}>
-          <summary>{inForce ? t('bench.filtersInForce', { count: inForceCount }) : t('bench.filters')}</summary>
-          <TicketFilterBar filters={filters} onChange={onFilters} onSignedOut={onSignedOut} />
-        </details>
+        {/* In the queue's own flow, and closed by its button or Escape only: closing it on a click
+            elsewhere would move a row from under the pointer that presses it. Closed, it is kept
+            out of sight, so that words typed a moment before are still searched. */}
+        <div className="bench-filters" id={filtersId} hidden={!filtersOpen} onKeyDown={closeOnEscape}>
+          <TicketFilterBar filters={filters} choices={choices} onChange={onFilters}
+            onReset={() => filtersButton.current?.focus()} />
+        </div>
+        <FiltersInForce filters={filtersInForce(filters)} choices={choices} onFilters={onFilters}
+          onNoneLeft={() => filtersButton.current?.focus()} />
         {canOpen && opening && (
           // A customer picked in the filter is the likely one for the new ticket.
           // Once it has opened its ticket the form has done its work, and the queue and what else
@@ -131,17 +155,10 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
           </p>
         )}
         {readings === null && queue.error === null && <p className="empty">{t('bench.loading')}</p>}
-        {empty && <p className="empty">{inForce || filters.assignee ? t('tickets.noMatch') : t('tickets.empty')}</p>}
-        {/* What the list counted under its title, until the bench has its boxes: with the groups,
-            not under the words of a queue still loading or empty. */}
-        {counts && readings !== null && !empty && (
-          <p className="bench-count">
-            {t('tickets.countLine', {
-              notClosed: t('tickets.notClosedCount', { count: counts.notClosed }),
-              unassigned: t('tickets.unassignedCount', { count: counts.unassigned }),
-            })}
-          </p>
-        )}
+        {empty && <p className="empty">{emptyWords(filters, t)}</p>}
+        <p className="visually-hidden" role="status">
+          {told && t(told.more ? 'bench.shownOrMore' : 'bench.shown', { count: told.count })}
+        </p>
         {readings !== null && !empty && groups.map((group) => (
           // The agent's own tickets need not say whose they are on every row.
           <QueueGroup key={group.name} group={group} open={open} withAssignee={filters.assignee !== 'me'}
@@ -166,6 +183,81 @@ export function Bench({ filters, number, listHref, tickets, onFilters, onChanged
 
 /** The words of each position of the switch. */
 const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.everyones' } as const
+
+/**
+ * The top of the queue: the line that greets the agent and says how many Open tickets are assigned
+ * to them, the box that counts them and, for who sorts the inbox, the one that counts the messages
+ * waiting there and leads to it. A count is null while it is not known.
+ */
+function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }) {
+  const { t, formatNumber } = useI18n()
+  const { agent, can } = useSession()
+  const box = (count: number | null) => ({
+    value: count === null ? '…' : formatNumber(count), tone: 'warn' as const, empty: !count,
+  })
+  return (
+    <>
+      <p className="bench-hello">
+        {t('bench.hello', { name: agent.name })}
+        {mine !== null && ' '}
+        {mine !== null && (mine === 0 ? t('bench.noneOpen') : t('bench.yourOpen', { count: mine }))}
+      </p>
+      <div className="count-boxes">
+        <CountBox label={t('bench.box.mine')} {...box(mine)} />
+        {can('inbox.triage') && <CountBox label={t('bench.box.inbox')} {...box(inbox)} href={inboxHref} />}
+      </div>
+    </>
+  )
+}
+
+/**
+ * The filters in force, each a pill whose cross removes it. The focus then goes to the cross that
+ * takes its place, or to the last one; with none left, `onNoneLeft` says so.
+ */
+function FiltersInForce({ filters, choices, onFilters, onNoneLeft }: {
+  filters: FilterInForce[]
+  choices: FilterChoices
+  onFilters: (filters: TicketFilters) => void
+  onNoneLeft: () => void
+}) {
+  const { t } = useI18n()
+  const list = useRef<HTMLUListElement>(null)
+  /** The filter whose cross was pressed, and its place, until it is gone. */
+  const removed = useRef<{ name: FilterName; place: number } | null>(null)
+  useEffect(() => {
+    if (!removed.current || filters.some(({ name }) => name === removed.current?.name)) return
+    const { place } = removed.current
+    removed.current = null
+    const crosses = list.current?.querySelectorAll('button')
+    if (crosses?.length) crosses[Math.min(place, crosses.length - 1)].focus()
+    else onNoneLeft()
+  }, [filters, onNoneLeft])
+
+  if (filters.length === 0) return null
+  return (
+    <ul className="chips cross-pills" aria-label={t('bench.inForce')} ref={list}>
+      {filters.map(({ name, without }, place) => {
+        const filter = t('bench.inForce.filter', { filter: t(filterLabel[name]), value: choices.valueOf(name) })
+        const remove = t('bench.inForce.remove', { filter })
+        return (
+          <li key={name}>
+            {filter}
+            <button type="button" aria-label={remove} title={remove}
+              onClick={() => { removed.current = { name, place }; onFilters(without) }}>
+              <span aria-hidden="true">×</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** The name of each filter, as the filter bar has it. */
+const filterLabel = {
+  states: 'filters.state', assignee: 'filters.assignee', asset: 'filters.asset', customer: 'filters.customer',
+  site: 'filters.site', topic: 'filters.topic', q: 'filters.search',
+} as const
 
 /** A group of the queue: its name, how many rows it has as far as it is read, and the rows. */
 function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {

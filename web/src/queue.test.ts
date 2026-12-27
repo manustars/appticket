@@ -1,13 +1,14 @@
 // What the bench's queue says: the groups its rows go in, how a page joins the rows read, which
-// ticket is open beside it, the count above its groups, the positions of its switch, which filters
-// are in force, and the words of a row for its time, in English and in Italian.
+// ticket is open beside it, the positions of its switch, which filters are in force and what is left
+// without each, what an empty queue says, and the words of a row for its time, in English and in
+// Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  chooseOpen, countsOf, filtersInForce, filtersInForceCount, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
+  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, rowWhen, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
   withoutBarFilters, withPage, withTicket, type Readings,
 } from './queue'
-import { parseRoute, type TicketFilters } from './route'
+import { parseRoute, ticketsHref, type TicketFilters } from './route'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
@@ -431,17 +432,6 @@ describe('the ticket open beside the queue', () => {
   })
 })
 
-describe('the count above the groups', () => {
-  it('counts the tickets not closed and, among them, the unassigned ones', () => {
-    const tickets = [
-      row(1, 'open'), { ...row(2, 'open'), assignee_name: 'Ada Reed' }, row(3, 'waiting'),
-      { ...row(4, 'resolved'), assignee_name: 'Ada Reed' }, row(5, 'closed'),
-    ]
-    expect(countsOf(tickets)).toEqual({ notClosed: 4, unassigned: 2 })
-    expect(countsOf([])).toEqual({ notClosed: 0, unassigned: 0 })
-  })
-})
-
 describe("the bench's switch", () => {
   it('picks the agent, nobody or anyone; another agent comes only from an address', () => {
     expect([...switchChoices]).toEqual(['me', 'none', ''])
@@ -452,29 +442,85 @@ describe("the bench's switch", () => {
 
 describe("the filter bar's filters", () => {
   const none = parseFilters('')
+  /** The filters in force for an address, by name. */
+  const named = (search: string) => filtersInForce(parseFilters(search)).map(({ name }) => name)
+  /** The address of the list once the filter `name` is removed from the one asked for. */
+  const without = (search: string, name: string) => {
+    const filter = filtersInForce(parseFilters(search)).find((filter) => filter.name === name)
+    return filter && ticketsHref(filter.without)
+  }
+
   it('are not in force for the list as it opens, whoever its tickets are switched to', () => {
-    expect(filtersInForce(none)).toBe(false)
-    expect(filtersInForce({ ...none, assignee: 'me' })).toBe(false)
-    expect(filtersInForce({ ...none, assignee: 'none' })).toBe(false)
+    expect(named('')).toEqual([])
+    expect(named('assignee=me')).toEqual([])
+    expect(named('assignee=none')).toEqual([])
   })
 
-  it('are in force with a state, a customer, a search or an agent an address asks for', () => {
-    expect(filtersInForce(parseFilters('state=all'))).toBe(true)
-    expect(filtersInForce(parseFilters('customer=c1&assignee=me'))).toBe(true)
-    expect(filtersInForce(parseFilters('q=printer'))).toBe(true)
-    expect(filtersInForce(parseFilters('assignee=a1'))).toBe(true)
+  it('are in force one by one, in the order of the bar', () => {
+    expect(named('state=all')).toEqual(['states'])
+    expect(named('state=all&customer=c1&site=s1&q=printer&assignee=none')).toEqual(['states', 'customer', 'site', 'q'])
+    expect(named('assignee=a1&topic=t1&asset=x1')).toEqual(['assignee', 'asset', 'topic'])
   })
 
-  it('are counted one by one', () => {
-    expect(filtersInForceCount(none)).toBe(0)
-    expect(filtersInForceCount({ ...none, assignee: 'me' })).toBe(0)
-    expect(filtersInForceCount(parseFilters('state=all'))).toBe(1)
-    expect(filtersInForceCount(parseFilters('state=all&customer=c1&site=s1&q=printer&assignee=none'))).toBe(4)
-    expect(filtersInForceCount(parseFilters('assignee=a1&topic=t1&asset=x1'))).toBe(3)
+  it('are removed alone, the others and the switch staying as they are', () => {
+    const asked = 'state=all&assignee=me&customer=c1&q=printer'
+    expect(without(asked, 'states')).toBe('#/tickets?assignee=me&customer=c1&q=printer')
+    expect(without(asked, 'q')).toBe('#/tickets?state=all&assignee=me&customer=c1')
+    expect(without('asset=x1', 'asset')).toBe('#/tickets')
+    expect(without('assignee=a1&topic=t1', 'assignee')).toBe('#/tickets?topic=t1')
+  })
+
+  it('lose the site with its customer, and not the customer with the site', () => {
+    expect(without('customer=c1&site=s1', 'customer')).toBe('#/tickets')
+    expect(without('customer=c1&site=s1', 'site')).toBe('#/tickets?customer=c1')
   })
 
   it('go without moving the switch, and with the agent an address asked for', () => {
     expect(withoutBarFilters(parseFilters('state=all&customer=c1&assignee=none'))).toEqual({ ...none, assignee: 'none' })
     expect(withoutBarFilters(parseFilters('assignee=a1&q=printer'))).toEqual(none)
+  })
+})
+
+describe('what an empty queue says', () => {
+  const says = (search: string) => {
+    const { en, it } = words()
+    return [emptyWords(parseFilters(search), en), emptyWords(parseFilters(search), it)]
+  }
+
+  it('is where to go next, for each position of the switch', () => {
+    expect(says('assignee=me')).toEqual([
+      'You have no tickets to work on. Take one from Unassigned.',
+      'Non hai ticket da seguire. Prendine uno da Non assegnati.',
+    ])
+    expect(says('assignee=none')).toEqual([
+      'Every ticket is assigned. See who has them under Everyone\'s.',
+      'Tutti i ticket sono assegnati. Guarda chi li ha in Tutti.',
+    ])
+    expect(says('')).toEqual([
+      'No tickets to work on. New ones show here as they arrive; for past ones, pick All as the state in Filters.',
+      'Nessun ticket da seguire. I nuovi compaiono qui quando arrivano; per quelli passati scegli Tutti come stato in Filtri.',
+    ])
+  })
+
+  it('is to remove a filter, or to look among more tickets, when filters are in force', () => {
+    expect(says('assignee=me&customer=c1')).toEqual([
+      'None of your tickets match these filters. Remove one, or look under Everyone\'s.',
+      'Nessuno dei tuoi ticket corrisponde a questi filtri. Togline uno, o guarda in Tutti.',
+    ])
+    expect(says('assignee=none&q=printer')).toEqual([
+      'No unassigned tickets match these filters. Remove one, or look under Everyone\'s.',
+      'Nessun ticket non assegnato corrisponde a questi filtri. Togline uno, o guarda in Tutti.',
+    ])
+    expect(says('state=all&asset=x1')).toEqual([
+      'No tickets match these filters. Remove one to see more.',
+      'Nessun ticket corrisponde a questi filtri. Togline uno per vederne altri.',
+    ])
+  })
+
+  it('names the closed tickets where the filters leave them out', () => {
+    expect(says('customer=c1')).toEqual([
+      'No tickets match these filters. Remove one to see more, or pick All as the state in Filters to see closed ones.',
+      'Nessun ticket corrisponde a questi filtri. Togline uno per vederne altri, o scegli Tutti come stato in Filtri per vedere i chiusi.',
+    ])
   })
 })

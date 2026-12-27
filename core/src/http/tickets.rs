@@ -28,6 +28,7 @@ use crate::waiting::{NewState, WaitingReason, agreed_date_as_written};
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_tickets, open_ticket))
+        .routes(routes!(my_open_count))
         .routes(routes!(get_ticket))
         .routes(routes!(get_history))
         .routes(routes!(add_note))
@@ -603,6 +604,32 @@ async fn list_tickets(
         ticket.topic = ticket.topic_id.and_then(|id| topics.get(&id).cloned());
     }
     Ok((headers, Json(tickets)))
+}
+
+/// How many tickets wait for the signed-in agent.
+#[derive(Serialize, ToSchema)]
+struct MyOpenCount {
+    open: i64,
+}
+
+/// The number of Open tickets assigned to the signed-in agent, within their customer access: all
+/// of them, where the ticket list ends each page at 200, and with no add-on to wait for.
+#[utoipa::path(get, path = "/api/tickets/my-open-count", tag = "tickets",
+    responses((status = OK, body = MyOpenCount), (status = UNAUTHORIZED, body = Problem)))]
+async fn my_open_count(
+    State(state): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<MyOpenCount>, ApiError> {
+    let open = sqlx::query_scalar(
+        "SELECT count(*) FROM tickets
+         WHERE state = 'open' AND assignee_id = $1
+           AND ($2::uuid[] IS NULL OR customer_id = ANY($2))",
+    )
+    .bind(agent.id)
+    .bind(agent.customer_access.narrowing())
+    .fetch_one(&state.db)
+    .await?;
+    Ok(Json(MyOpenCount { open }))
 }
 
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the

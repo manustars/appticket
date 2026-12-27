@@ -42,6 +42,7 @@ mod link_by_hand;
 mod link_proposals_by_hardware_uuid;
 mod live_details;
 mod moves_within_access;
+mod my_open_count;
 mod name_lists;
 mod own_pages;
 mod own_password;

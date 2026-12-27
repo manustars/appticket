@@ -286,11 +286,9 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     if (onList) replace(ticketsHref(next))
     else setFilters(next)
   }, [onList])
-  // The tickets the bar counts, and the line above the bench's groups: those of the bench's filters,
-  // as the list gives them, at most 200. The bench reads its queue by itself, in pages (useQueue.ts).
+  // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
+  // The bench reads its queue by itself, in pages (useQueue.ts).
   const [tickets, setTickets] = useState<TicketSummary[] | null>(null)
-  // The address of the list `tickets` was read for: the bench counts them only for its own filters.
-  const [ticketsOf, setTicketsOf] = useState<string | null>(null)
   const [inbox, setInbox] = useState<InboxMessage[] | null>(null)
   const [inboxFailed, setInboxFailed] = useState(false)
   const { leave, refused: signOutRefused } = useSignOut(signOut, onLeft)
@@ -305,10 +303,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     // Each is shown when it answers: the ticket list may wait for an add-on that says nothing, and
     // the inbox must not wait with it.
     const list = listTickets(ticketQuery(filters), ownRefresh).then((tickets) => {
-      if (mine === latest.current) {
-        setTickets(tickets)
-        setTicketsOf(ticketsHref(filters))
-      }
+      if (mine === latest.current) setTickets(tickets)
     }, (error: unknown) => {
       if (error instanceof Unauthorized) onSignedOut()
       // A refused filter counts nothing, and the bench shows the core's words; a list that could
@@ -385,7 +380,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 // The list's address and a ticket's are the same bench: going from one to the other
                 // keeps the queue as it is read and the ticket as it is open.
                 <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
-                  tickets={ticketsOf === listHref ? tickets : null} onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
+                  inbox={inbox?.length ?? null} onFilters={changeFilters} onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>
           </main>

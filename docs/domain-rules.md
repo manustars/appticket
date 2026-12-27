@@ -329,6 +329,9 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   by the longest wait, then resolved ones by the latest, then closed ones by the latest. Every
   page is narrowed to the agent's customer access and to the filters asked with it, whatever the
   page before was. A ticket that does not change while the list is read comes once.
+- The Open tickets assigned to the agent, which the bench tells them, are counted whole, not up to
+  a page, and within their customer access: a ticket still assigned to them of a customer they no
+  longer reach does not count.
 - Read one state at a time in the order of the bench, as the bench reads it, the open tickets and
   the waiting ones are read forwards: a turn that changes moves its ticket further on, never back,
   so that no ticket already among them is missed. A ticket whose turn starts now, by a change of

@@ -8647,6 +8647,35 @@
         }
       }
     },
+    "/api/tickets/my-open-count": {
+      "get": {
+        "tags": [
+          "tickets"
+        ],
+        "summary": "The number of Open tickets assigned to the signed-in agent, within their customer access: all\nof them, where the ticket list ends each page at 200, and with no add-on to wait for.",
+        "operationId": "my_open_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOpenCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tickets/{number}": {
       "get": {
         "tags": [
@@ -14148,6 +14177,19 @@
             "type": "integer",
             "format": "int64",
             "description": "How many asset and service links were removed because they did not fit the new customer."
+          }
+        }
+      },
+      "MyOpenCount": {
+        "type": "object",
+        "description": "How many tickets wait for the signed-in agent.",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

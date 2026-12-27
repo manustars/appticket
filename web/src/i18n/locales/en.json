@@ -198,8 +198,6 @@
   "customer.helpDesk": "{name} (help desk)",
   "customer.choose": "Choose a customer…",
   "customer.loading": "Loading customers…",
-  "tickets.empty": "No tickets yet.",
-  "tickets.noMatch": "No tickets match these filters.",
   "tickets.new": "New ticket",
   "tickets.number": "#",
   "tickets.title": "Title",
@@ -210,25 +208,35 @@
   "tickets.priority": "Priority",
   "tickets.topic": "Topic",
   "tickets.updated": "Updated",
-  "tickets.countLine": "{notClosed}, {unassigned}",
-  "tickets.notClosedCount": {
-    "one": "{count} not closed",
-    "other": "{count} not closed"
-  },
-  "tickets.unassignedCount": {
-    "one": "{count} unassigned",
-    "other": "{count} unassigned"
-  },
   "bench.queue": "Queue",
   "bench.whose": "Whose tickets",
   "bench.mine": "My tickets",
   "bench.unassigned": "Unassigned",
   "bench.everyones": "Everyone's",
   "bench.filters": "Filters",
-  "bench.filtersInForce": {
-    "one": "Filters: {count} in force",
-    "other": "Filters: {count} in force"
+  "bench.inForce": "Filters in force",
+  "bench.inForce.filter": "{filter}: {value}",
+  "bench.inForce.remove": "Remove the filter {filter}",
+  "bench.hello": "Hello, {name}.",
+  "bench.yourOpen": {
+    "one": "You have {count} open ticket.",
+    "other": "You have {count} open tickets."
   },
+  "bench.noneOpen": "You have no open tickets.",
+  "bench.box.mine": "Your open tickets",
+  "bench.box.inbox": "Messages in the inbox",
+  "bench.shown": {
+    "one": "{count} ticket in the queue",
+    "other": "{count} tickets in the queue"
+  },
+  "bench.shownOrMore": "{count} or more tickets in the queue",
+  "bench.empty.mine": "You have no tickets to work on. Take one from {unassigned}.",
+  "bench.empty.mineFiltered": "None of your tickets match these filters. Remove one, or look under {everyones}.",
+  "bench.empty.unassigned": "Every ticket is assigned. See who has them under {everyones}.",
+  "bench.empty.unassignedFiltered": "No unassigned tickets match these filters. Remove one, or look under {everyones}.",
+  "bench.empty.everyones": "No tickets to work on. New ones show here as they arrive; for past ones, pick {all} as the state in {filters}.",
+  "bench.empty.filtered": "No tickets match these filters. Remove one to see more.",
+  "bench.empty.filteredNotClosed": "No tickets match these filters. Remove one to see more, or pick {all} as the state in {filters} to see closed ones.",
   "bench.group.open": "Waiting for you",
   "bench.group.waiting": "Waiting",
   "bench.group.resolved": "Resolved in the last 7 days",
@@ -292,6 +300,7 @@
   "filters.retiredTopics": "Retired",
   "filters.search": "Search",
   "filters.searchPlaceholder": "Title, requester, customer or #number",
+  "filters.notFound": "not found",
   "filters.reset": "Reset filters",
   "ticket.back": "← Tickets",
   "ticket.details": "Details",

@@ -199,8 +199,6 @@ export interface Messages {
   "customer.helpDesk": { plural: false; placeholders: "name"; tags: never }
   "customer.choose": { plural: false; placeholders: never; tags: never }
   "customer.loading": { plural: false; placeholders: never; tags: never }
-  "tickets.empty": { plural: false; placeholders: never; tags: never }
-  "tickets.noMatch": { plural: false; placeholders: never; tags: never }
   "tickets.new": { plural: false; placeholders: never; tags: never }
   "tickets.number": { plural: false; placeholders: never; tags: never }
   "tickets.title": { plural: false; placeholders: never; tags: never }
@@ -211,16 +209,29 @@ export interface Messages {
   "tickets.priority": { plural: false; placeholders: never; tags: never }
   "tickets.topic": { plural: false; placeholders: never; tags: never }
   "tickets.updated": { plural: false; placeholders: never; tags: never }
-  "tickets.countLine": { plural: false; placeholders: "notClosed" | "unassigned"; tags: never }
-  "tickets.notClosedCount": { plural: true; placeholders: "count"; tags: never }
-  "tickets.unassignedCount": { plural: true; placeholders: "count"; tags: never }
   "bench.queue": { plural: false; placeholders: never; tags: never }
   "bench.whose": { plural: false; placeholders: never; tags: never }
   "bench.mine": { plural: false; placeholders: never; tags: never }
   "bench.unassigned": { plural: false; placeholders: never; tags: never }
   "bench.everyones": { plural: false; placeholders: never; tags: never }
   "bench.filters": { plural: false; placeholders: never; tags: never }
-  "bench.filtersInForce": { plural: true; placeholders: "count"; tags: never }
+  "bench.inForce": { plural: false; placeholders: never; tags: never }
+  "bench.inForce.filter": { plural: false; placeholders: "filter" | "value"; tags: never }
+  "bench.inForce.remove": { plural: false; placeholders: "filter"; tags: never }
+  "bench.hello": { plural: false; placeholders: "name"; tags: never }
+  "bench.yourOpen": { plural: true; placeholders: "count"; tags: never }
+  "bench.noneOpen": { plural: false; placeholders: never; tags: never }
+  "bench.box.mine": { plural: false; placeholders: never; tags: never }
+  "bench.box.inbox": { plural: false; placeholders: never; tags: never }
+  "bench.shown": { plural: true; placeholders: "count"; tags: never }
+  "bench.shownOrMore": { plural: false; placeholders: "count"; tags: never }
+  "bench.empty.mine": { plural: false; placeholders: "unassigned"; tags: never }
+  "bench.empty.mineFiltered": { plural: false; placeholders: "everyones"; tags: never }
+  "bench.empty.unassigned": { plural: false; placeholders: "everyones"; tags: never }
+  "bench.empty.unassignedFiltered": { plural: false; placeholders: "everyones"; tags: never }
+  "bench.empty.everyones": { plural: false; placeholders: "all" | "filters"; tags: never }
+  "bench.empty.filtered": { plural: false; placeholders: never; tags: never }
+  "bench.empty.filteredNotClosed": { plural: false; placeholders: "all" | "filters"; tags: never }
   "bench.group.open": { plural: false; placeholders: never; tags: never }
   "bench.group.waiting": { plural: false; placeholders: never; tags: never }
   "bench.group.resolved": { plural: false; placeholders: never; tags: never }
@@ -281,6 +292,7 @@ export interface Messages {
   "filters.retiredTopics": { plural: false; placeholders: never; tags: never }
   "filters.search": { plural: false; placeholders: never; tags: never }
   "filters.searchPlaceholder": { plural: false; placeholders: never; tags: never }
+  "filters.notFound": { plural: false; placeholders: never; tags: never }
   "filters.reset": { plural: false; placeholders: never; tags: never }
   "ticket.back": { plural: false; placeholders: never; tags: never }
   "ticket.details": { plural: false; placeholders: never; tags: never }

@@ -1354,13 +1354,13 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .data.slas .coverage { min-width: 13rem; }
 .data.slas .times { width: 29rem; min-width: 17rem; }
 .country-time-zone > label > :is(input, select) { width: 100%; max-width: 20rem; }
-/* A mail domain as a removable pill: the cross that removes it is a round button at the pill's
-   end, quiet until the pointer or the keyboard is on it, then in the danger colour; it is named
-   by its label, so the cross is not what says it. */
-.chips.domain-pills li { align-items: center; gap: 0.5rem; padding-right: 0.25rem; }
-.chips.domain-pills li:not(:has(button)) { padding-right: 0.75rem; }
-.chips.domain-pills button { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.0667rem; line-height: 1; }
-.chips.domain-pills button:where(:hover:not(:disabled), :focus-visible) { border-color: var(--danger-line); color: var(--danger); }
+/* A mail domain, or a filter of the queue, as a removable pill: the cross that removes it is a round
+   button at the pill's end, quiet until the pointer or the keyboard is on it, then in the danger
+   colour; it is named by its label, so the cross is not what says it. */
+.chips.cross-pills li { align-items: center; gap: 0.5rem; padding-right: 0.25rem; }
+.chips.cross-pills li:not(:has(button)) { padding-right: 0.75rem; }
+.chips.cross-pills button { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.0667rem; line-height: 1; }
+.chips.cross-pills button:where(:hover:not(:disabled), :focus-visible) { border-color: var(--danger-line); color: var(--danger); }
 /* The administration is wide enough for the agents' table, whichever the tab, so that the line of
    tabs stays the same from one to the next. */
 .page.admin { max-width: var(--page-wide); }
@@ -1609,12 +1609,14 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-box.danger { border-color: var(--danger-line); background: var(--danger-bg); }
 .count-box.danger .count-value { color: var(--danger); }
 .count-box.none .count-value { color: var(--muted); }
-/* A count box that narrows what is shown is a button: the fields' border, which shows on its fill
-   whatever its tone; darker under the pointer; pressed, the accent's outline, twice as thick. The
-   pointer's state weighs nothing (:where), as every button's: each line below weighs as the line
-   above it that it answers, so that the pressed box, last, keeps its outline under the pointer. */
-button.count-box, button.count-box:is(.warn, .danger) { border-color: var(--field-line); }
-button.count-box:where(:hover:not(:disabled)), button.count-box:is(.warn, .danger):where(:hover:not(:disabled)) { border-color: var(--text); }
+/* A count box that narrows what is shown is a button, and one that leads to what it counts a link:
+   the fields' border, which shows on its fill whatever its tone; darker under the pointer; pressed,
+   the accent's outline, twice as thick. The pointer's state weighs nothing (:where), as every
+   button's: each line below weighs as the line above it that it answers, so that the pressed box,
+   last, keeps its outline under the pointer. */
+:is(button, a).count-box, :is(button, a).count-box:is(.warn, .danger) { border-color: var(--field-line); }
+:is(button, a).count-box:where(:hover:not(:disabled)), :is(button, a).count-box:is(.warn, .danger):where(:hover:not(:disabled)) { border-color: var(--text); }
+a.count-box { color: inherit; text-decoration: none; }
 button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); }
 /* Forced colours drop the shadow: the pressed box's outline is twice as thick instead. */
 @media (forced-colors: active) {
@@ -1776,12 +1778,20 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .waiting-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 .compact-select.fixed { padding: 0.3rem 0.7rem; white-space: normal; }
 .compact-select.fixed strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
-/* Whose tickets, and the new ticket: side by side while there is room. */
-.bench-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.bench-filters > summary { justify-self: start; color: var(--muted); font-size: 0.8667rem; cursor: pointer; }
-.bench-filters[open] > summary { margin-bottom: 0.6rem; }
-/* The count the list had under its title. */
-.bench-count { margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+/* Whose tickets, the filters and the new ticket: side by side while there is room, the first two
+   also in the queue's width beside a scrollbar. */
+.bench-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.bench-tools .new-ticket { margin-inline-start: auto; }
+.bench-tools .segmented button { padding-inline: 0.6rem; }
+.bench-tools button[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
+/* A select is as wide as its longest option, a customer's name: not wider than the queue. */
+.bench-filters .filters { margin: 0; }
+.bench-filters .filters :is(label, select) { min-width: 0; max-width: 100%; }
+.bench-queue .cross-pills { font-size: 0.8667rem; }
+/* The top of the queue: the line that greets the agent, and the boxes under it. */
+.bench-hello { margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+.bench-queue .count-boxes { gap: 0.5rem; }
+.bench-queue .count-box { padding: 0.6rem 0.8rem; }
 .bench-more[aria-disabled='true'] { cursor: default; }
 /* The form of a new ticket in the queue's width. */
 .bench-queue .new-ticket-form { margin-bottom: 0; }
