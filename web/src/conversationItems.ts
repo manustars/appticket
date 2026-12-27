@@ -46,13 +46,17 @@ export function conversationOf(timeline: readonly TimelineEntry[], history: read
   return items
 }
 
+/** The ticket's requester, as far as their addresses tell who wrote a message. */
+type WithAddresses = Pick<NonNullable<TicketDetail['requester']>, 'addresses'>
+
 /** What the words for a change need of its ticket. */
-type OfTicket = Pick<TicketDetail, 'timeline'> & { requester?: Pick<NonNullable<TicketDetail['requester']>, 'addresses'> | null }
+type OfTicket = Pick<TicketDetail, 'timeline'> & { requester?: WithAddresses | null }
 
 /**
  * A change in one sentence: what it changed, from what to what, and who or what made it, as far as
- * the ticket tells. Whoever made it is left out where the history gives none that is known here, as
- * a core newer than this page can, rather than guessed.
+ * the ticket tells. Whoever made it is left out, rather than guessed, where the history gives none
+ * that is known here, as a core newer than this page can. Only agents change a ticket's priority or
+ * its customer, so those changes have no sentence for any other maker, and take the one without.
  */
 export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTicket, t: I18n['t']): string {
   if (change.kind === 'customer') return moveWords(change, by, t)
@@ -62,8 +66,9 @@ export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTick
   }
   const values = { old: t(`state.${change.old}`), new: t(`state.${change.new}`) }
   if (by.kind === 'agent') return t('entry.stateChanged.agent', { ...values, name: by.agent.name })
+  // The core gives an add-on without a name for a change whose maker it does not know.
   if (by.kind === 'addon' && by.addon) {
-    return t('entry.stateChanged.addon', { ...values, name: addonName(by.addon, by.display_name) })
+    return t('entry.stateChanged.addon', { ...values, addon: addonName(by.addon, by.display_name) })
   }
   if (by.kind === 'message') {
     const message = messageOf(by.message_id, ticket.timeline)
@@ -87,15 +92,20 @@ function messageOf(id: string | null | undefined, timeline: readonly TimelineEnt
 function moveWords(
   { old: from, new: to }: Extract<Changed, { kind: 'customer' }>, by: TicketChange['made_by'], t: I18n['t'],
 ): string {
-  if (by.kind !== 'agent') {
-    if (from && to) return t('entry.customerChanged', { old: from.name, new: to.name })
-    if (from) return t('entry.customerChanged.toOutside', { old: from.name })
-    return to ? t('entry.customerChanged.fromOutside', { new: to.name }) : t('entry.customerChanged.bothOutside')
+  const name = by.kind === 'agent' ? by.agent.name : null
+  if (from && to) {
+    const values = { old: from.name, new: to.name }
+    return name === null ? t('entry.customerChanged', values) : t('entry.customerChanged.agent', { ...values, name })
   }
-  const { name } = by.agent
-  if (from && to) return t('entry.customerChanged.agent', { name, old: from.name, new: to.name })
-  if (from) return t('entry.customerChanged.agent.toOutside', { name, old: from.name })
-  return to ? t('entry.customerChanged.agent.fromOutside', { name, new: to.name }) : t('entry.customerChanged.agent.bothOutside', { name })
+  if (from) {
+    const values = { old: from.name }
+    return name === null ? t('entry.customerChanged.toOutside', values) : t('entry.customerChanged.agent.toOutside', { ...values, name })
+  }
+  if (to) {
+    const values = { new: to.name }
+    return name === null ? t('entry.customerChanged.fromOutside', values) : t('entry.customerChanged.agent.fromOutside', { ...values, name })
+  }
+  return name === null ? t('entry.customerChanged.bothOutside') : t('entry.customerChanged.agent.bothOutside', { name })
 }
 
 /**
@@ -103,7 +113,7 @@ function moveWords(
  * have now. Others write on a ticket too, such as a colleague in copy.
  */
 export function writtenByRequester(
-  address: string, requester: Pick<NonNullable<TicketDetail['requester']>, 'addresses'> | null | undefined,
+  address: string, requester: WithAddresses | null | undefined,
 ): boolean {
   const wrote = address.toLowerCase()
   return requester?.addresses.some((a) => a.toLowerCase() === wrote) ?? false
