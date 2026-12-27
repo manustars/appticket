@@ -7,6 +7,7 @@ import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { ColumnChart } from './ColumnChart'
 import { CountBox } from './CountBox'
+import { useCustomerReport } from './customerReport'
 import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
@@ -21,6 +22,8 @@ import { WeekGrid } from './WeekGrid'
 export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }) {
   const i18n = useI18n()
   const { t } = i18n
+  // At risk is the help desk's own warning, before any deadline is missed.
+  const forCustomer = useCustomerReport() !== null
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.overTime')
   const slots = buckets.map((bucket) => bucketSlot(bucket, size, answer.complete_from, i18n))
@@ -36,10 +39,10 @@ export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }
         <TimeBox of="firstResponse" told="median" figure={answer.first_response} hours={answer.hours} />
         <TimeBox of="solution" told="median" figure={answer.solution} hours={answer.hours} />
         <OpenNowBox openNow={answer.open_now} />
-        <AtRiskNowBox atRisk={answer.at_risk_now} />
+        {!forCustomer && <AtRiskNowBox atRisk={answer.at_risk_now} />}
       </div>
       <TimesLeftOut first={answer.first_response} solution={answer.solution} />
-      <p className="muted">{t('statistics.nowLine')}</p>
+      <p className="muted">{t(forCustomer ? 'statistics.report.nowLine' : 'statistics.nowLine')}</p>
       <ChartCard title={title} line={overTimeWords(answer.over_time, i18n)} none={noneOverTime(answer, i18n)}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
         chart={<ColumnChart key={periodKey(answer.period)} name={title} series={series} slots={slots} />} />

@@ -3,6 +3,7 @@
 // given, each from a page of its own, drawn by the same pieces as on the screen (paper.ts).
 import { useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { reportHoursWords, useCustomerReport } from './customerReport'
 import { countedHoursWords } from './durationWords'
 import type { PaperSection } from './everyTab'
 import { useI18n } from './i18n/context'
@@ -27,7 +28,9 @@ export function StatisticsPaper({ title, fileTitle, scope, readFrom, note, ofAge
   const i18n = useI18n()
   const { t, locale, formatTime } = i18n
   const hours = sections.find(({ answer }) => answer.hours)?.answer.hours
-  const since = sections[0]?.answer.figuresPerAgent.since
+  // A customer is not told of figures per agent, nor of the help desk's other SLAs.
+  const report = useCustomerReport()
+  const since = report ? null : sections[0]?.answer.figuresPerAgent.since
   // Which is the page's title, and is put back when the paper goes.
   useLayoutEffect(() => {
     const before = document.title
@@ -41,7 +44,7 @@ export function StatisticsPaper({ title, fileTitle, scope, readFrom, note, ofAge
           <h1>{title}</h1>
           {scope && <p className="paper-scope">{scope}</p>}
           {readFrom !== undefined && <p>{t('statistics.paper.readFrom', { at: formatTime(new Date(readFrom).toISOString()) })}</p>}
-          {hours && <p>{countedHoursWords(hours, i18n)}</p>}
+          {hours && <p>{report ? reportHoursWords(hours, report.sla, i18n) : countedHoursWords(hours, i18n)}</p>}
           {note && <p className="notice">{note}</p>}
           {since && <PerAgentOn since={since} ofAgent={ofAgent} />}
         </header>

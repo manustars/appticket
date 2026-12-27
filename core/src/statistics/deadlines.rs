@@ -16,6 +16,7 @@ use super::times::{Hours, counting_in};
 use super::{Filters, Span};
 use crate::customer_access::CustomerAccess;
 use crate::error::Result;
+use crate::parents::ticket_is_parent;
 use crate::ticket_deadlines::{self, Kind, State, TicketDeadline};
 use crate::tickets::Priority;
 // `ticket_counts!` expands to it.
@@ -130,6 +131,8 @@ impl DeadlinesNow {
 pub struct MissedDeadline {
     ticket_number: i64,
     title: String,
+    /// Whether it is a parent ticket, which requesters never see: its title can name other customers.
+    parent: bool,
     /// The customer and the priority the ticket has now.
     customer_name: String,
     priority: Priority,
@@ -229,6 +232,7 @@ pub(super) async fn missed_in_period(
         i64,
         i64,
         String,
+        bool,
         String,
         Priority,
         Kind,
@@ -236,13 +240,15 @@ pub(super) async fn missed_in_period(
         bool,
     );
     let ids: Vec<i64> = late.iter().map(|late| late.id).collect();
-    let told: Vec<Told> = sqlx::query_as(
-        "SELECT d.id, t.number, t.title, c.name, t.priority, d.kind, d.ended_at,
+    let told: Vec<Told> = sqlx::query_as(concat!(
+        "SELECT d.id, t.number, t.title, ",
+        ticket_is_parent!(),
+        ", c.name, t.priority, d.kind, d.ended_at,
                 d.at_all_hours
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
          JOIN customers c ON c.id = t.customer_id
-         WHERE d.id = ANY($1)",
-    )
+         WHERE d.id = ANY($1)"
+    ))
     .bind(ids)
     .fetch_all(db)
     .await?;
@@ -250,11 +256,21 @@ pub(super) async fn missed_in_period(
     Ok(late
         .into_iter()
         .filter_map(|late| {
-            let (_, ticket_number, title, customer_name, priority, kind, ended_at, at_all_hours) =
-                told.remove(&late.id)?;
+            let (
+                _,
+                ticket_number,
+                title,
+                parent,
+                customer_name,
+                priority,
+                kind,
+                ended_at,
+                at_all_hours,
+            ) = told.remove(&late.id)?;
             Some(MissedDeadline {
                 ticket_number,
                 title,
+                parent,
                 customer_name,
                 priority,
                 kind,

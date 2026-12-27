@@ -801,7 +801,15 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   see the figures of other agents while figures per agent are on.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for one customer has only that customer's SLA, times and volumes, and no agent's name,
-  whatever is turned on.
+  whatever is turned on. It is made, on paper and as a file, from the page filtered on that customer,
+  and not while the page is filtered on an agent, whose figures it would be.
+- What is the help desk's own is not in a report for a customer: the figures of the team and of the
+  inbox, the tickets at risk and the deadlines still to come, which the portal shows no requester
+  either, the table of customers, the names of the SLAs, and the list of the requesters with the most
+  tickets, which singles out people. A parent ticket counts in it without its title, as requesters
+  never see one and its title can name other customers.
+- A report says what the customer's SLA is when it is made, or that the customer has none, and that a
+  ticket opened before the SLA last changed keeps the times it was given.
 - Requesters see no statistics.
 
 ## Portal

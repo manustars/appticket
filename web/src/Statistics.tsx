@@ -5,6 +5,7 @@ import { useCallback, useId, useState } from 'react'
 import { listAllCustomers, listTopics, Refused, statisticsAgents, statisticsExport, type CustomerSummary, type StatisticsAgent, type Topic } from './api/client'
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
+import { CustomerReportMenu } from './CustomerReportMenu'
 import { download } from './download'
 import { filterNames, type FilterLists } from './filterNames'
 import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
@@ -76,8 +77,8 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   // The file is of the period and the filters of the address, as the figures will be once they are read.
   const asked = JSON.stringify(statisticsQuery(filters))
   const exporting = useExport(asked, onSignedOut)
-  const exportFile = () => void exporting.run(async () => {
-    const file = await statisticsExport(statisticsQuery(filters), locale)
+  const exportFile = (forCustomer: boolean) => void exporting.run(async () => {
+    const file = await statisticsExport(statisticsQuery(filters), locale, forCustomer)
     download(file.name, file.content)
   })
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
@@ -106,8 +107,13 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
         })}
         actions={
           <>
-            <WaitingButton busy={exporting.busy} disabled={cannotAsk} onClick={exportFile}>{t('statistics.exportCsv')}</WaitingButton>
+            <WaitingButton busy={exporting.busy} disabled={cannotAsk} onClick={() => exportFile(false)}>{t('statistics.exportCsv')}</WaitingButton>
             <WaitingButton busy={printing.busy} disabled={cannotAsk} onClick={printing.printAll}>{t('statistics.exportPdf')}</WaitingButton>
+            {/* Not for one that is not found, as outside the customer access. */}
+            {customers.data?.some(({ id }) => id === filters.customer) && (
+              <CustomerReportMenu busy={exporting.busy || printing.busy} disabled={cannotAsk} ofAgent={Boolean(filters.agent)}
+                onPdf={printing.printReport} onCsv={() => exportFile(true)} />
+            )}
           </>
         } />
       <p className="visually-hidden" role="status">{exporting.busy ? t('statistics.exporting') : ''}</p>

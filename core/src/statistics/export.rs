@@ -17,6 +17,7 @@ use super::times::{Change, Counters, Hours, TicketRow, counting_in, to_solution}
 use super::{Asked, CountedFrom, Filters, Reader, begin_read};
 use crate::error::{Result, rule};
 use crate::migrations;
+use crate::parents::ticket_is_parent;
 use crate::spreadsheet::{BYTE_ORDER_MARK, as_text};
 use crate::tickets::{Priority, TicketState, is_a_reply};
 // `ticket_counts!` expands to the last.
@@ -176,6 +177,9 @@ pub struct Making {
     pub hours: Hours,
     /// The language of who reads it.
     pub language: Language,
+    /// Whether it goes to the customer it is filtered on: it then never says the assignee, and leaves empty
+    /// the title of a parent ticket, which requesters never see and can name other customers.
+    pub for_customer: bool,
     /// How long the database may take over the tickets before it gives the query up.
     pub for_the_database: std::time::Duration,
 }
@@ -199,7 +203,8 @@ pub async fn tickets_file(
 ) -> Result<TicketsFile> {
     let (mut tx, span) =
         begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
-    let with_assignee = span.covered.figures_per_agent.on && reader.sees_others();
+    let with_assignee =
+        span.covered.figures_per_agent.on && reader.sees_others() && !making.for_customer;
     // As SET LOCAL, which takes no parameter.
     sqlx::query("SELECT set_config('statement_timeout', $1, true)")
         .bind(making.for_the_database.as_millis().to_string())
@@ -225,7 +230,10 @@ pub async fn tickets_file(
     let query = sqlx::query_as(concat!(
         "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
          FROM (
-             SELECT t.id, t.number, t.title, t.created_at, t.customer_id, c.name AS customer,
+             SELECT t.id, t.number,
+                    CASE WHEN $11 AND ",
+        ticket_is_parent!(),
+        " THEN '' ELSE t.title END AS title, t.created_at, t.customer_id, c.name AS customer,
                     t.topic_id, t.priority, t.origin, t.state,
                     t.sla_version_id AS version,
                     -- The first as the ticket lists them.
@@ -278,6 +286,7 @@ pub async fn tickets_file(
         .bind(span.end)
         .bind(now)
         .bind(with_assignee)
+        .bind(making.for_customer)
         .fetch(&mut *tx);
     let mut ticket: Option<(Row, Vec<Change>)> = None;
     loop {
@@ -318,8 +327,17 @@ pub async fn tickets_file(
         Hours::Sla => "",
         Hours::Clock => "_clock-hours",
     };
+    // The one for a customer is told from the agents' own.
+    let for_customer = if making.for_customer {
+        "_for-the-customer"
+    } else {
+        ""
+    };
     Ok(TicketsFile {
-        name: format!("tickets_{}_{}{by_the_clock}.csv", days.from, days.to),
+        name: format!(
+            "tickets_{}_{}{by_the_clock}{for_customer}.csv",
+            days.from, days.to
+        ),
         content: file.content()?,
     })
 }

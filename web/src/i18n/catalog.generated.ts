@@ -1118,6 +1118,24 @@ export interface Messages {
   "statistics.paper.nowCut": { plural: false; placeholders: "listed" | "of"; tags: never }
   "statistics.paper.missedCut": { plural: false; placeholders: "listed" | "of"; tags: never }
   "statistics.paper.mostCut": { plural: false; placeholders: "listed" | "of"; tags: never }
+  "statistics.report": { plural: false; placeholders: never; tags: never }
+  "statistics.report.hint": { plural: false; placeholders: never; tags: never }
+  "statistics.report.notOfAgent": { plural: false; placeholders: never; tags: never }
+  "statistics.report.pdf": { plural: false; placeholders: never; tags: never }
+  "statistics.report.csv": { plural: false; placeholders: never; tags: never }
+  "statistics.report.title": { plural: false; placeholders: "name"; tags: never }
+  "statistics.report.topicsAndAssets": { plural: false; placeholders: never; tags: never }
+  "statistics.report.nowLine": { plural: false; placeholders: never; tags: never }
+  "statistics.report.slaNow": { plural: false; placeholders: never; tags: never }
+  "statistics.report.noSlaNow": { plural: false; placeholders: never; tags: never }
+  "statistics.report.byPriorityLine": { plural: false; placeholders: never; tags: never }
+  "statistics.report.byPriorityNoSla": { plural: false; placeholders: never; tags: never }
+  "statistics.report.noTitle": { plural: false; placeholders: never; tags: never }
+  "statistics.report.hoursSla": { plural: false; placeholders: never; tags: never }
+  "statistics.report.hoursUsual": { plural: false; placeholders: "closed" | "hours"; tags: never }
+  "statistics.report.hoursDay": { plural: false; placeholders: "day"; tags: never }
+  "statistics.report.hoursNoDay": { plural: false; placeholders: never; tags: never }
+  "statistics.report.hoursClock": { plural: false; placeholders: "day"; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
   "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }

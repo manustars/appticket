@@ -5,6 +5,7 @@ import { useId, type ReactNode } from 'react'
 import type { StatisticsCustomers, StatisticsPartOfOpenedFigure, StatisticsQuery } from './api/client'
 import { BarCard } from './BarCard'
 import { Card } from './Card'
+import { useCustomerReport } from './customerReport'
 import { DepartedMarker } from './DepartedMarker'
 import { durationWords, solutionsLeftOutWords } from './durationWords'
 import { FigureBox } from './FigureBox'
@@ -29,21 +30,27 @@ export function StatisticsCustomersTab({ answer, query, filteredOn }: {
 }) {
   const i18n = useI18n()
   const { t } = i18n
+  // One customer is compared with none, and a list of its people by their tickets is not for a report.
+  const forCustomer = useCustomerReport() !== null
   const leftOut = solutionsLeftOutWords(answer.solutions_left_out, i18n)
   return (
     <>
       <div className="count-boxes">
-        <FigureBox label={t('statistics.customers.withTicket')} figure={answer.customers_with_ticket} />
+        {!forCustomer && <FigureBox label={t('statistics.customers.withTicket')} figure={answer.customers_with_ticket} />}
         <OpenedBox label={t('statistics.customers.withAsset')} figure={answer.tickets_with_asset} />
         <OpenedBox label={t('statistics.customers.fromPortal')} figure={answer.tickets_from_portal} />
         <OpenedBox label={t('statistics.customers.fromAddons')} figure={answer.tickets_from_addons} />
       </div>
       <p className="muted">{t('statistics.customers.line')}</p>
-      {leftOut.length > 0 && <p className="notice">{leftOut.join(' ')}</p>}
-      <Customers answer={answer} filtered={query.customer} filteredOn={filteredOn} />
+      {!forCustomer && (
+        <>
+          {leftOut.length > 0 && <p className="notice">{leftOut.join(' ')}</p>}
+          <Customers answer={answer} filtered={query.customer} filteredOn={filteredOn} />
+        </>
+      )}
       <div className="share-cards">
         <Topics rows={answer.by_topic} />
-        <Requesters answer={answer.requesters} />
+        {!forCustomer && <Requesters answer={answer.requesters} />}
       </div>
       <Assets answer={answer.assets} />
     </>
@@ -173,14 +180,15 @@ function Requesters({ answer: { of, requesters } }: { answer: StatisticsCustomer
 
 function Assets({ answer: { of, assets } }: { answer: StatisticsCustomers['assets'] }) {
   const { t } = useI18n()
+  const forCustomer = useCustomerReport() !== null
   const { shown, more } = useFirstRows(assets, 'statistics.customers.allAssets')
   return (
     <MostTickets title={t('statistics.customers.assets')} line={t('statistics.customers.assetsLine')}
       none={t('statistics.customers.noAsset')}
-      headings={[t('statistics.customers.asset'), t('statistics.customers.kind'), t('filters.customer')]}
+      headings={[t('statistics.customers.asset'), t('statistics.customers.kind'), ...(forCustomer ? [] : [t('filters.customer')])]}
       most={assets[0]?.tickets ?? 0} listed={assets.length} of={of} more={more}
       rows={shown.map(({ id, name, kind, retired, customer_name: customer, tickets }) => ({
-        id, tickets, href: assetHref(id), cells: [kind, customer],
+        id, tickets, href: assetHref(id), cells: forCustomer ? [kind] : [kind, customer],
         name: <><PageLink href={assetHref(id)}>{name}</PageLink>{retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}</>,
       }))} />
   )
