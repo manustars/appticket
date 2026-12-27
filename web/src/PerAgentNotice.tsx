@@ -3,6 +3,7 @@
 import { allowedAdminTabs } from './adminTabs'
 import { figuresPerAgent } from './api/client'
 import { useI18n } from './i18n/context'
+import { useOnPaper } from './paper'
 import { adminHref } from './route'
 import { useSession } from './session'
 import { useLoad } from './useAction'
@@ -22,10 +23,11 @@ export function PerAgentOn({ since, ofAgent }: { since: string; ofAgent: boolean
 export function PerAgentOff() {
   const { t } = useI18n()
   const roles = allowedAdminTabs(useSession()).some(({ id }) => id === 'roles')
+  const onPaper = useOnPaper()
   return (
     <p className="notice">
       {t('statistics.team.agentsOff')}
-      {roles && <>{' '}<a href={adminHref('roles')}>{t('statistics.team.openRoles')}</a></>}
+      {roles && !onPaper && <>{' '}<a href={adminHref('roles')}>{t('statistics.team.openRoles')}</a></>}
     </p>
   )
 }

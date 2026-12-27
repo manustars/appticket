@@ -11,6 +11,8 @@ import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { MeasureBar } from './MeasureBar'
+import { PageLink } from './PageLink'
+import { useOnPaper } from './paper'
 import { PartBox } from './PartBox'
 import { requesterLabel } from './people'
 import { assetHref, go, requesterHref } from './route'
@@ -72,6 +74,7 @@ function Customers({ answer, filtered, filteredOn }: {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const choice = useId()
+  const onPaper = useOnPaper()
   const { by_customer: customers, hours } = answer
   const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
   const title = t('statistics.customers.byCustomer')
@@ -82,8 +85,8 @@ function Customers({ answer, filtered, filteredOn }: {
     <Card title={title}
       line={(
         <>
-          <span id={choice}>{t(filtered ? 'statistics.customers.rowChosen' : 'statistics.customers.chooseRow')}</span>
-          {' '}{t('statistics.customers.byCustomerLine')}
+          {!onPaper && <><span id={choice}>{t(filtered ? 'statistics.customers.rowChosen' : 'statistics.customers.chooseRow')}</span>{' '}</>}
+          {t('statistics.customers.byCustomerLine')}
         </>
       )}>
       <div className="table-scroll">
@@ -103,7 +106,7 @@ function Customers({ answer, filtered, filteredOn }: {
               // The name is the link; the rest of the row is a larger target for the mouse.
               <tr key={id} onClick={() => go(href(id))}>
                 <th scope="row">
-                  <a href={href(id)} aria-current={id === filtered || undefined} aria-describedby={choice}>{name}</a>
+                  <PageLink href={href(id)} aria-current={id === filtered || undefined} aria-describedby={choice}>{name}</PageLink>
                   {offboarded && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
                 </th>
                 <CountCell count={opened} most={most} />
@@ -163,7 +166,7 @@ function Requesters({ answer: { of, requesters } }: { answer: StatisticsCustomer
       most={requesters[0]?.tickets ?? 0} listed={requesters.length} of={of} more={more}
       rows={shown.map(({ id, name, address, departed, customer_name: customer, tickets }) => ({
         id, tickets, href: requesterHref(id), cells: [customer],
-        name: <><a href={requesterHref(id)}>{requesterLabel(t, name, address)}</a>{departed && <DepartedMarker />}</>,
+        name: <><PageLink href={requesterHref(id)}>{requesterLabel(t, name, address)}</PageLink>{departed && <DepartedMarker />}</>,
       }))} />
   )
 }
@@ -178,7 +181,7 @@ function Assets({ answer: { of, assets } }: { answer: StatisticsCustomers['asset
       most={assets[0]?.tickets ?? 0} listed={assets.length} of={of} more={more}
       rows={shown.map(({ id, name, kind, retired, customer_name: customer, tickets }) => ({
         id, tickets, href: assetHref(id), cells: [kind, customer],
-        name: <><a href={assetHref(id)}>{name}</a>{retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}</>,
+        name: <><PageLink href={assetHref(id)}>{name}</PageLink>{retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}</>,
       }))} />
   )
 }

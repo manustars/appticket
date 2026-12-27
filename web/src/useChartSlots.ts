@@ -3,6 +3,7 @@
 // for Tab, and the arrow keys, Home and End go along it. And how wide the chart is, as its words keep their size.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { slotOnKey } from './chart'
+import { paperChartWidth, useOnPaper } from './paper'
 
 /**
  * `back` and `on` are the keys to the slot before and to the next; Tab enters first at `first`. Slots
@@ -55,18 +56,19 @@ export function useChartSlots(count: number, { first, ...keys }: { back: string;
   }
 }
 
-/** An element's width, 0 until it is in the page. */
+/** An element's width, 0 until it is in the page; on paper the one a chart is drawn at there. */
 export function useWidth() {
   const box = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const onPaper = useOnPaper()
+  const [width, setWidth] = useState(onPaper ? paperChartWidth : 0)
   useLayoutEffect(() => {
     const element = box.current
-    if (!element) return
+    if (!element || onPaper) return
     const measure = () => setWidth(element.clientWidth)
     measure()
     const sizes = new ResizeObserver(measure)
     sizes.observe(element)
     return () => sizes.disconnect()
-  }, [])
+  }, [onPaper])
   return [box, width] as const
 }

@@ -2,6 +2,7 @@
 // and the one soft shadow under it (.card in index.css). A page is drawn as cards; a table that is
 // a card's child scrolls inside it when the window is narrower than the table.
 import { useId, type ReactNode, type Ref } from 'react'
+import { useOnPaper } from './paper'
 
 interface Props {
   /** The card's heading, an h2 that names the card's section. Without it, or a label, the card is a plain box. */
@@ -24,6 +25,8 @@ interface Props {
 
 export function Card({ title, label, line, actions, className, ref, children }: Props) {
   const id = useId()
+  // On paper it stands under the name of its tab.
+  const Heading = useOnPaper() ? 'h3' : 'h2'
   const classes = className ? `card ${className}` : 'card'
   if (title === undefined) {
     return label ? <section className={classes} aria-label={label}>{children}</section> : <div className={classes}>{children}</div>
@@ -31,8 +34,8 @@ export function Card({ title, label, line, actions, className, ref, children }: 
   return (
     <section className={classes} aria-labelledby={id} ref={ref} tabIndex={ref ? -1 : undefined}>
       {actions
-        ? <div className="card-head"><h2 id={id}>{title}</h2><div>{actions}</div></div>
-        : <h2 id={id}>{title}</h2>}
+        ? <div className="card-head"><Heading id={id}>{title}</Heading><div>{actions}</div></div>
+        : <Heading id={id}>{title}</Heading>}
       {line && <p className="card-line">{line}</p>}
       {children}
     </section>

@@ -4,10 +4,13 @@ import { BarChart } from './BarChart'
 import type { Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { useI18n } from './i18n/context'
+import { useOnPaper } from './paper'
+import { firstRows } from './useFirstRows'
 
 /**
  * `counted`: what the bars count. `none`: what is said in their place when there is nothing to count.
  * A row's `words` say its value where the number alone does not. `more`: the button for the rows left out.
+ * On paper every row is in the table, and the chart draws the first ones when all would not fit on a page.
  */
 export function BarCard({ title, line, none, slotHeading, counted, rows, more }: {
   title: string
@@ -18,14 +21,18 @@ export function BarCard({ title, line, none, slotHeading, counted, rows, more }:
   rows: { name: string; value: number; words?: string }[]
   more?: ReactNode
 }) {
-  const { formatNumber } = useI18n()
+  const { t, formatNumber } = useI18n()
   const slots = rows.map(({ name }) => ({ label: name, name }))
   const series: Series<number> = {
     name: counted, colour: 1, values: rows.map(({ value }) => value),
     words: rows.map(({ value, words }) => words ?? formatNumber(value)),
   }
+  const cut = useOnPaper() && rows.length > firstRows
   return (
-    <ChartCard title={title} line={line} none={none} slotHeading={slotHeading} slots={slots} series={[series]} more={more}
-      chart={<BarChart name={title} slots={slots} series={series} />} />
+    <ChartCard title={title} line={line} none={none} slotHeading={slotHeading} slots={slots} series={[series]}
+      more={cut ? <p className="hint">{t('statistics.paper.barsCut', { drawn: formatNumber(firstRows), of: formatNumber(rows.length) })}</p> : more}
+      chart={cut
+        ? <BarChart name={title} slots={slots.slice(0, firstRows)} series={{ ...series, values: series.values.slice(0, firstRows) }} />
+        : <BarChart name={title} slots={slots} series={series} />} />
   )
 }
