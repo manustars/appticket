@@ -30,6 +30,7 @@ const NOON: &str = "2026-03-03T11:00:00Z";
 /// - Nina, whose role has other permissions.
 struct Team {
     desk: Desk,
+    oakmont: Uuid,
     dora: Uuid,
     lena: Uuid,
     nina: Uuid,
@@ -94,6 +95,7 @@ impl Team {
         desk.at(NOON);
         Team {
             desk,
+            oakmont,
             dora,
             lena,
             nina,
@@ -375,6 +377,65 @@ async fn the_file_names_the_assignees_only_to_who_may_see_them(db: PgPool) {
                 assert_eq!(file.columns().contains("assignee"), permitted, "{name}");
             }
         }
+    }
+}
+
+/// The file of the report for a customer never says who a ticket is assigned to, also while figures per
+/// agent are on and for an agent who may see those of others: else it is the file of the page filtered on
+/// that customer, for each agent within their customer access. It is of one customer, and of no agent.
+#[sqlx::test]
+async fn the_file_for_a_customer_names_no_agent_whatever_is_on(db: PgPool) {
+    let team = Team::new(db).await;
+    let brightfield = team.desk.brightfield;
+    let oakmont = team.oakmont;
+    for on in [false, true] {
+        team.turned(on).await;
+        for (name, of_oakmont) in [("marco", 3), ("dora", 3), ("lena", 0), ("nina", 3)] {
+            let agent = team.agent(name).await;
+            for (customer, tickets) in [(brightfield, 5), (oakmont, of_oakmont)] {
+                let query = format!("{DAY}&customer={customer}");
+                let page = File::of(&agent, &query).await;
+                let report = File::of(&agent, &format!("{query}&for_customer=true")).await;
+                assert_eq!(report.column("number").len(), tickets, "{name}");
+                assert!(!report.columns().contains("assignee"), "{name}");
+                for other in ["dora", "lena", "marco", "nina", "omar"] {
+                    assert!(!report.text.contains(other), "{other} for {name}");
+                }
+                let without_assignee = page.columns().trim_end_matches(";assignee");
+                assert_eq!(report.columns(), without_assignee, "{name}");
+                assert_eq!(report.column("number"), page.column("number"), "{name}");
+                assert_eq!(page.columns() != without_assignee, on && name != "nina");
+                assert_eq!(
+                    report.headers["content-disposition"],
+                    "attachment; filename=\"tickets_2026-03-03_2026-03-03_for-the-customer.csv\""
+                );
+            }
+        }
+    }
+
+    let dora = team.agent("dora").await;
+    let of = format!("&customer={brightfield}");
+    for (more, why) in [
+        (
+            "&for_customer=true".to_owned(),
+            "A report for the customer needs a filter on one customer.",
+        ),
+        (
+            format!("{of}&agent={}&for_customer=true", team.dora),
+            "A report for the customer takes no filter on an agent: take it off.",
+        ),
+        (
+            format!("{of}&for_customer=yes"),
+            "The parameter for_customer must be true or false.",
+        ),
+    ] {
+        let uri = format!("/api/statistics/export?{DAY}{more}");
+        let answer = dora.call("GET", &uri, None).await;
+        assert_eq!(
+            answer,
+            (StatusCode::BAD_REQUEST, json!({"error": why})),
+            "{more}"
+        );
     }
 }
 

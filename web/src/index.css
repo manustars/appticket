@@ -995,6 +995,15 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 }
 .view-menu-list button { width: 100%; border-color: transparent; background: transparent; text-align: left; white-space: nowrap; }
 .view-menu-list button:hover:not(:disabled) { background: var(--line); }
+/* The report for the customer, on the statistics: what it is, over its two forms. Where the head's actions
+   go to the left (see .page-actions) it opens from the left of them all, as its button can be anywhere. */
+.report-menu .view-menu-list { width: max-content; max-width: min(21rem, 100vw - 2rem); }
+.report-menu .hint { margin: 0; padding: 0.3rem 0.6rem; }
+@media (width < 900px) {
+  .page-actions:has(> .report-menu) { position: relative; }
+  .report-menu { position: static; }
+  .report-menu .view-menu-list { right: auto; left: 0; }
+}
 /* Offline, beside the views it keeps from being opened: at the secondary size, not a tag's. */
 .head-remote-access .marker { font-size: 0.8667rem; }
 /* The asset state and why, across the top of the page: a problem and a warning on their soft tints;

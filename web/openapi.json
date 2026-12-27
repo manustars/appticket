@@ -8269,7 +8269,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each\nsign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another\ncustomer finds none, as one on a customer that does not exist.",
+        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to; never in the file of a report for the customer. In a cell of text an apostrophe stands before each\nsign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another\ncustomer finds none, as one on a customer that does not exist.",
         "operationId": "statistics_export",
         "parameters": [
           {
@@ -8391,6 +8391,15 @@
                 "en",
                 "it"
               ]
+            }
+          },
+          {
+            "name": "for_customer",
+            "in": "query",
+            "description": "`true` for the file of the report that goes to the customer filtered on: it has no `assignee`,\nwhatever is turned on and whoever asks, and the title of a parent ticket is left empty. It\nneeds a filter on a customer, and takes none on an agent.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -17923,6 +17932,7 @@
         "required": [
           "ticket_number",
           "title",
+          "parent",
           "customer_name",
           "priority",
           "kind",
@@ -17960,6 +17970,10 @@
             ],
             "format": "int64",
             "description": "By how much it was late when it ended, or is now, in seconds, a part of one counting whole: by\nthe clock for one that counted at all hours, else in the hours of the SLA it was given by, as\nthat read then, whatever SLA the ticket has now. 0 only when none of those hours went by since\nit was due; null when it cannot be counted in them, as when they are no hours on any day."
+          },
+          "parent": {
+            "type": "boolean",
+            "description": "Whether it is a parent ticket, which requesters never see: its title can name other customers."
           },
           "priority": {
             "$ref": "#/components/schemas/Priority"

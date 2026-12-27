@@ -2,13 +2,14 @@
 // the share to respect, over the period and through it, by priority and by customer; the open tickets by
 // their nearest deadline and the deadlines missed; and the counts that say how the shares are to be read.
 import type {
-  SlaPriorityTimes, StatisticsChangedTickets, StatisticsQuery, StatisticsShare, StatisticsShareFigure, StatisticsSla,
+  Priority, SlaContent, SlaPriorityTimes, StatisticsChangedTickets, StatisticsQuery, StatisticsShare, StatisticsShareFigure, StatisticsSla,
   StatisticsSortedMessages,
 } from './api/client'
 import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
+import { useCustomerReport } from './customerReport'
 import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
@@ -16,7 +17,8 @@ import { PartBox } from './PartBox'
 import { onlyOfTickets } from './route'
 import { ShareCell, Verdict } from './ShareCell'
 import { MissedDeadlines, OpenByDeadline } from './SlaDeadlines'
-import { timeWords } from './slaWords'
+import { SlaSays } from './SlaParts'
+import { timesOf, timeWords } from './slaWords'
 import {
   bucketSlot, changeWords, dayWords, deadlinesChangeWords, overTimeWords, percentWords, periodKey, shareChangeWords, shareWords,
 } from './statisticsWords'
@@ -26,6 +28,7 @@ import { useFirstRows } from './useFirstRows'
 export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; query: StatisticsQuery }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
+  const report = useCustomerReport()
   const { default_sla: defaultSla, first_response: first, solution } = answer
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.sla.overTime')
@@ -34,14 +37,14 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
     <>
       <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
       <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
-      <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />
+      {!report && <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />}
     </>
   )
   if (!defaultSla) {
     return (
       <>
         <div className="count-boxes">{besideShares}</div>
-        <Card title={title}><p className="empty">{t('statistics.sla.noSla')}</p></Card>
+        {report ? <ReportedSla sla={null} /> : <Card title={title}><p className="empty">{t('statistics.sla.noSla')}</p></Card>}
       </>
     )
   }
@@ -67,16 +70,18 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
         <FigureBox label={t('statistics.sla.missedInPeriod')} figure={answer.missed} change={deadlinesChangeWords} />
         {besideShares}
       </div>
+      {report && <ReportedSla sla={report.sla} />}
       <ChartCard title={title} line={<>{toRespect}<br />{overTimeWords(answer.over_time, i18n)}</>}
         none={none ? t('statistics.sla.none') : undefined}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
         chart={<LineChart key={periodKey(answer.period)} name={title} series={series} slots={slots}
           against={{ percent: answer.to_respect_percent, words: toRespect }} />} />
-      <OpenByDeadline now={answer.now} />
+      {/* The portal shows no deadline still to come either. */}
+      {!report && <OpenByDeadline now={answer.now} />}
       {!none && (
         <div className="share-cards">
           <ByPriority answer={answer} defaultSla={defaultSla} />
-          <ByCustomer customers={answer.by_customer} />
+          {!report && <ByCustomer customers={answer.by_customer} />}
         </div>
       )}
       <MissedDeadlines missed={answer.missed_deadlines} of={answer.missed.value} />
@@ -136,11 +141,29 @@ function InboxBox({ figure, byTicket }: { figure: StatisticsSla['inbox_sorted'];
   )
 }
 
-/** The priorities, each share beside the time the default SLA gives. */
+/** What the SLA of the customer a report is for says; the default's name, or that it was retired, is the help desk's. */
+function ReportedSla({ sla }: { sla: SlaContent | null }) {
+  const { t } = useI18n()
+  return (
+    <Card title={t('customer.sla')}>
+      {sla ? <SlaSays content={sla} /> : <p>{t('customer.slaNoTimes')}</p>}
+      <p className="hint">{t(sla ? 'statistics.report.slaNow' : 'statistics.report.noSlaNow')}</p>
+    </Card>
+  )
+}
+
+/** The priorities, each share beside the time the default SLA gives, or that of the customer a report is for. */
 function ByPriority({ answer, defaultSla }: { answer: StatisticsSla; defaultSla: NonNullable<StatisticsSla['default_sla']> }) {
   const { t, formatNumber } = useI18n()
+  const report = useCustomerReport()
+  const line = !report ? t('statistics.sla.byPriorityLine', { name: defaultSla.name })
+    : t(report.sla ? 'statistics.report.byPriorityLine' : 'statistics.report.byPriorityNoSla')
+  const timesGiven = (priority: Priority) => {
+    if (!report) return defaultSla.times[priority] ?? {}
+    return report.sla && timesOf(report.sla, priority)
+  }
   return (
-    <Card title={t('statistics.sla.byPriority')} line={t('statistics.sla.byPriorityLine', { name: defaultSla.name })}>
+    <Card title={t('statistics.sla.byPriority')} line={line}>
       <div className="table-scroll">
         <table className="share-table">
           <thead>
@@ -151,15 +174,15 @@ function ByPriority({ answer, defaultSla }: { answer: StatisticsSla; defaultSla:
           </thead>
           <tbody>
             {answer.by_priority.map(({ priority, first_response: first, solution, missed }) => {
-              const times = defaultSla.times[priority]
+              const times = timesGiven(priority)
               return (
                 <tr key={priority}>
                   <th scope="row">{t(`priority.${priority}`)}</th>
                   <ShareCell share={first} toRespect={answer.to_respect_percent}>
-                    <GivenTime time={times?.first_response} atAllHours={times?.at_all_hours} />
+                    {times && <GivenTime time={times.first_response} atAllHours={times.at_all_hours} />}
                   </ShareCell>
                   <ShareCell share={solution} toRespect={answer.to_respect_percent}>
-                    <GivenTime time={times?.solution} atAllHours={times?.at_all_hours} />
+                    {times && <GivenTime time={times.solution} atAllHours={times.at_all_hours} />}
                   </ShareCell>
                   <td className="figure">{formatNumber(missed)}</td>
                 </tr>

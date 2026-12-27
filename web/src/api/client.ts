@@ -408,8 +408,10 @@ export function statisticsTeam(query: StatisticsQuery): Promise<StatisticsTeam> 
  * The tickets opened in the period as a CSV file, one row for each, with its decimals and its topics in
  * `language`; its name says the period.
  */
-export async function statisticsExport(query: StatisticsQuery, language: string): Promise<{ name: string; content: Blob }> {
-  const response = await call('GET', withQuery('/api/statistics/export', { ...query, language }))
+/** The file of the tickets; `forCustomer`: the one of the report for the customer filtered on, which names no agent. */
+export async function statisticsExport(query: StatisticsQuery, language: string, forCustomer: boolean): Promise<{ name: string; content: Blob }> {
+  const asked = { ...query, language, for_customer: forCustomer ? 'true' : undefined }
+  const response = await call('GET', withQuery('/api/statistics/export', asked))
   // As it came: read as text it would lose its byte order mark.
   const content = await response.blob().catch((cause: unknown) => { throw new BrokenOff('the file did not come whole', { cause }) })
   return { name: nameOfFile(response.headers.get('content-disposition'), 'tickets.csv'), content }

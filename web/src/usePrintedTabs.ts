@@ -2,8 +2,9 @@
 // its paper is in the document (PrintedTabs.tsx), and why nothing was printed.
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { listAllCustomers, listTopics, statisticsAgents } from './api/client'
-import { ChangedWhileRead, GivenUp, readEveryTab, TabNotRead } from './everyTab'
+import { getCustomer, listAllCustomers, listSlas, listTopics, statisticsAgents } from './api/client'
+import { reportTabs, slaOf } from './customerReport'
+import { ChangedWhileRead, GivenUp, readEveryTab, TabNotRead, whileWanted } from './everyTab'
 import { agentsTurnedOnSince, readFilterLists } from './filterNames'
 import { useI18n } from './i18n/context'
 import type { I18n } from './i18n/translate'
@@ -26,7 +27,7 @@ export function usePrintedTabs({ asked, filters, onPage, onSignedOut }: {
   filters: StatisticsFilters
   onPage: Printed | null
   onSignedOut: () => void
-}): { busy: boolean; failure: string | null; printAll: () => void; sheet: Sheet | null } {
+}): { busy: boolean; failure: string | null; printAll: () => void; printReport: () => void; sheet: Sheet | null } {
   const i18n = useI18n()
   const { busy, error, run } = useExport(asked, onSignedOut)
   const askedNow = useRef<string | null>(asked)
@@ -43,6 +44,18 @@ export function usePrintedTabs({ asked, filters, onPage, onSignedOut }: {
     const sections = await readEveryTab(statisticsTabs, statisticsQuery(filters), wanted)
     if (agentsTurnedOnSince(lists)) throw new ChangedWhileRead()
     flushSync(() => setSheet({ printed: { sections, filters, lists, readFrom } }))
+    window.print()
+  })
+  // The report for the customer the page is filtered on, whose name and SLA are read with the figures.
+  const printReport = () => void run(async () => {
+    const wanted = () => askedNow.current === asked
+    const readFrom = Date.now()
+    const lists = await readFilterLists({ ...filters, customer: '' }, readLists, wanted)
+    const customer = await whileWanted(wanted, () => getCustomer(filters.customer))
+    const slas = await whileWanted(wanted, () => listSlas())
+    const sections = await readEveryTab(reportTabs(statisticsTabs), statisticsQuery(filters), wanted)
+    const report = { customer: customer.name, sla: slaOf(customer, slas) }
+    flushSync(() => setSheet({ printed: { sections, filters, lists, readFrom, report } }))
     window.print()
   })
   useEffect(() => {
@@ -68,7 +81,7 @@ export function usePrintedTabs({ asked, filters, onPage, onSignedOut }: {
       window.removeEventListener('keydown', back)
     }
   }, [shown])
-  return { busy, failure: error === null ? null : notPrintedWords(error, i18n), printAll, sheet }
+  return { busy, failure: error === null ? null : notPrintedWords(error, i18n), printAll, printReport, sheet }
 }
 
 /** Why nothing was printed. */

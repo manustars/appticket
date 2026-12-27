@@ -645,6 +645,54 @@ async fn the_file_has_the_tickets_the_page_counts(db: PgPool) {
     assert!(!file.text.contains("Oakmont"));
 }
 
+/// Requesters never see a parent ticket, whose title can name other customers. The file of the report for
+/// the help desk's own organization has its row, as the page counts it, without the title, which that of
+/// the agents tells; and the page says which of the deadlines missed are of one.
+#[sqlx::test]
+async fn the_report_for_a_customer_keeps_the_title_of_a_parent_to_itself(db: PgPool) {
+    let desk = super::statistics_sla::desk(db).await;
+    let own = testing::help_desk(&desk.db).await;
+    let titled = async |customer: Uuid, title: &str| {
+        let body = json!({"customer_id": customer, "title": title});
+        desk.opens_as("2026-03-02T10:00:00Z", body).await
+    };
+    let parent = titled(own, "Mail is down at Brightfield").await;
+    titled(own, "New badge").await;
+    let child = titled(desk.brightfield, "No mail").await;
+    testing::attach(&desk.db, child, parent).await.unwrap();
+
+    desk.at("2026-03-05T10:00:00Z");
+    let query = format!("{MARCH}&customer={own}");
+    let titles = desk.export(&query).await.column("title");
+    assert_eq!(titles, ["Mail is down at Brightfield", "New badge"]);
+    let report = desk.export(&format!("{query}&for_customer=true")).await;
+    assert_eq!(report.column("title"), ["", "New badge"]);
+    assert!(!report.text.contains("Brightfield"));
+    let of_the_child = format!("{MARCH}&customer={}&for_customer=true", desk.brightfield);
+    assert_eq!(
+        desk.export(&of_the_child).await.column("title"),
+        ["No mail"]
+    );
+
+    let sla = desk.sla("from=2026-03-01&to=2026-03-05").await;
+    let missed = sla["missed_deadlines"].as_array().unwrap().iter();
+    let mut missed: Vec<_> = missed
+        .map(|late| {
+            (
+                late["title"].as_str().unwrap(),
+                late["parent"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    missed.sort_unstable();
+    let expected = [
+        ("Mail is down at Brightfield", true),
+        ("New badge", false),
+        ("No mail", false),
+    ];
+    assert_eq!(missed, expected);
+}
+
 /// A file larger than the core makes is refused, never cut; and so is a language it does not write.
 #[sqlx::test]
 async fn what_cannot_be_written_is_refused_with_a_sentence(db: PgPool) {

@@ -367,6 +367,11 @@ pub struct StatisticsExport {
     /// `en` when it is left out.
     #[param(inline, value_type = Option<Language>)]
     language: Option<String>,
+    /// `true` for the file of the report that goes to the customer filtered on: it has no `assignee`,
+    /// whatever is turned on and whoever asks, and the title of a parent ticket is left empty. It
+    /// needs a filter on a customer, and takes none on an agent.
+    #[param(value_type = Option<bool>)]
+    for_customer: Option<String>,
 }
 
 impl StatisticsExport {
@@ -379,6 +384,22 @@ impl StatisticsExport {
             ApiError::BadRequest(format!("the language must be {known}"))
         })
     }
+
+    /// Whether the file goes to the customer that `filters` are on.
+    fn for_customer(&self, filters: &Filters) -> Result<bool, ApiError> {
+        let why = match given(&self.for_customer) {
+            None | Some("false") => return Ok(false),
+            Some("true") if filters.customer.is_none() => {
+                "a report for the customer needs a filter on one customer"
+            }
+            Some("true") if filters.agent.is_some() => {
+                "a report for the customer takes no filter on an agent: take it off"
+            }
+            Some("true") => return Ok(true),
+            Some(_) => "the parameter for_customer must be true or false",
+        };
+        Err(ApiError::BadRequest(why.into()))
+    }
 }
 
 /// The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by
@@ -387,7 +408,7 @@ impl StatisticsExport {
 /// deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
 /// of one from before the ticket moved to another customer the time the SLA gave is left out.
 /// Only while figures per agent are on, and for an agent who may see those of others, a last column,
-/// `assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each
+/// `assignee`, names who each ticket is assigned to; never in the file of a report for the customer. In a cell of text an apostrophe stands before each
 /// sign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another
 /// customer finds none, as one on a customer that does not exist.
 #[utoipa::path(get, path = "/api/statistics/export", tag = "statistics",
@@ -418,6 +439,7 @@ async fn statistics_export(
 ) -> Result<([(HeaderName, String); 4], Body), ApiError> {
     let (asked, filters) = (filter.asked()?, filter.filters()?);
     let (hours, language) = (filter.hours()?, export.language()?);
+    let for_customer = export.for_customer(&filters)?;
     // Before a connection to the database, which it would keep from the others while it waits.
     let turn = state.exports.turn().await?;
     // On its own, for the turn to last as long as the read: the database goes on with one whose agent has
@@ -428,6 +450,7 @@ async fn statistics_export(
         let making = Making {
             hours,
             language,
+            for_customer,
             for_the_database: turn.for_the_database(),
         };
         let file = statistics::tickets_file(&state.db, agent, asked, filters, making, now);

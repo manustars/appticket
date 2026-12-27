@@ -2731,7 +2731,7 @@ export interface paths {
          *     deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
          *     of one from before the ticket moved to another customer the time the SLA gave is left out.
          *     Only while figures per agent are on, and for an agent who may see those of others, a last column,
-         *     `assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each
+         *     `assignee`, names who each ticket is assigned to; never in the file of a report for the customer. In a cell of text an apostrophe stands before each
          *     sign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another
          *     customer finds none, as one on a customer that does not exist.
          */
@@ -6208,6 +6208,8 @@ export interface components {
              *     it was due; null when it cannot be counted in them, as when they are no hours on any day.
              */
             late_seconds?: number | null;
+            /** @description Whether it is a parent ticket, which requesters never see: its title can name other customers. */
+            parent: boolean;
             priority: components["schemas"]["Priority"];
             /** Format: int64 */
             ticket_number: number;
@@ -14029,6 +14031,12 @@ export interface operations {
                  *     `en` when it is left out.
                  */
                 language?: "en" | "it";
+                /**
+                 * @description `true` for the file of the report that goes to the customer filtered on: it has no `assignee`,
+                 *     whatever is turned on and whoever asks, and the title of a parent ticket is left empty. It
+                 *     needs a filter on a customer, and takes none on an agent.
+                 */
+                for_customer?: boolean;
             };
             header?: never;
             path?: never;

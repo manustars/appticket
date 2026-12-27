@@ -2,6 +2,7 @@
 // nearest one, and those missed in the period with by how much. Each leads to its ticket on the bench.
 import type { StatisticsSla, TicketDeadline } from './api/client'
 import { Card } from './Card'
+import { useCustomerReport } from './customerReport'
 import { dueWords, lateWords, standings } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
@@ -74,6 +75,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
   const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', 'statistics.firstRowsFeminine')
   const listed = missed.length
   const onPaper = useOnPaper()
+  const forCustomer = useCustomerReport() !== null
   const title = t('statistics.sla.missedDeadlines')
   if (listed === 0) return <Card title={title}><p className="empty">{t('statistics.sla.missedNone')}</p></Card>
   return (
@@ -83,7 +85,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
           <thead>
             <tr>
               <th scope="col">{t('statistics.sla.ticket')}</th>
-              <th scope="col">{t('filters.customer')}</th>
+              {!forCustomer && <th scope="col">{t('filters.customer')}</th>}
               <th scope="col">{t('ticket.priority')}</th>
               <th scope="col">{t('statistics.sla.deadline')}</th>
               <th scope="col" className="figure">{t('statistics.sla.lateBy')}</th>
@@ -93,8 +95,12 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
             {shown.map((deadline) => (
               // A ticket can have missed several of a kind, each due at an instant of its own.
               <tr key={`${deadline.ticket_number} ${deadline.kind} ${deadline.due_at}`}>
-                <th scope="row"><TicketLink number={deadline.ticket_number} title={deadline.title} /></th>
-                <td>{deadline.customer_name}</td>
+                <th scope="row">
+                  {/* Requesters never see a parent ticket, whose title can name other customers. */}
+                  <TicketLink number={deadline.ticket_number}
+                    title={forCustomer && deadline.parent ? t('statistics.report.noTitle') : deadline.title} />
+                </th>
+                {!forCustomer && <td>{deadline.customer_name}</td>}
                 <td>{t(`priority.${deadline.priority}`)}</td>
                 <td>{t(kinds[deadline.kind])}</td>
                 <td className="figure">

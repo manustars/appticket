@@ -3,15 +3,14 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   chooseCustomerSla, getCustomer, getSlaSettings, listSlas, Refused, setCustomerSlaValues,
-  type ChosenSla, type CustomerDetail, type CustomerSlaValues, type Sla, type SlaContent, type SlaSettings,
+  type ChosenSla, type CustomerDetail, type CustomerSlaValues, type Sla, type SlaSettings,
 } from './api/client'
 import { Card } from './Card'
 import { CompactSelect } from './CompactSelect'
 import type { PartProps } from './Customers'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
-import { SlaClosedDays, SlaTimes } from './SlaParts'
-import { coverageWords } from './slaWords'
+import { SlaSays } from './SlaParts'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
 import { usePoll } from './usePoll'
@@ -119,25 +118,6 @@ function Choice({ customer: c, slas, readOnly, onChanged, onSignedOut, outOfDate
       {sla ? <SlaSays content={sla.version.content} /> : slas.length > 0 && <p>{t('customer.slaNoTimes')}</p>}
       <p className="hint">{t('customer.slaChangeHint')}</p>
     </Card>
-  )
-}
-
-/** The coverage, the closed days and the times of an SLA, in words. */
-function SlaSays({ content }: { content: SlaContent }) {
-  const i18n = useI18n()
-  const { t } = i18n
-  return (
-    <dl className="label-values">
-      <div><dt>{t('customer.slaCoverage')}</dt><dd>{coverageWords(content, i18n)}</dd></div>
-      <div>
-        <dt>{t('customer.slaClosedDays')}</dt>
-        <dd><SlaClosedDays content={content} /></dd>
-      </div>
-      <div>
-        <dt>{t('customer.slaTimes')}</dt>
-        <dd><SlaTimes content={content} /></dd>
-      </div>
-    </dl>
   )
 }
 
