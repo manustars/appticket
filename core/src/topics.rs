@@ -93,7 +93,7 @@ pub struct TicketTopic {
 }
 
 /// Every topic of the list, retired ones included, by id, as tickets give it.
-pub async fn by_id(db: &PgPool) -> Result<HashMap<Uuid, TicketTopic>> {
+pub async fn by_id(db: impl PgExecutor<'_>) -> Result<HashMap<Uuid, TicketTopic>> {
     fn walk(topics: Vec<Topic>, into: &mut HashMap<Uuid, TicketTopic>) {
         for topic in topics {
             walk(topic.children, into);

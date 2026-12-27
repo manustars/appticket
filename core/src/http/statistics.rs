@@ -4,6 +4,7 @@
 use axum::{
     Json,
     extract::{Query, State},
+    http::{HeaderName, header},
 };
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -13,7 +14,7 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
 use crate::statistics::{
-    self, Agent, Asked, CustomersFigures, Filters, Hours, Overview, Reader, SlaFigures,
+    self, Agent, Asked, CustomersFigures, Filters, Hours, Language, Overview, Reader, SlaFigures,
     TeamFigures, TimesFigures,
 };
 use crate::tickets::{Priority, TicketOrigin};
@@ -26,6 +27,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(statistics_customers))
         .routes(routes!(statistics_team))
         .routes(routes!(statistics_agents))
+        .routes(routes!(statistics_export))
 }
 
 fn reader(agent: &SignedIn) -> Reader<'_> {
@@ -353,5 +355,75 @@ async fn statistics_agents(
 ) -> Result<Json<Vec<Agent>>, ApiError> {
     Ok(Json(
         statistics::agents_to_filter_on(&state.db, reader(&agent)).await?,
+    ))
+}
+
+/// What the file of the tickets is written for, beside the filters of the page.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StatisticsExport {
+    /// The language of the agent who asks: that of the topics' names, and of the separator of decimals.
+    /// `en` when it is left out.
+    #[param(inline, value_type = Option<Language>)]
+    language: Option<String>,
+}
+
+impl StatisticsExport {
+    fn language(&self) -> Result<Language, ApiError> {
+        let Some(asked) = given(&self.language) else {
+            return Ok(Language::En);
+        };
+        Language::named(asked)
+            .ok_or_else(|| ApiError::BadRequest("the language must be en or it".into()))
+    }
+}
+
+/// The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by
+/// number: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.
+/// A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
+/// deadlines are of the last of each kind that did not end as neither met nor missed. Only while figures
+/// per agent are on, and for an agent who may see those of others, a last column, `assignee`, names who
+/// each ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an
+/// apostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another
+/// customer finds none, as one on a customer that does not exist.
+#[utoipa::path(get, path = "/api/statistics/export", tag = "statistics",
+    params(StatisticsFilter, StatisticsExport),
+    responses((status = OK, body = String, content_type = "text/csv",
+            description = "The file, whose name in `content-disposition` says the period"),
+        (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem,
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, a time zone of the installation \
+                           that the core does not know, a filter on an agent while figures \
+                           per agent are off, or a file larger than the core makes"),
+        (status = FORBIDDEN, body = Problem,
+            description = "A filter on another agent without the permission to see their figures"),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_export(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<StatisticsFilter>,
+    Query(export): Query<StatisticsExport>,
+) -> Result<([(HeaderName, String); 3], Vec<u8>), ApiError> {
+    let file = statistics::tickets_file(
+        &state.db,
+        reader(&agent),
+        filter.asked()?,
+        filter.filters()?,
+        filter.hours()?,
+        export.language()?,
+        state.clock.now(),
+    )
+    .await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", file.name),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+        file.content,
     ))
 }

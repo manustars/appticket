@@ -8264,6 +8264,188 @@
         }
       }
     },
+    "/api/statistics/export": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed. Only while figures\nper agent are on, and for an agent who may see those of others, a last column, `assignee`, names who\neach ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an\napostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another\ncustomer finds none, as one on a customer that does not exist.",
+        "operationId": "statistics_export",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is\nasked for. Not together with `from` and `to`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The ready-made periods, which end today in the installation's time zone.",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day of the period, `2026-11-27`, in the installation's time zone; together with\n`to`. A period is of at most three years, within the years 2000 to 2999.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day of the period, included.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "A customer's id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "A topic's id, retired ones included: the tickets that have that topic or any topic under it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How soon a ticket needs attention.",
+              "enum": [
+                "low",
+                "normal",
+                "high",
+                "urgent"
+              ]
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a ticket came to be, set as it is opened and never changed: from `mail`, a message received\nby e-mail opened it, by itself or with an agent who opened it from the inbox; from the\n`portal`, a requester opened it there; from an `addon`; or opened by an `agent` by hand.",
+              "enum": [
+                "mail",
+                "portal",
+                "addon",
+                "agent"
+              ]
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "description": "The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is\nleft out. Only the reads that say how long tickets take go by it: a deadline is always\ncounted as its SLA says.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The hours that the times of the tickets are counted in.",
+              "enum": [
+                "sla",
+                "clock"
+              ]
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The language of the agent who asks: that of the topics' names, and of the separator of decimals.\n`en` when it is left out.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "A language of the agents' UI.",
+              "enum": [
+                "en",
+                "it"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, whose name in `content-disposition` says the period",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A filter on another agent without the permission to see their figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/statistics/overview": {
       "get": {
         "tags": [

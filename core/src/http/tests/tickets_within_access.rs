@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::statistics_export::File;
 use super::{Client, numbers, role_with};
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
@@ -195,6 +196,13 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             assert_eq!(team["open_now"]["tickets"], tickets.len(), "{filter}");
             let own = &team["by_agent"]["agents"][0];
             assert_eq!(own["open_now"], tickets.len(), "{filter}");
+            let file = File::of(agent, &filter).await;
+            let mut listed = file.column("number");
+            listed.sort_by_key(|number| number.parse::<i64>().unwrap());
+            let mut expected = tickets.clone();
+            expected.sort_unstable();
+            let expected: Vec<_> = expected.iter().map(i64::to_string).collect();
+            assert_eq!(listed, expected, "{filter}");
         }
         for filter in ["state=open", "assignee=me", "q=Printer"] {
             assert_eq!(

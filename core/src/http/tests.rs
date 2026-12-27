@@ -67,6 +67,7 @@ mod statistics;
 mod statistics_agents;
 mod statistics_customers;
 mod statistics_deadlines;
+mod statistics_export;
 mod statistics_overview;
 mod statistics_sla;
 mod statistics_team;
@@ -305,6 +306,20 @@ impl Client {
         body: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, Value) {
         self.send(method, uri, body, &HeaderMap::new()).await
+    }
+
+    /// The file `uri` gives, with the headers of the answer: a body that is not JSON.
+    pub async fn download(&self, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let request = Request::get(uri)
+            .header(header::COOKIE, &self.cookie)
+            .extension(connection_from("192.0.2.1"));
+        let response = router(self.state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes.into())
     }
 
     /// As [`Client::call`] without a body, with the request header `name: value`.
