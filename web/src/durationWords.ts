@@ -118,7 +118,7 @@ export function bandSlot({ from_seconds: from, to_seconds }: Omit<StatisticsTick
 /** A part of the time to the solution: "51% (8 h 30)". */
 export const partWords = ({ seconds, percent }: StatisticsPartOfTime, words: Words): string =>
   words.t('statistics.times.part', {
-    percent: percentWords({ met: seconds, percent }, words), 
+    percent: percentWords({ met: seconds, percent }, words),
     time: seconds === 0 ? words.t('bench.wait.hours', { hours: words.formatNumber(0) }) : hoursWords(seconds, words),
   })
 
