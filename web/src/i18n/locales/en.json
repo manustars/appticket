@@ -239,7 +239,7 @@
   "bench.empty.mineAll": "You have no tickets, not even closed ones. Take one from {unassigned}.",
   "bench.empty.unassignedAll": "No unassigned tickets, not even closed ones. Look for the assigned ones under {everyones}.",
   "bench.empty.everyonesAll": "No tickets, not even closed ones. New ones show here as they arrive.",
-  "bench.empty.state": "No tickets here in the state asked for. Pick another one in {filters}.",
+  "bench.empty.state": "No tickets match the state filter. Change it in {filters}.",
   "bench.empty.closedToo": "To see closed ones too, pick {all} as the state in {filters}.",
   "bench.group.open": "Waiting for you",
   "bench.group.waiting": "Waiting",

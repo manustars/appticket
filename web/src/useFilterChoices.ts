@@ -10,6 +10,7 @@ import {
   isNotFound,
   type CustomerDetail,
   type CustomerSummary,
+  type OwnRefresh,
   type Topic,
 } from './api/client'
 import { useI18n } from './i18n/context'
@@ -33,9 +34,6 @@ export interface FilterChoices {
   valueOf: (name: FilterName) => string
 }
 
-const loadCustomers = () => listAllCustomers()
-const loadTopics = () => listTopics()
-
 /**
  * The words for the one of `loaded` that has `id`; `notFound` when none has it, or the core says so;
  * `…` while that is not known, also after a failure that says nothing of it, as of a core that is
@@ -53,21 +51,22 @@ export function useFilterChoices(filters: TicketFilters, onSignedOut: () => void
   const { t, locale } = useI18n()
   // Agents are named only for an agent's id in the address; the switch needs none.
   const byAgent = !isOnSwitch(filters.assignee)
-  const loadAgents = useCallback(() => (byAgent ? listAgents() : Promise.resolve([])), [byAgent])
+  const loadAgents = useCallback(
+    (ownRefresh: OwnRefresh) => (byAgent ? listAgents(ownRefresh) : Promise.resolve([])), [byAgent])
   const agents = useLoad(loadAgents, onSignedOut)
-  const customers = useLoad(loadCustomers, onSignedOut)
+  const customers = useLoad(listAllCustomers, onSignedOut)
   // A site is picked among the chosen customer's: site names are only unique within a customer.
   const loadSites = useCallback(
-    () => (filters.customer ? getCustomer(filters.customer).then((c) => c.sites) : Promise.resolve([])),
+    (ownRefresh: OwnRefresh) => (filters.customer ? getCustomer(filters.customer, ownRefresh).then((c) => c.sites) : Promise.resolve([])),
     [filters.customer])
   const sites = useLoad(loadSites, onSignedOut)
   // An asset is named only for an asset's id in the address, which its page and the asset list
   // link to: the bar has no list of assets to pick from.
   const loadAsset = useCallback(
-    () => (filters.asset ? getAsset(filters.asset).then((a) => [a]) : Promise.resolve([])),
+    (ownRefresh: OwnRefresh) => (filters.asset ? getAsset(filters.asset, ownRefresh).then((a) => [a]) : Promise.resolve([])),
     [filters.asset])
   const assets = useLoad(loadAsset, onSignedOut)
-  const topics = useLoad(loadTopics, onSignedOut)
+  const topics = useLoad(listTopics, onSignedOut)
 
   // What could not be read is asked again with the bench's own refreshes, until it answers.
   usePoll((ownRefresh) => {
