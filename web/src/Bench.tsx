@@ -187,8 +187,8 @@ const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.ever
 /**
  * The top of the queue: the line that greets the agent and says how many Open tickets are assigned
  * to them, the box that counts them and, for who sorts the inbox, the one that counts the messages
- * waiting there and leads to it. A count is null while it is not known, also when reading it again
- * failed.
+ * waiting there and leads to it. A count is null while it is not known: the agent's own also
+ * after a failure to read it again, where the inbox's keeps its last number, as the bar's does.
  */
 function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }) {
   const { t, formatNumber } = useI18n()

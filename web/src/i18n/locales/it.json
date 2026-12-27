@@ -242,7 +242,7 @@
   "bench.empty.mineAll": "Non hai ticket, nemmeno chiusi. Prendine uno da {unassigned}.",
   "bench.empty.unassignedAll": "Nessun ticket non assegnato, nemmeno chiuso. Cerca quelli assegnati in {everyones}.",
   "bench.empty.everyonesAll": "Nessun ticket, nemmeno chiuso. I nuovi compaiono qui quando arrivano.",
-  "bench.empty.state": "Qui nessun ticket è nello stato richiesto. Scegline un altro in {filters}.",
+  "bench.empty.state": "Nessun ticket corrisponde al filtro dello stato. Cambialo in {filters}.",
   "bench.empty.closedToo": "Per vedere anche i chiusi scegli {all} come stato in {filters}.",
   "bench.group.open": "Aspettano te",
   "bench.group.waiting": "In attesa",

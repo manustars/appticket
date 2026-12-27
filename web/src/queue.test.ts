@@ -519,10 +519,10 @@ describe('what an empty queue says', () => {
   })
 
   it('is to pick other states when an address asks for some of them only', () => {
-    for (const whose of ['', '&assignee=me', '&assignee=none']) {
-      expect(says(`state=closed${whose}`)).toEqual([
-        'No tickets here in the state asked for. Pick another one in Filters.',
-        'Qui nessun ticket è nello stato richiesto. Scegline un altro in Filtri.',
+    for (const asked of ['state=closed', 'state=open,waiting', 'state=closed&assignee=me', 'state=closed&assignee=none']) {
+      expect(says(asked)).toEqual([
+        'No tickets match the state filter. Change it in Filters.',
+        'Nessun ticket corrisponde al filtro dello stato. Cambialo in Filtri.',
       ])
     }
   })

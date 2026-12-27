@@ -364,8 +364,8 @@ export function getInboxMessage(id: string): Promise<WholeInboxMessage> {
 }
 
 /** Every active agent, whatever their customer access: for the filter "assigned to". */
-export function listAgents(): Promise<AgentEntry[]> {
-  return json('GET', '/api/agents')
+export function listAgents(ownRefresh: OwnRefresh = false): Promise<AgentEntry[]> {
+  return json('GET', '/api/agents', undefined, { ownRefresh })
 }
 
 /** The active agents with access to the ticket's customer: those it can be assigned to. */
@@ -778,8 +778,8 @@ export async function updateAssetKind(
 }
 
 /** The whole list of topics as a tree, each level by English name, retired topics included. */
-export function listTopics(): Promise<Topic[]> {
-  return json('GET', '/api/topics')
+export function listTopics(ownRefresh: OwnRefresh = false): Promise<Topic[]> {
+  return json('GET', '/api/topics', undefined, { ownRefresh })
 }
 
 /** A topic under `parentId`, or at the top of the list when null, named in every language of the product. */
