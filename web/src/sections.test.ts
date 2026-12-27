@@ -25,6 +25,7 @@ describe('the section a page belongs to', () => {
     ['the ticket list', '#/tickets', 'tickets'],
     ['a filtered ticket list', '#/tickets?state=open', 'tickets'],
     ['a ticket', '#/tickets/12', 'tickets'],
+    ['the panel of a new ticket', '#/tickets/new?asset=a1', 'tickets'],
     ['an address the UI does not know: the ticket list', '#/nowhere', 'tickets'],
     ['the inbox', '#/inbox', 'inbox'],
     ['the asset list', '#/assets', 'assets'],

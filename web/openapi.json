@@ -9094,7 +9094,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Opens a ticket by hand for a customer within the agent's customer access, with the assets it is\nabout linked; an asset outside that access is not found. A new requester's address must be at\none of the customer's mail domains, unless the agent has access to all customers.",
+        "summary": "Opens a ticket by hand for a customer within the agent's customer access, with the assets it is\nabout linked; an asset outside that access is not found. A new requester's address must be at\none of the customer's mail domains, unless the agent has access to all customers. A priority other\nthan normal needs the permission to work tickets too.",
         "operationId": "open_ticket",
         "requestBody": {
           "content": {
@@ -15117,6 +15117,17 @@
               "null"
             ],
             "description": "An internal note recording what was said, e.g. on the phone."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Priority",
+                "description": "How soon it needs attention, from its opening: its deadlines are of this priority. Omit it,\nor give null, for normal; another one needs the permission to work tickets, as changing it\nafterwards does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "requester_email": {
             "type": [

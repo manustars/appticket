@@ -34,7 +34,6 @@ import { Card } from './Card'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { HeadRemoteAccess, RemoteAccessProblem } from './RemoteAccess'
-import { NewTicketOnAsset } from './NewTicket'
 import { PageHead } from './PageHead'
 import { requesterLabel } from './people'
 import { Problem } from './Problem'
@@ -58,7 +57,14 @@ const refreshMs = 60_000
 
 const none = <span className="muted">—</span>
 
-export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
+export function AssetPage({ id, onOpenTicket, cameBack, onSignedOut }: {
+  id: string
+  /** Opens the panel of a new ticket on the asset, over the bench. */
+  onOpenTicket: () => void
+  /** The agent comes back from that panel, closed without opening a ticket. */
+  cameBack: boolean
+  onSignedOut: () => void
+}) {
   const { t } = useI18n()
   const { can } = useSession()
   const load = useCallback((ownRefresh: OwnRefresh) => getAsset(id, ownRefresh), [id])
@@ -89,8 +95,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const loadTickets = useCallback((ownRefresh: OwnRefresh) => ticketsOfAsset(id, ownRefresh), [id])
   const tickets = useLoad(loadTickets, onSignedOut)
   const [refreshing, setRefreshing] = useState(false)
-  const [openingTicket, setOpeningTicket] = useState(false)
-  const openTicketButton = useRef<HTMLButtonElement>(null)
   // Once the asset is retired here the button pressed is gone: the keyboard, if it was left nowhere,
   // goes to the band or, when the asset was linked into another, to where it comes from.
   const band = useRef<HTMLElement>(null)
@@ -104,13 +108,6 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
   }, [retired])
   // Its details are being edited: it is not retired meanwhile, which would lose what was typed.
   const [editing, setEditing] = useState(false)
-  // The new ticket form, closed by Cancel, gives the focus back to the button that opened it,
-  // rather than leaving it nowhere once the form is gone.
-  const wasOpeningTicket = useRef(false)
-  useEffect(() => {
-    if (wasOpeningTicket.current && !openingTicket) openTicketButton.current?.focus()
-    wasOpeningTicket.current = openingTicket
-  }, [openingTicket])
   const manages = can('catalog.manage')
   const opensTickets = can('tickets.open')
   const customerId = a?.customer_id ?? null
@@ -215,19 +212,8 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
         <Problem error={asset.error} />
         <Problem error={live.error} />
         <Problem error={customer.error} />
-        <StateBand ref={band} asset={a} notAsked={notAsked} openTicketRef={openTicketButton}
-          onOpenTicket={opensTicket && !openingTicket ? () => setOpeningTicket(true) : null} />
-        {opensTicket && openingTicket && (
-          <NewTicketOnAsset
-            asset={{
-              id: a.id,
-              name: a.name,
-              customerId: a.customer_id,
-              customerName: a.customer_name,
-              holderAddress: a.holder?.address ?? null,
-            }}
-            onCancel={() => setOpeningTicket(false)} onSignedOut={onSignedOut} />
-        )}
+        <StateBand ref={band} asset={a} notAsked={notAsked} cameBack={cameBack}
+          onOpenTicket={opensTicket ? onOpenTicket : null} />
         <div className="asset-main">
           {asks && !notAsked && addons.map((addon) => (
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} now={now}
@@ -281,16 +267,22 @@ export function AssetPage({ id, onSignedOut }: { id: string; onSignedOut: () => 
  * an asset no add-on supplies or is linked to none. Beside it, "Open a ticket" for the agents who
  * may open one on the asset.
  */
-function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
+function StateBand({ asset: a, notAsked, onOpenTicket, cameBack, ref }: {
   asset: AssetWithState
   /** Its add-ons are not asked about it, as the core asks none about an offboarded customer's assets. */
   notAsked: boolean
-  /** Shows the form of a new ticket on the asset; null when it is not offered. */
+  /** Opens the panel of a new ticket on the asset; null when it is not offered. */
   onOpenTicket: (() => void) | null
-  openTicketRef: Ref<HTMLButtonElement>
+  /** The agent comes back from that panel: the button takes the keyboard, if nothing has it. */
+  cameBack: boolean
   ref: Ref<HTMLElement>
 }) {
   const { t, rich, formatTime } = useI18n()
+  const openTicket = useRef<HTMLButtonElement>(null)
+  const offered = onOpenTicket !== null
+  useEffect(() => {
+    if (cameBack && offered && document.activeElement === document.body) openTicket.current?.focus()
+  }, [cameBack, offered])
   if (a.retired_at) {
     const into = a.linked_into
     return (
@@ -331,7 +323,7 @@ function StateBand({ asset: a, notAsked, onOpenTicket, openTicketRef, ref }: {
         </p>
       )}
       {onOpenTicket && (
-        <button ref={openTicketRef} type="button" className="primary band-action" onClick={onOpenTicket}>
+        <button ref={openTicket} type="button" className="primary band-action" aria-haspopup="dialog" onClick={onOpenTicket}>
           {t('asset.openTicket')}
         </button>
       )}

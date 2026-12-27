@@ -941,6 +941,7 @@ mod tests {
             note: None,
             asset_ids: vec![],
             topic_id: None,
+            priority: None,
         };
         crate::tickets::open(
             &db,

@@ -23,7 +23,6 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::http::AppState;
 use crate::testing;
-use crate::tickets::{Opener, Opening, Priority, insert_opened};
 
 const DONE: StatusCode = StatusCode::NO_CONTENT;
 
@@ -453,34 +452,22 @@ async fn a_deadline_runs_then_is_at_risk_then_missed(db: PgPool) {
 
 /// The time a deadline is given is that of the ticket's own priority: from Monday at 10:00 four hours
 /// for an urgent ticket, and for a low one five working days, 47 hours and a half, which the 46 left
-/// of the week do not hold: until Monday the 9th at 10:00. Nothing that takes an SLA opens a
-/// ticket at another priority than normal yet: the core is asked here.
+/// of the week do not hold: until Monday the 9th at 10:00.
 #[sqlx::test]
 async fn the_time_is_that_of_the_priority_the_ticket_is_opened_with(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
     make(&desk.admin, "Standard", office_hours()).await;
     for (priority, due) in [
-        (Priority::Urgent, "2026-03-02T13:00:00Z"),
-        (Priority::Low, "2026-03-09T09:00:00Z"),
+        ("urgent", "2026-03-02T13:00:00Z"),
+        ("low", "2026-03-09T09:00:00Z"),
     ] {
-        let mut tx = db.begin().await.unwrap();
-        let opening = Opening {
-            id: Uuid::new_v4(),
-            opener: Opener::Agent,
-            customer: desk.brightfield,
-            requester: None,
-            title: "VPN down",
-            priority,
-            topic: None,
-            follows: None,
-            at: desk.state.clock.now(),
-        };
-        let number = insert_opened(&mut tx, opening).await.unwrap();
-        tx.commit().await.unwrap();
+        let body =
+            json!({"customer_id": desk.brightfield, "title": "VPN down", "priority": priority});
+        let number = opened(&desk.admin, "/api/tickets", body).await;
         assert_eq!(
             desk.stands(number).await,
             format!("Standard 1: solution by {due} running"),
-            "{priority:?}"
+            "{priority}"
         );
     }
 }

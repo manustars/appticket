@@ -749,6 +749,7 @@ mod tests {
             note: None,
             asset_ids: vec![],
             topic_id: None,
+            priority: None,
         };
         let by_hand = crate::tickets::open(
             &db,

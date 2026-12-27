@@ -84,6 +84,8 @@ export type Route =
   | { view: 'tickets'; filters: TicketFilters }
   | { view: 'inbox' }
   | { view: 'ticket'; number: number }
+  /** The panel of a new ticket, over the bench: the asset and the customer it starts from, as the address has them; '' for none. */
+  | { view: 'newTicket'; asset: string; customer: string }
   | { view: 'customers' }
   | { view: 'import' }
   /** `tab` null: the first tab, Details, as in a link from before the page had tabs. */
@@ -104,6 +106,15 @@ export const customerTabs = ['details', 'sites-and-requesters', 'assets', 'servi
 export type CustomerTab = (typeof customerTabs)[number]
 
 export const ticketHref = (number: number) => `#/tickets/${number}`
+
+/** The panel of a new ticket over the bench, starting from an asset or a customer when given. */
+export function newTicketHref({ asset = '', customer = '' }: { asset?: string; customer?: string } = {}): string {
+  const params = new URLSearchParams()
+  if (asset) params.set('asset', asset)
+  if (customer) params.set('customer', customer)
+  const query = params.toString()
+  return query ? `#/tickets/new?${query}` : '#/tickets/new'
+}
 
 /** What a ticket is called where the page says where it goes. */
 export const ticketName = (number: number, title: string) => `#${number}, ${title}`
@@ -285,6 +296,11 @@ export function parseRoute(hash: string): Route {
   }
   const ticket = /^#\/tickets\/(\d+)$/.exec(hash)
   if (ticket) return { view: 'ticket', number: Number(ticket[1]) }
+  const newTicket = /^#\/tickets\/new\/?(?:\?(.*))?$/.exec(hash)
+  if (newTicket) {
+    const params = new URLSearchParams(newTicket[1] ?? '')
+    return { view: 'newTicket', asset: params.get('asset')?.trim() ?? '', customer: params.get('customer')?.trim() ?? '' }
+  }
   // A tab the page does not have, however it is spelled, opens the customer at its first one
   // rather than nothing; a slash after the tab changes nothing.
   const customer = /^#\/customers\/([^/?#]+)(?:\/([^/?#]*)\/?)?$/.exec(hash)
@@ -311,14 +327,51 @@ export function replace(href: string) {
   window.location.replace(href)
 }
 
+/** The address that asks before it is left (holdAddress), if any. */
+let held: { hash: string; mayLeave: () => boolean } | null = null
+const watchers = new Set<() => void>()
+
+function hashChanged() {
+  if (held && window.location.hash !== held.hash) {
+    if (!held.mayLeave()) {
+      // By then the address has changed already, as by the browser's Back: put back on top of where
+      // that led, it leaves the way back as it was.
+      go(held.hash)
+      return
+    }
+    held = null
+  }
+  for (const changed of watchers) changed()
+}
+
 function subscribe(onChange: () => void) {
-  window.addEventListener('hashchange', onChange)
-  return () => window.removeEventListener('hashchange', onChange)
+  if (watchers.size === 0) window.addEventListener('hashchange', hashChanged)
+  watchers.add(onChange)
+  return () => {
+    watchers.delete(onChange)
+    if (watchers.size === 0) window.removeEventListener('hashchange', hashChanged)
+  }
+}
+
+/**
+ * While what is on the page would be lost by leaving its address: a change of it, by the browser's
+ * Back too, asks `mayLeave` first and shows nothing else when refused, and the browser asks on its
+ * own before the page is closed or loaded again. Returns what lets it go.
+ */
+export function holdAddress(mayLeave: () => boolean): () => void {
+  const mine = { hash: window.location.hash, mayLeave }
+  held = mine
+  const unload = (e: BeforeUnloadEvent) => e.preventDefault()
+  window.addEventListener('beforeunload', unload)
+  return () => {
+    if (held === mine) held = null
+    window.removeEventListener('beforeunload', unload)
+  }
 }
 
 /** The address after `#`, following links and the back button; the portal routes on it too. */
 export function useHash(): string {
-  return useSyncExternalStore(subscribe, () => window.location.hash)
+  return useSyncExternalStore(subscribe, () => held?.hash ?? window.location.hash)
 }
 
 export function useRoute(): Route {

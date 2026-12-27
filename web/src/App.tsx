@@ -35,7 +35,9 @@ import { PageHeadSlot } from './pageHeadSlot'
 import {
   defaultFilters,
   go,
+  newTicketHref,
   replace,
+  ticketHref,
   ticketQuery,
   ticketsHref,
   useRoute,
@@ -305,20 +307,45 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     if (onList) replace(ticketsHref(next))
     else setFilters(next)
   }, [onList])
-  // The form of a new ticket on the bench, closed when the agent leaves the bench: how many times it
-  // was asked for since it was closed, so that asking again gives it the keyboard.
-  const [newTicket, setNewTicket] = useState(0)
-  if (newTicket > 0 && !onList && route.view !== 'ticket') setNewTicket(0)
-  const askNewTicket = useCallback((open: boolean) => setNewTicket((asked) => (open ? asked + 1 : 0)), [])
+  // The ticket at whose address the bench is, which stays open under the panel of a new ticket.
+  const [behind, setBehind] = useState<number | null>(null)
+  const adding = route.view === 'newTicket'
+  const onTicket = adding ? behind : route.view === 'ticket' ? route.number : null
+  if (onTicket !== behind) setBehind(onTicket)
+  // Whether the address before the panel's is the page it was asked from: closing it then goes back
+  // there, where the browser's Back would go. Not for a panel reached by a link or a reload.
+  const cameFrom = useRef(false)
+  useEffect(() => {
+    if (adding) return () => { cameFrom.current = false }
+  }, [adding])
+  // The asset whose page asked for the panel, until the agent goes elsewhere: back there the keyboard
+  // is again on the button that asked.
+  const [askedFrom, setAskedFrom] = useState<string | null>(null)
+  if (askedFrom !== null && !adding && !(route.view === 'asset' && route.id === askedFrom)) setAskedFrom(null)
+  const askNewTicket = () => {
+    // From a page that is not the bench, closing it leaves on the bench.
+    cameFrom.current = onList || route.view === 'ticket'
+    // A customer picked in the filter is the likely one for the new ticket.
+    go(newTicketHref({ customer: filters.customer }))
+  }
+  const askNewTicketOn = (asset: string) => {
+    cameFrom.current = true
+    setAskedFrom(asset)
+    go(newTicketHref({ asset }))
+  }
+  const closeNewTicket = () => {
+    if (cameFrom.current) window.history.back()
+    else replace(behind === null ? listHref : ticketHref(behind))
+  }
   const [find, setFind] = useState<FindOpen>(null)
   // Where the panel that finds things leads, and J and K where the queue is not shown: the page's
   // start says its name and takes the keyboard, as the control that had it may be gone with the page
   // before.
   const [ledTo, setLedTo] = useState('')
   const pageStart = useRef<HTMLParagraphElement>(null)
-  const open = (href: string, name: string) => {
+  const open = (href: string, name: string, to = go) => {
     flushSync(() => setLedTo(name))
-    go(href)
+    to(href)
     pageStart.current?.focus({ preventScroll: true })
   }
   // As the bench's switch does: the other filters stay, and so does the ticket open beside it. From
@@ -329,12 +356,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     else open(ticketsHref(next), t('desk.tickets'))
   }
   const actions: Record<Exclude<Action, 'shortcuts'>, () => void> = {
-    newTicket: () => {
-      // Beside the open ticket where both show. The address is changed first: the form closes on
-      // the pages that are not the bench.
-      if (!onList && (route.view !== 'ticket' || isNarrow())) go(listHref)
-      askNewTicket(true)
-    },
+    newTicket: askNewTicket,
     mine: () => showQueueOf('me'),
     unassigned: () => showQueueOf('none'),
     everyones: () => showQueueOf(''),
@@ -423,7 +445,8 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               ) : route.view === 'assets' ? (
                 <AssetList filters={route.filters} onSignedOut={onSignedOut} />
               ) : route.view === 'asset' ? (
-                <AssetPage key={route.id} id={route.id} onSignedOut={onSignedOut} />
+                <AssetPage key={route.id} id={route.id} onOpenTicket={() => askNewTicketOn(route.id)}
+                  cameBack={askedFrom === route.id} onSignedOut={onSignedOut} />
               ) : route.view === 'services' ? (
                 <Services onSignedOut={onSignedOut} />
               ) : route.view === 'service' ? (
@@ -435,11 +458,12 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
               ) : route.view === 'account' ? (
                 <Account onSignedOut={onSignedOut} />
               ) : (
-                // The list's address and a ticket's are the same bench: going from one to the other
-                // keeps the queue as it is read and the ticket as it is open.
-                <Bench filters={filters} number={route.view === 'ticket' ? route.number : null} listHref={listHref}
-                  inbox={inbox?.length ?? null} newTicket={newTicket} onNewTicket={askNewTicket} onFilters={changeFilters}
-                  onOpen={open} onShortcuts={() => setFind('shortcuts')} undoings={undo.undoings} onUndoable={undo.changed}
+                // The list's address, a ticket's and the new ticket's are the same bench: going from one
+                // to the other keeps the queue as it is read and the ticket as it is open.
+                <Bench filters={filters} number={onTicket} listHref={listHref}
+                  inbox={inbox?.length ?? null} newTicket={adding ? route : null} onNewTicket={askNewTicket}
+                  onCloseNewTicket={closeNewTicket} onFilters={changeFilters}
+                  onOpen={open} onOpenNew={(href, name) => open(href, name, replace)} onShortcuts={() => setFind('shortcuts')} undoings={undo.undoings} onUndoable={undo.changed}
                   onChanged={changed} onSignedOut={onSignedOut} />
               )}
             </div>

@@ -909,6 +909,11 @@ pub struct NewTicket {
     /// none. Opening tickets is enough to give it here.
     #[serde(default)]
     pub topic_id: Option<Uuid>,
+    /// How soon it needs attention, from its opening: its deadlines are of this priority. Omit it,
+    /// or give null, for normal; another one needs the permission to work tickets, as changing it
+    /// afterwards does.
+    #[serde(default)]
+    pub priority: Option<Priority>,
 }
 
 /// Opens a ticket by hand, for example after a phone call (docs/domain-rules.md, "Incoming
@@ -959,7 +964,7 @@ pub async fn open(
             customer,
             requester,
             title,
-            priority: Priority::Normal,
+            priority: new.priority.unwrap_or(Priority::Normal),
             topic: new.topic_id,
             follows: None,
             at,
@@ -2239,6 +2244,7 @@ mod tests {
             note: note.map(str::to_owned),
             asset_ids: vec![],
             topic_id: None,
+            priority: None,
         }
     }
 

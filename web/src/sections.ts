@@ -33,7 +33,7 @@ export function allowedSections(session: Pick<Session, 'can' | 'allCustomers'>, 
 /** The section the page is in; none for the agent's account, which their menu leads to. */
 export function sectionOf(route: Route): Section | null {
   switch (route.view) {
-    case 'ticket': return 'tickets'
+    case 'ticket': case 'newTicket': return 'tickets'
     case 'customer': case 'requester': case 'import': return 'customers'
     case 'asset': return 'assets'
     case 'service': return 'services'

@@ -2860,7 +2860,8 @@ export interface paths {
         /**
          * Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
          *     about linked; an asset outside that access is not found. A new requester's address must be at
-         *     one of the customer's mail domains, unless the agent has access to all customers.
+         *     one of the customer's mail domains, unless the agent has access to all customers. A priority other
+         *     than normal needs the permission to work tickets too.
          */
         post: operations["open_ticket"];
         delete?: never;
@@ -5087,6 +5088,7 @@ export interface components {
             customer_id: string;
             /** @description An internal note recording what was said, e.g. on the phone. */
             note?: string | null;
+            priority?: components["schemas"]["Priority"] | null;
             /**
              * @description The requester's address; a new one is registered with the customer, and one of a requester
              *     who departed from another customer passes to a new requester. A departed requester of

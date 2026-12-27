@@ -1,5 +1,5 @@
 // What opens over the whole page and holds the keyboard until it is closed (.dialog in index.css):
-// the panel that finds things and the list of the shortcuts.
+// the panel that finds things, the list of the shortcuts and the panel of a new ticket.
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { setDialogSlot } from './dialogSlot'
 
@@ -10,7 +10,8 @@ interface Props {
   /** Its name, for screen readers. */
   label: string
   className?: string
-  onClose: () => void
+  /** Asked to close: false when it stays open, as when what is typed in it would be lost. */
+  onClose: () => boolean | void
   /**
    * What takes the focus back when it closes, if what had it is gone, as an entry of a menu that
    * closed under it.
@@ -39,6 +40,8 @@ function keepCaret(): () => void {
 export function Dialog({ label, className = '', onClose, fallback, children }: Props) {
   const box = useRef<HTMLDialogElement>(null)
   const warnings = useRef<HTMLDivElement>(null)
+  /** What had the keyboard last in it. */
+  const last = useRef<HTMLElement | null>(null)
 
   // Closed before it leaves the page, which is when the browser gives the focus back.
   useLayoutEffect(() => {
@@ -107,10 +110,22 @@ export function Dialog({ label, className = '', onClose, fallback, children }: P
   return (
     <dialog ref={box} className={`dialog ${className}`} aria-label={label}
       // Escape: closed by the closing above, at once, where the browser would say so only later.
-      onCancel={(e) => { e.preventDefault(); onClose() }}
+      onCancel={(e) => {
+        // One that cannot be held back is followed by the browser's own closing, below.
+        if (!e.cancelable) return
+        e.preventDefault()
+        onClose()
+      }}
       // A browser may close it all the same without asking; not after the closing above, when it may
       // be open again.
-      onClose={() => { if (!box.current?.open) onClose() }}>
+      onClose={() => {
+        const dialog = box.current
+        if (dialog?.open || onClose() !== false) return
+        const had = last.current
+        dialog?.showModal()
+        had?.focus()
+      }}
+      onFocus={(e) => { last.current = e.target }}>
       <div ref={slotted} />
       <div className="dialog-content">{children}</div>
     </dialog>

@@ -1062,7 +1062,8 @@ pub struct OpenedTicket {
 
 /// Opens a ticket by hand for a customer within the agent's customer access, with the assets it is
 /// about linked; an asset outside that access is not found. A new requester's address must be at
-/// one of the customer's mail domains, unless the agent has access to all customers.
+/// one of the customer's mail domains, unless the agent has access to all customers. A priority other
+/// than normal needs the permission to work tickets too.
 #[utoipa::path(post, path = "/api/tickets", tag = "tickets", request_body = tickets::NewTicket,
     responses((status = CREATED, body = OpenedTicket), (status = BAD_REQUEST, body = Problem),
         (status = NOT_FOUND, body = Problem), (status = CONFLICT, body = Problem),
@@ -1077,6 +1078,9 @@ async fn open_ticket(
         .customer_access
         .require_customer(new.customer_id, "customer")?;
     agent.grant.require(Permission::OpenTickets)?;
+    if new.priority.is_some_and(|p| p != tickets::Priority::Normal) {
+        agent.grant.require(Permission::WorkTickets)?;
+    }
     // Each asset is read on its own: a bound keeps one request from asking for thousands.
     if new.asset_ids.len() > MAX_ASSETS_ON_OPENING {
         return Err(ApiError::BadRequest(format!(
