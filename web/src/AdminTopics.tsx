@@ -3,7 +3,7 @@
 // topics add them at the top or under another, rename them, move them, hide them from requesters,
 // retire them and bring them back; each agent reads them in their own language. Retired topics are
 // shown apart, where they are moved and brought back.
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import {
   bringTopicBack, createTopic, listTopics, markTopicForRequesters, moveTopic, renameTopic, retireTopic,
   type Topic,
@@ -16,6 +16,7 @@ import { Tag } from './Tag'
 import { flatten, sightOf, sortedByName } from './topicTree'
 import { useAction, useLoad } from './useAction'
 import { focusFirstInput, useKeyboardPlace } from './useKeyboardPlace'
+import { WaitingButton } from './WaitingButton'
 
 const loadTopics = () => listTopics()
 
@@ -52,27 +53,6 @@ function NameFields({ names, onChange, autoFocus }: {
   ))
 }
 
-/**
- * One of the actions of a topic. Not disabled during a change, which would lose the keyboard's
- * place, but it does nothing then.
- */
-function TopicAction({ id, busy, label, expanded, onAct, children }: {
-  id?: string
-  busy: boolean
-  /** What it does and to which topic, by its path: names repeat among topics under different parents. */
-  label: string
-  expanded?: boolean
-  onAct: () => void
-  children: ReactNode
-}) {
-  return (
-    <button id={id} type="button" className="link" aria-label={label} aria-expanded={expanded}
-      aria-disabled={busy || undefined} onClick={() => { if (!busy) onAct() }}>
-      {children}
-    </button>
-  )
-}
-
 export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, locale, formatTime } = useI18n()
   const topics = useLoad(loadTopics, onSignedOut)
@@ -84,6 +64,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const busy = action.busy || renaming.busy || changing.busy
   // The topic being renamed, with what is typed for it.
   const [editing, setEditing] = useState<{ id: string; names: Names } | null>(null)
+  // The topic last renamed: its refusal shows beside it, also when that comes after Cancel.
+  const [renamed, setRenamed] = useState<string | null>(null)
   // The topic being moved, with where it is to go: '' for the top of the list.
   const [moving, setMoving] = useState<{ id: string; parentId: string } | null>(null)
   // The topic the last move, mark, retirement or bringing back was about, beside which its refusal shows.
@@ -98,6 +80,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   const moveId = (topicId: string) => `${id}-move-${topicId}`
 
   const nameOf = (topic: Topic) => inLocale(topic.names, locale)
+  // A topic's path names its actions for screen readers, not its name: names repeat among topics
+  // under different parents.
   const pathOf = (topic: Topic) => inLocale(topic.path, locale)
   // The whole tree, retired topics included, as the core counts levels with them; the tree shown
   // leaves them out, and with them the topics under them, all retired too.
@@ -132,60 +116,72 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (busy || !adding || !complete(adding.names)) return
+    const from = document.activeElement
+    if (!adding || !complete(adding.names)) return
     void action.run(() => createTopic(adding.parentId || null, trimmed(adding.names)))
       .then(async (ok) => {
         if (!ok) return
         // The parent stays chosen, so that several topics go under it one after the other: the
         // one chosen now, should it have changed while the topic was being added.
         setAdding((current) => current && { ...current, names: blank })
-        focusFirstInput(form)
+        focusFirstInput(form, from)
         await topics.reload()
       })
   }
 
-  function closeRenaming(topicId: string) {
+  function closeRenaming(topicId: string, from: Element) {
     setEditing(null)
     renaming.clear()
-    placeKeyboard(renameId(topicId))
+    placeKeyboard(from, renameId(topicId))
   }
 
-  function save(event: FormEvent) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !editing || !complete(editing.names)) return
+    const form = event.currentTarget
+    if (!editing || !complete(editing.names)) return
+    setRenamed(editing.id)
     void renaming.run(() => renameTopic(editing.id, trimmed(editing.names)))
       .then(async (ok) => {
         if (!ok) return
-        closeRenaming(editing.id)
+        closeRenaming(editing.id, form)
         await topics.reload()
       })
   }
 
   /**
-   * Runs `change` on `topic`, then reads the list again, also after a refusal: the list may have
-   * changed meanwhile. What was pressed may be gone then, and the keyboard goes on from the first of
-   * the topics `next` that is there, or from `topic` itself, wherever it stands.
+   * Makes a change to `topic`, then reads the list again, also after a refusal: the list may have
+   * changed meanwhile. When `from`, what was pressed or its form, is gone then, the keyboard goes on
+   * to the first of `next`, the ids of buttons, that is there.
    */
-  function change(topic: Topic, run: () => Promise<void>, then?: () => void, next: (Topic | undefined)[] = []) {
+  function change(topic: Topic, from: Element, run: () => Promise<void>, next: string[] = []) {
     setChanged(topic.id)
-    void changing.run(run).then(async (ok) => {
-      if (ok) then?.()
+    void changing.run(run).then(async () => {
       await topics.reload()
-      placeKeyboard(...[...next, topic].flatMap((place) => (place ? [renameId(place.id)] : [])))
+      placeKeyboard(from, ...next)
     })
   }
 
-  function move(event: FormEvent, topic: Topic) {
+  // Once a topic is moved, and also once one is retired or brought back, whichever topic the form is
+  // on: that one may show in the other list by then, where the form would follow it.
+  const closeMoving = () => setMoving(null)
+
+  function move(event: FormEvent<HTMLFormElement>, topic: Topic) {
     event.preventDefault()
-    if (busy || !moving || moving.parentId === (topic.parent_id ?? '')) return
-    change(topic, () => moveTopic(topic.id, moving.parentId || null), () => setMoving(null))
+    if (!moving || moving.parentId === (topic.parent_id ?? '')) return
+    // The keyboard goes with the topic, to the button that opened the form, if it can still move.
+    change(topic, event.currentTarget, () => moveTopic(topic.id, moving.parentId || null).then(closeMoving),
+      [moveId(topic.id), renameId(topic.id)])
   }
 
   /** The topics retiring `topic` retires with it: those under it not retired yet, in the tree's order. */
   const goingWith = (topic: Topic): Topic[] =>
     shown(topic.children).flatMap((child) => [child, ...goingWith(child)])
 
-  function retire(topic: Topic) {
+  /** The rename buttons of the topic after and the one before in a list, or else `topic`'s own. */
+  const beside = (topic: Topic, after: Topic | undefined, before: Topic | undefined) =>
+    [after, before, topic].flatMap((one) => (one ? [renameId(one.id)] : []))
+
+  function retire(topic: Topic, from: Element) {
     // Each by its path, one to a line: names alone repeat among topics under different parents.
     const going = goingWith(topic)
     const question = going.length > 0
@@ -194,18 +190,16 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
       })
       : t('topics.confirmRetire', { name: pathOf(topic) })
     if (!window.confirm(question)) return
-    // An open move field goes too, whichever topic it is on: the topic retired, or one retired
-    // with it, now shows in the retired list, where the field would follow it.
     // The keyboard stays in the tree: on the topic after those that go, or on the one before.
     const list = all.map((entry) => entry.topic).filter((other) => !other.retired_at)
     const at = list.findIndex(({ id }) => id === topic.id)
-    change(topic, () => retireTopic(topic.id), () => setMoving(null), [list[at + going.length + 1], list[at - 1]])
+    change(topic, from, () => retireTopic(topic.id).then(closeMoving), beside(topic, list[at + going.length + 1], list[at - 1]))
   }
 
-  function bringBack(topic: Topic) {
-    // The same the other way: the topic brought back leaves the retired list for the tree.
+  function bringBack(topic: Topic, from: Element) {
+    // The same the other way: the keyboard stays among the retired topics.
     const at = retired.findIndex(({ id }) => id === topic.id)
-    change(topic, () => bringTopicBack(topic.id), () => setMoving(null), [retired[at + 1], retired[at - 1]])
+    change(topic, from, () => bringTopicBack(topic.id).then(closeMoving), beside(topic, retired[at + 1], retired[at - 1]))
   }
 
   function startRenaming(topic: Topic) {
@@ -220,19 +214,15 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   function renameForm(topic: Topic) {
     if (!editing) return null
     return (
-      <>
-        <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: pathOf(topic) })}>
-          <NameFields names={editing.names} autoFocus onChange={(names) => setEditing({ ...editing, names })} />
-          <span className="row-actions">
-            <button type="submit" disabled={!complete(editing.names)} aria-disabled={busy || undefined}>{t('action.save')}</button>
-            <button type="button" className="quiet" aria-disabled={busy || undefined}
-              onClick={() => { if (!busy) closeRenaming(topic.id) }}>
-              {t('action.cancel')}
-            </button>
-          </span>
-        </form>
-        <Problem error={renaming.error} />
-      </>
+      <form className="inline-form" onSubmit={save} aria-label={t('topics.renameNamed', { name: pathOf(topic) })}>
+        <NameFields names={editing.names} autoFocus onChange={(names) => setEditing({ ...editing, names })} />
+        <span className="row-actions">
+          <WaitingButton type="submit" disabled={!complete(editing.names)} busy={busy}>{t('action.save')}</WaitingButton>
+          <button type="button" className="quiet" onClick={(e) => closeRenaming(topic.id, e.currentTarget)}>
+            {t('action.cancel')}
+          </button>
+        </span>
+      </form>
     )
   }
 
@@ -251,13 +241,12 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
           </select>
         </label>
         <span className="row-actions">
-          <button type="submit" disabled={moving.parentId === current} aria-disabled={busy || undefined}>{t('topics.move')}</button>
-          <button type="button" className="quiet" aria-disabled={busy || undefined}
-            onClick={() => {
-              if (busy) return
+          <WaitingButton type="submit" disabled={moving.parentId === current} busy={busy}>{t('topics.move')}</WaitingButton>
+          <button type="button" className="quiet"
+            onClick={(e) => {
               setMoving(null)
               changing.clear()
-              placeKeyboard(moveId(topic.id))
+              placeKeyboard(e.currentTarget, moveId(topic.id))
             }}>
             {t('action.cancel')}
           </button>
@@ -270,9 +259,9 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
   function moveButton(topic: Topic) {
     if (!movable(topic)) return null
     return (
-      <TopicAction id={moveId(topic.id)} busy={busy} label={t('topics.moveNamed', { name: pathOf(topic) })}
-        expanded={moving?.id === topic.id}
-        onAct={() => {
+      <WaitingButton id={moveId(topic.id)} className="link" busy={busy}
+        aria-label={t('topics.moveNamed', { name: pathOf(topic) })} aria-expanded={moving?.id === topic.id}
+        onClick={() => {
           changing.clear()
           setEditing(null)
           // The field starts where the topic is; under a retired topic, which it is not offered,
@@ -281,7 +270,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
           setMoving(moving?.id === topic.id ? null : { id: topic.id, parentId: here ? topic.parent_id ?? '' : '' })
         }}>
         {t('topics.move')}
-      </TopicAction>
+      </WaitingButton>
     )
   }
 
@@ -294,10 +283,10 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
 
   function renameButton(topic: Topic) {
     return (
-      <TopicAction id={renameId(topic.id)} busy={busy} label={t('topics.renameNamed', { name: pathOf(topic) })}
-        onAct={() => startRenaming(topic)}>
+      <WaitingButton id={renameId(topic.id)} className="link" busy={busy} aria-label={t('topics.renameNamed', { name: pathOf(topic) })}
+        onClick={() => startRenaming(topic)}>
         {t('topics.rename')}
-      </TopicAction>
+      </WaitingButton>
     )
   }
 
@@ -313,18 +302,19 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                   {requesterSight(topic)}
                   {renameButton(topic)}
                   {moveButton(topic)}
-                  <TopicAction busy={busy}
-                    label={t(topic.seen_by_requesters ? 'topics.hideNamed' : 'topics.showNamed', { name: pathOf(topic) })}
-                    onAct={() => change(topic, () => markTopicForRequesters(topic.id, !topic.seen_by_requesters))}>
+                  <WaitingButton className="link" busy={busy}
+                    aria-label={t(topic.seen_by_requesters ? 'topics.hideNamed' : 'topics.showNamed', { name: pathOf(topic) })}
+                    onClick={(e) => change(topic, e.currentTarget, () => markTopicForRequesters(topic.id, !topic.seen_by_requesters))}>
                     {t(topic.seen_by_requesters ? 'topics.hide' : 'topics.show')}
-                  </TopicAction>
-                  <TopicAction busy={busy} label={t('topics.retireNamed', { name: pathOf(topic) })}
-                    onAct={() => retire(topic)}>
+                  </WaitingButton>
+                  <WaitingButton className="link" busy={busy} aria-label={t('topics.retireNamed', { name: pathOf(topic) })}
+                    onClick={(e) => retire(topic, e.currentTarget)}>
                     {t('topics.retire')}
-                  </TopicAction>
+                  </WaitingButton>
                 </span>
               </div>
             )}
+            {renamed === topic.id && <Problem error={renaming.error} />}
             {moving?.id === topic.id && moveForm(topic)}
             {changed === topic.id && <Problem error={changing.error} />}
             {shown(topic.children).length > 0 && branch(topic.children)}
@@ -336,15 +326,10 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Card className="topics" title={t('topics.title')} line={t('topics.hint')} actions={
-      <button ref={addButton} type="button" className="primary" aria-expanded={adding !== null}
-        aria-disabled={busy || undefined}
-        onClick={() => {
-          if (busy) return
-          if (adding) closeAdding()
-          else setAdding({ parentId: '', names: blank })
-        }}>
+      <WaitingButton ref={addButton} className="primary" aria-expanded={adding !== null} busy={busy}
+        onClick={() => (adding ? closeAdding() : setAdding({ parentId: '', names: blank }))}>
         {t('topics.add')}
-      </button>
+      </WaitingButton>
     }>
       {adding && (
         <form className="inline-form" onSubmit={add} aria-label={t('topics.add')}>
@@ -357,11 +342,8 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
           </label>
           <NameFields names={adding.names} onChange={(names) => setAdding({ ...adding, names })} />
           <span className="row-actions">
-            <button type="submit" disabled={!complete(adding.names)} aria-disabled={busy || undefined}>{t('action.add')}</button>
-            <button type="button" className="quiet" aria-disabled={busy || undefined}
-              onClick={() => { if (!busy) closeAdding() }}>
-              {t('action.close')}
-            </button>
+            <WaitingButton type="submit" disabled={!complete(adding.names)} busy={busy}>{t('action.add')}</WaitingButton>
+            <WaitingButton className="quiet" busy={busy} onClick={closeAdding}>{t('action.close')}</WaitingButton>
           </span>
         </form>
       )}
@@ -388,16 +370,17 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
                         {renameButton(topic)}
                         {moveButton(topic)}
                         {!parent?.retired_at && (
-                          <TopicAction busy={busy} label={t('topics.bringBackNamed', { name: pathOf(topic) })}
-                            onAct={() => bringBack(topic)}>
+                          <WaitingButton className="link" busy={busy} aria-label={t('topics.bringBackNamed', { name: pathOf(topic) })}
+                            onClick={(e) => bringBack(topic, e.currentTarget)}>
                             {t('topics.bringBack')}
-                          </TopicAction>
+                          </WaitingButton>
                         )}
                       </span>
                     </div>
                   )}
                   {/* Why it cannot be brought back yet, as a sentence under it rather than among its actions. */}
                   {parent?.retired_at && <p className="hint">{t('topics.parentRetired', { name: pathOf(parent) })}</p>}
+                  {renamed === topic.id && <Problem error={renaming.error} />}
                   {moving?.id === topic.id && moveForm(topic)}
                   {changed === topic.id && <Problem error={changing.error} />}
                 </li>

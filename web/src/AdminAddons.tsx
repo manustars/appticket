@@ -2,7 +2,7 @@
 // reaches them at, how delivering events to them goes, and their order for live details.
 // Registering one, and issuing it a new token, stay on the server's command line, where its
 // secrets are made.
-import { useId, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { addonName, inLanguage } from './addon'
 import {
   listAddons, liveDetailsOrder, setAddonEnabled, setAddonUrl, setLiveDetailsOrder, type AddonState,
@@ -14,6 +14,7 @@ import { Problem } from './Problem'
 import { RowProblem } from './RowProblem'
 import { useAction, useLoad, type Action, type Loaded } from './useAction'
 import { useKeyboardPlace } from './useKeyboardPlace'
+import { WaitingButton } from './WaitingButton'
 
 const loadAddons = () => listAddons()
 const loadOrder = () => liveDetailsOrder()
@@ -22,8 +23,7 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, rich } = useI18n()
   const addons = useLoad(loadAddons, onSignedOut)
   const order = useLoad(loadOrder, onSignedOut)
-  // One for the whole table, so that one change runs at a time. The controls are not disabled during
-  // it, which would lose the keyboard's place, but they do nothing then.
+  // One for the whole table, so that one change runs at a time.
   const action = useAction(onSignedOut)
   // The add-on the last change was about, which shows its refusal, and whether it was its switch.
   const [changed, setChanged] = useState<{ name: string; bySwitch: boolean } | null>(null)
@@ -34,9 +34,10 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
   const [editing, setEditing] = useState<{ name: string; url: string } | null>(null)
   const placeKeyboard = useKeyboardPlace()
   const id = useId()
-  const urlButton = (name: string) => `${id}-url-${name}`
+  const changeUrlId = (name: string) => `${id}-url-${name}`
 
   function toggle(a: AddonState) {
+    // Not by disabling the switch, which would lose the keyboard's place.
     if (action.busy) return
     setChanged({ name: a.name, bySwitch: true })
     // Busy until the add-ons are read again, after a refusal too: the switch then says what is so.
@@ -49,19 +50,20 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
     })
   }
 
-  function closeUrl(name: string) {
+  function closeUrl(name: string, from: Element) {
     setEditing(null)
     action.clear()
-    placeKeyboard(urlButton(name))
+    placeKeyboard(from, changeUrlId(name))
   }
 
-  function saveUrl(event: FormEvent) {
+  function saveUrl(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (action.busy || !editing || !editing.url.trim()) return
+    const form = event.currentTarget
+    if (!editing || !editing.url.trim()) return
     setChanged({ name: editing.name, bySwitch: false })
     void action.run(() => setAddonUrl(editing.name, editing.url.trim())).then(async (ok) => {
       if (!ok) return
-      closeUrl(editing.name)
+      closeUrl(editing.name, form)
       await addons.reload()
     })
   }
@@ -70,10 +72,10 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <>
       <Card title={t('addons.title')} actions={
-        <button type="button" className="link" aria-disabled={busy || undefined}
-          onClick={() => { if (!busy) void Promise.all([addons.reload(), order.reload()]) }}>
+        <WaitingButton className="link" busy={busy}
+          onClick={() => void Promise.all([addons.reload(), order.reload()])}>
           {t('admin.refresh')}
-        </button>
+        </WaitingButton>
       }>
         <Problem error={addons.error} />
         {addons.data?.length === 0 && <p className="empty">{t('addons.empty')}</p>}
@@ -92,15 +94,17 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
                   <AddonRows key={a.name} addon={a} busy={action.busy}
                     switching={action.busy && changed?.name === a.name && changed.bySwitch}
                     refusal={changed?.name === a.name ? action.error : null} list={list} onToggle={() => toggle(a)}
-                    url={editing?.name === a.name ? editing.url : null} urlButton={urlButton(a.name)}
-                    onEdit={() => {
-                      if (action.busy) return
-                      action.clear()
-                      setEditing({ name: a.name, url: a.url })
-                    }}
-                    onUrlChange={(url) => setEditing({ name: a.name, url })}
-                    onSave={saveUrl}
-                    onCancel={() => { if (!action.busy) closeUrl(a.name) }} />
+                    url={{
+                      typed: editing?.name === a.name ? editing.url : null,
+                      changeId: changeUrlId(a.name),
+                      onOpen: () => {
+                        action.clear()
+                        setEditing({ name: a.name, url: a.url })
+                      },
+                      onType: (url) => setEditing({ name: a.name, url }),
+                      onSave: saveUrl,
+                      onCancel: (e) => closeUrl(a.name, e.currentTarget),
+                    }} />
                 ))}
               </tbody>
             </table>
@@ -190,11 +194,23 @@ function Arrow({ pointing }: { pointing: 'up' | 'down' }) {
   )
 }
 
+/** An add-on's URL in its row: the form that changes it, and what opens and closes it. */
+interface UrlChange {
+  /** What is typed for it while it is being changed, else null. */
+  typed: string | null
+  /** The id of the button that opens the form. */
+  changeId: string
+  onOpen: () => void
+  onType: (url: string) => void
+  onSave: (event: FormEvent<HTMLFormElement>) => void
+  onCancel: (event: MouseEvent<HTMLButtonElement>) => void
+}
+
 /**
  * An add-on's row, with its URL or, while it is being changed, the form that changes it, and below
  * it why its last change was refused, if it was, and why its latest delivery failed, if one did.
  */
-function AddonRows({ addon: a, busy, switching, refusal, list, onToggle, url, urlButton, onEdit, onUrlChange, onSave, onCancel }: {
+function AddonRows({ addon: a, busy, switching, refusal, list, onToggle, url }: {
   addon: AddonState
   /** Whether a change to any add-on is under way. */
   busy: boolean
@@ -204,14 +220,7 @@ function AddonRows({ addon: a, busy, switching, refusal, list, onToggle, url, ur
   refusal: unknown
   list: (items: string[]) => ReactNode
   onToggle: () => void
-  /** What is typed for the add-on's URL while it is being changed, else null. */
-  url: string | null
-  /** The id of the button that opens the URL's form. */
-  urlButton: string
-  onEdit: () => void
-  onUrlChange: (url: string) => void
-  onSave: (event: FormEvent) => void
-  onCancel: () => void
+  url: UrlChange
 }) {
   const { t, formatNumber } = useI18n()
   const shown = addonName(a.name, a.display_name)
@@ -222,19 +231,19 @@ function AddonRows({ addon: a, busy, switching, refusal, list, onToggle, url, ur
           <strong>{shown}</strong>
           {/* The name commands and configuration know it by, when it reads otherwise. */}
           {shown.toLowerCase() !== a.name && <> <code className="muted small">{a.name}</code></>}
-          {url === null ? (
+          {url.typed === null ? (
             <div className="muted small">
               <code>{a.url}</code>{' '}
-              <button id={urlButton} type="button" className="link" aria-disabled={busy || undefined} onClick={onEdit}>
+              <WaitingButton id={url.changeId} className="link" busy={busy} onClick={url.onOpen}>
                 {t('addons.changeUrl')}
-              </button>
+              </WaitingButton>
             </div>
           ) : (
-            <form className="inline-form" onSubmit={onSave}>
-              <input type="url" required autoFocus value={url} aria-label={t('addons.urlNamed', { name: shown })}
-                onChange={(e) => onUrlChange(e.target.value)} />
-              <button type="submit" disabled={!url.trim()} aria-disabled={busy || undefined}>{t('action.save')}</button>
-              <button type="button" className="quiet" aria-disabled={busy || undefined} onClick={onCancel}>{t('action.cancel')}</button>
+            <form className="inline-form" onSubmit={url.onSave}>
+              <input type="url" required autoFocus value={url.typed} aria-label={t('addons.urlNamed', { name: shown })}
+                onChange={(e) => url.onType(e.target.value)} />
+              <WaitingButton type="submit" disabled={!url.typed.trim()} busy={busy}>{t('action.save')}</WaitingButton>
+              <WaitingButton className="quiet" busy={busy} onClick={url.onCancel}>{t('action.cancel')}</WaitingButton>
               <p className="muted small">{t('addons.urlHint')}</p>
             </form>
           )}
