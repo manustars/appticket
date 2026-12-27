@@ -4,11 +4,13 @@
 // address they signed in with.
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { listHeldAssets, listOfferedTopics, openPortalTicket, Refused } from '../api/client'
+import { Card } from '../Card'
 import { useI18n } from '../i18n/context'
 import { go } from '../route'
 import { chainTo, type PickableTopic } from '../topicTree'
 import { TopicPicker } from '../TopicPicker'
 import { useAction, useLoad } from '../useAction'
+import { WaitingButton } from '../WaitingButton'
 import { BackToList, type OfCustomer } from './PortalTickets'
 import { portalHomeHref, portalTicketHref } from './route'
 
@@ -80,13 +82,13 @@ export function NewPortalTicket({ address, ofCustomer, onSignedOut }: {
   return (
     <>
       <BackToList ofCustomer={ofCustomer} />
-      <h1 id={`${id}-heading`}>{t('portal.new.heading')}</h1>
-      <section className="panel" aria-labelledby={`${id}-heading`}>
+      <h1>{t('portal.new.heading')}</h1>
+      <Card className="portal-new-ticket" label={t('portal.new.heading')}>
         <form className="stacked" onSubmit={submit}>
           <p className="hint">{t('portal.new.intro', { address })}</p>
           <label>
             {t('portal.new.title')}
-            <input required value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
+            <input required value={title} readOnly={action.busy} autoFocus onChange={(e) => setTitle(e.target.value)} />
           </label>
           <div className="topic-field">
             <label htmlFor={`${id}-topic`}>{t('portal.new.topic')}</label>
@@ -113,16 +115,16 @@ export function NewPortalTicket({ address, ofCustomer, onSignedOut }: {
           )}
           <label>
             {t('portal.new.message')}
-            <textarea required rows={8} value={message} placeholder={t('portal.new.messagePlaceholder')}
+            <textarea required rows={8} value={message} readOnly={action.busy} placeholder={t('portal.new.messagePlaceholder')}
               onChange={(e) => setMessage(e.target.value)} />
           </label>
           {refusal !== null && <p className="error" role="alert">{refusal}</p>}
           <div className="portal-new-ticket-foot">
             <button type="button" onClick={() => go(portalHomeHref)}>{t('action.cancel')}</button>
-            <button type="submit" className="primary" disabled={action.busy}>{t('portal.new.submit')}</button>
+            <WaitingButton type="submit" busy={action.busy}>{t('portal.new.submit')}</WaitingButton>
           </div>
         </form>
-      </section>
+      </Card>
     </>
   )
 }
