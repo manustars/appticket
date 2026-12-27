@@ -1,7 +1,7 @@
 // The numbers behind a chart: the marks of its axis, its columns and the names under it.
 import { describe, expect, it } from 'vitest'
 import {
-  barPath, barsIn, columnHeight, columnPath, columnsIn, countTicks, cutName, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords, hoursEvery, shadeOf, slotOnKey,
+  barPath, barsIn, barsUnder, columnHeight, columnPath, columnsIn, countTicks, cutName, heightOf, isLabelled, linePath, shareTicks, tooltipPlace, valueWords, hoursEvery, shadeOf, slotOnKey,
 } from './chart'
 
 describe('the marks of the axis of a count', () => {
@@ -94,6 +94,11 @@ describe('horizontal bars', () => {
   it('keep half of a narrow chart whatever the names, and are never less than nothing', () => {
     expect(barsIn(200, ['A topic with a very long name'], ['12'])).toEqual({ left: 100, room: 70, letters: 10 })
     expect(barsIn(20, ['Desktop'], ['12'])).toEqual({ left: 10, room: 0, letters: 0 })
+  })
+
+  it('are as wide as the chart under names too long to be beside them', () => {
+    expect(barsUnder(326, 6, ['78% (4,316 h)'])).toEqual({ left: 6, room: 202, letters: 44 })
+    expect(barsUnder(10, 6, ['12'])).toEqual({ left: 6, room: 0, letters: 0 })
   })
 
   it('have their names whole where there is room, else cut with an ellipsis', () => {

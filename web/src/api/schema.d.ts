@@ -5938,6 +5938,19 @@ export interface components {
          * @enum {string}
          */
         StatisticsHoursChoice: "sla" | "clock";
+        /** @description The tickets whose time cannot be told, by why, so that they are in no figure of it. */
+        StatisticsLeftOut: {
+            /**
+             * Format: int64
+             * @description Opened before the core kept the changes of state.
+             */
+            before_history: number;
+            /**
+             * Format: int64
+             * @description Of an SLA whose coverage has no hours, or none the core can count.
+             */
+            without_hours: number;
+        };
         /**
          * @description The tickets open or waiting when the figures are read, whatever the period: they are compared
          *     with nothing.
@@ -6276,6 +6289,13 @@ export interface components {
         StatisticsTime: {
             /**
              * Format: int64
+             * @description What a day is worth in this time, in seconds: as in `hours`, but 24 hours when every ticket it
+             *     is of counts by the clock, as those of a priority their SLA counts at all hours do. Null when
+             *     it is not to be told in days.
+             */
+            day_seconds?: number | null;
+            /**
+             * Format: int64
              * @description The one in the middle, or halfway between the two there; null without tickets.
              */
             median_seconds?: number | null;
@@ -6291,8 +6311,13 @@ export interface components {
             tickets: number;
         };
         /** @description How long the tickets of the period took, beside those of the period before. */
-        StatisticsTimeFigure: components["schemas"]["StatisticsTime"] & {
-            before?: components["schemas"]["StatisticsTime"] | null;
+        StatisticsTimeFigure: components["schemas"]["StatisticsTimeOfPeriod"] & {
+            before?: components["schemas"]["StatisticsTimeOfPeriod"] | null;
+        };
+        /** @description How long the tickets of a period took. */
+        StatisticsTimeOfPeriod: components["schemas"]["StatisticsTime"] & {
+            /** @description The tickets that are of the period and not of this time. */
+            left_out: components["schemas"]["StatisticsLeftOut"];
         };
         /** @description The time to the solution of some tickets, all together, and where it went. */
         StatisticsTimeSpent: {
@@ -6309,8 +6334,9 @@ export interface components {
          *
          *     A first response counts on the day of an agent's first reply, on a ticket from mail or from the
          *     portal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.
-         *     Both times count from the ticket's opening. A ticket opened before the core kept the changes of
-         *     state counts in none, nor one whose hours cannot be counted, as in a coverage with no hours.
+         *     Both times count from the ticket's opening. The times of a ticket opened before the core kept the
+         *     changes of state are left out, and those of one whose hours cannot be counted, as in a coverage
+         *     with no hours: `left_out` says how many.
          */
         StatisticsTimes: components["schemas"]["StatisticsCovered"] & {
             /**

@@ -137,10 +137,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
           there are no figures to look at. */}
       <p className={figures ? 'visually-hidden' : 'muted'} role="status">{loading ? t('statistics.loading') : ''}</p>
       {figures && shown?.completeFrom && (
-        <p className="notice">
-          {t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}
-          {hours && <> {t('statistics.completeFromTimes')}</>}
-        </p>
+        <p className="notice">{t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}</p>
       )}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
     </div>

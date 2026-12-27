@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use time::{Date, Month, OffsetDateTime, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -566,7 +566,7 @@ pub async fn overview(
         })
         .collect::<Result<Vec<_>>>()?;
     // All of one moment, so that no figure counts a ticket that another does not know yet; but for
-    // the tickets at risk, read right after, which may differ by what changed in between.
+    // the deadlines at risk, read right after, which may differ by what changed in between.
     let mut tx = one_moment(db).await?;
     let query = sqlx::query_as(concat!(
         "WITH opened AS (
@@ -600,6 +600,7 @@ pub async fn overview(
     let open = open_now(&mut *tx, access, filters, &ages_from).await?;
     let open_at_end = open_at_ends(&mut *tx, access, filters, &span, open.total, now).await?;
     let arrived = Arrived::read(&mut *tx, access, filters, &span).await?;
+    let with_deadlines = open_with_deadlines(&mut tx, access, filters).await?;
     let times = Taken::read(&mut tx, access, filters, &span, hours).await?;
     tx.commit().await?;
     // The figures are the sums of what is told over time, so that the two cannot differ.
@@ -637,7 +638,10 @@ pub async fn overview(
             bucket_size: span.bucket_size,
             buckets,
         },
-        at_risk_now: at_risk_now(db, access, filters, now).await?,
+        at_risk_now: match with_deadlines {
+            Some(tickets) => Some(at_risk(db, &tickets, now).await?),
+            None => None,
+        },
         open_by_age: AGES
             .into_iter()
             .zip(open.by_opening.into_iter().rev())
@@ -668,10 +672,15 @@ pub async fn overview(
     })
 }
 
-/// A transaction whose reads are all of one moment.
+/// A transaction whose reads are all of one moment, and which joins without parallel hash tables:
+/// over years of tickets one that the parallel workers share takes more shared memory than a container
+/// gives the database unless told to, 64 MB, and the read would fail. Each worker can still make its own.
 async fn one_moment(db: &PgPool) -> Result<Transaction<'static, Postgres>> {
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SET LOCAL enable_parallel_hash = off")
         .execute(&mut *tx)
         .await?;
     Ok(tx)
@@ -779,16 +788,15 @@ async fn open_at_ends(
         .collect())
 }
 
-/// How many of the tickets open now have a deadline that is at risk, or missed and not ended yet, as
-/// `ticket_deadlines` tells them; none while the help desk has no SLA.
-async fn at_risk_now(
-    db: &PgPool,
+/// The tickets open now with a deadline that has not ended and is not stopped; none while the help desk
+/// has no SLA.
+async fn open_with_deadlines(
+    db: &mut PgConnection,
     access: &CustomerAccess,
     filters: Filters,
-    now: OffsetDateTime,
-) -> Result<Option<i64>> {
+) -> Result<Option<Vec<Uuid>>> {
     let any_sla: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM slas)")
-        .fetch_one(db)
+        .fetch_one(&mut *db)
         .await?;
     if !any_sla {
         return Ok(None);
@@ -802,8 +810,13 @@ async fn at_risk_now(
            AND ",
         ticket_counts!()
     ));
-    let tickets: Vec<Uuid> = counting!(query, access, filters).fetch_all(db).await?;
-    let deadlines = ticket_deadlines::of_tickets(db, &tickets, now).await?;
+    Ok(Some(counting!(query, access, filters).fetch_all(db).await?))
+}
+
+/// How many of `tickets` have a deadline that is at risk, or missed and not ended yet, as
+/// `ticket_deadlines` tells them.
+async fn at_risk(db: &PgPool, tickets: &[Uuid], now: OffsetDateTime) -> Result<i64> {
+    let deadlines = ticket_deadlines::of_tickets(db, tickets, now).await?;
     // A missed one that ended is no risk any more: of those not ended, the one missed is the nearest.
     let at_risk = deadlines.values().filter(|of_ticket| {
         of_ticket.iter().any(|deadline| match deadline.state {
@@ -812,7 +825,7 @@ async fn at_risk_now(
             _ => false,
         })
     });
-    Ok(Some(i64::try_from(at_risk.count()).unwrap_or(i64::MAX)))
+    Ok(i64::try_from(at_risk.count()).unwrap_or(i64::MAX))
 }
 
 /// The tickets opened in the period, told three ways: by day of the week and hour, by origin and by

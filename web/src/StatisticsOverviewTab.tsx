@@ -11,7 +11,7 @@ import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { OpenNowBox } from './OpenNowBox'
-import { TimeBox } from './TimeBox'
+import { TimeBox, TimesLeftOut } from './TimeBox'
 import { dayName, week } from './slaWords'
 import {
   ageSlot, bucketSlot, hourWords, noneOpened, noneOverTime, noneStillOpen, overTimeWords, periodKey, stillOpenSlot,
@@ -38,6 +38,7 @@ export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }
         <OpenNowBox openNow={answer.open_now} />
         <AtRiskNowBox atRisk={answer.at_risk_now} />
       </div>
+      <TimesLeftOut first={answer.first_response} solution={answer.solution} />
       <p className="muted">{t('statistics.nowLine')}</p>
       <ChartCard title={title} line={overTimeWords(answer.over_time, i18n)} none={noneOverTime(answer, i18n)}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
