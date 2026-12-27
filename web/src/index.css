@@ -592,16 +592,16 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 .inbox-message :is(.actions, .proposal-actions) button { padding: 0.35rem 0.7rem; font-size: 0.8667rem; }
 .inbox-message .actions button.current { border-color: var(--accent); color: var(--accent); }
 .inbox-message .inline-form { padding-top: 0.75rem; border-top: 1px solid var(--line); }
-/* What there is to choose from can be long, as a topic's whole path: the field is no wider than the card. */
-:is(.inbox-message, .topics) .inline-form label { min-width: 0; }
-:is(.inbox-message, .topics) .inline-form select { max-width: 100%; }
+/* What there is to choose from can be long, as a topic's whole path or a requester by name and
+   address: the field is no wider than the card. */
+:is(.inbox-message, .topics, .requester-page) .inline-form label { min-width: 0; }
+:is(.inbox-message, .topics, .requester-page) .inline-form select { max-width: 100%; }
 .inbox-message .inline-form input { width: 8rem; }
 
-/* A requester's tickets, rows that open (.opening) on the bench: the title keeps a readable width,
-   and the topic, customer, sites and assignee wrap, so that the table fits a narrower window; one
+/* A requester's tickets, rows that open (.opening) on the bench: every column wraps in their card
+   (below), the title no narrower than reads well, so that the table fits a narrower window; one
    that needs more scrolls instead. */
 .tickets td.title { min-width: 14rem; }
-.tickets td.wraps { white-space: normal; }
 /* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, their
    priority badge too, which the contrast check covers on the surface, on a hovered row (--bg) and on
    the badge, rather than an opacity it cannot see. */
@@ -1281,8 +1281,9 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .figure { text-align: right; font-variant-numeric: tabular-nums; }
 .row-actions { text-align: right; }
 .row-actions > * + * { margin-left: 0.7rem; }
-/* Rows that open what they list, in a table that stands in a card (.opening), as the customers'
-   and the services': the whole row answers the pointer, and the name in it, bolder, is the link.
+/* Rows that open what they list, in a table that stands in a card (.opening), as the customers',
+   the services' and a requester's tickets: the whole row answers the pointer, and the name or
+   title in it, bolder, is the link.
    A name that heads its row, as in the statistics, keeps the look of any other link. */
 .opening tbody tr { cursor: pointer; }
 .opening tbody tr:hover { background: var(--bg); }
@@ -1328,7 +1329,7 @@ button.link.danger { color: var(--danger); }
 .ticket-side .wraps > li { flex-wrap: nowrap; }
 .ticket-side .wraps button { flex: none; }
 .danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
-/* Offboarding a customer, retiring a service or an asset: the panel's line in the danger colours,
+/* Offboarding a customer, retiring a service or an asset: the card's line in the danger colours,
    besides the button's word and its confirmation. */
 :is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
@@ -1465,18 +1466,13 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .page.narrow { max-width: 36rem; }
 /* A customer's page takes the whole width, as the asset list of the Assets section does, so that its
    assets' table scrolls only when the window is narrower than it, and so does a requester's, for
-   their tickets; the form of their details keeps its fields as wide as in a card of the page's
-   measure. */
+   their tickets; the form of their details, and the one that moves a requester, keep their fields
+   as wide as in a card of the page's measure. */
 .page:is(.customer-page, .requester-page) { max-width: none; }
-:is(.customer-page, .requester-page) .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
-/* A requester's page: whom to merge, by name and address, is a long choice, which keeps to its card
-   in a narrow window; the button that moves them starts where those of the cards beside it do, and
-   the form keeps to the page's measure where its card, the only one there, takes the whole width.
-   The row of what is done rarely takes no room for an agent who can do none of it. */
-.requester-page .inline-form label { min-width: 0; }
-.requester-page .inline-form select { max-width: 100%; }
+:is(.customer-page, .requester-page) .card > form.stacked, .requester-page .card > .move { max-width: calc(var(--page-measure) - 2rem - 2px); }
+/* A requester's page: the button that moves them starts where those of the cards beside it do; and
+   the row of leaving, merging and moving takes no room for an agent who can do none of them. */
 .requester-page .move-foot { justify-content: flex-start; }
-.requester-page .card > .move { max-width: calc(var(--page-measure) - 2rem - 2px); }
 .requester-page > .card-columns:empty { display: none; }
 /* The parts of a customer's page, one for each tab: all are kept while the page is open, so
    that what is typed in one is still there after a look at another, and only the tab's own is

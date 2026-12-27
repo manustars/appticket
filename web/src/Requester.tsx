@@ -28,6 +28,7 @@ import { TicketTable } from './Tickets'
 import { RequesterMoveWarnings } from './MoveWarnings'
 import { useMovePreview } from './movePreview'
 import { useAction, useLoad } from './useAction'
+import { useKeyboardPlace } from './useKeyboardPlace'
 
 interface PageProps {
   id: string
@@ -38,8 +39,8 @@ interface PageProps {
 
 /**
  * A requester's page: who they are, their addresses and when they last signed in to the portal,
- * their tickets and the assets they hold; then what is done rarely, their leaving and what puts a
- * wrong record right (merging, moving).
+ * and the assets they hold; their leaving and what puts a wrong record right (merging, moving);
+ * then their tickets.
  */
 export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
   const { t, formatTime } = useI18n()
@@ -91,12 +92,6 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
           </Card>
         </div>
       </div>
-      <Card title={t('requester.tickets')}>
-        <Problem error={tickets.error} />
-        {tickets.data?.length === 0 && <p className="empty">{t('requester.noTickets')}</p>}
-        {/* Every ticket here is theirs: no line under each title repeats who. */}
-        {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} />}
-      </Card>
       <Card title={t('requester.heldAssets')}>
         <HeldAssets assets={r.held_assets} />
       </Card>
@@ -109,6 +104,13 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
           <MoveRequester requester={r} onChanged={changedWithTickets} onSignedOut={onSignedOut} />
         )}
       </div>
+      {/* Last: there can be many, and they come after the rest, which they would push down. */}
+      <Card title={t('requester.tickets')}>
+        <Problem error={tickets.error} />
+        {tickets.data?.length === 0 && <p className="empty">{t('requester.noTickets')}</p>}
+        {/* Every ticket here is theirs: no line under each title repeats who. */}
+        {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} />}
+      </Card>
     </div>
   )
 }
@@ -251,6 +253,9 @@ function Addresses({ requester: r, readOnly, onChanged, onSignedOut }: PartProps
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const [address, setAddress] = useState('')
+  const placeKeyboard = useKeyboardPlace()
+  const id = useId()
+  const crossId = (a: string) => `${id}-remove-${a}`
 
   function add(event: FormEvent) {
     event.preventDefault()
@@ -262,35 +267,47 @@ function Addresses({ requester: r, readOnly, onChanged, onSignedOut }: PartProps
     })
   }
 
-  function remove(a: string) {
+  function remove(a: string, cross: Element) {
     if (!window.confirm(t('requester.confirmRemoveAddress', { address: a }))) return
-    void action.run(() => removeRequesterAddress(r.id, a)).then(async (ok) => { if (ok) await onChanged() })
+    void action.run(() => removeRequesterAddress(r.id, a)).then(async (ok) => {
+      if (!ok) return
+      await onChanged()
+      // The cross goes with its pill: the keyboard goes on to the next one, to the one before when
+      // it was the last, or to the new address when no other can be removed.
+      const place = r.addresses.indexOf(a)
+      const others = [r.addresses[place + 1], r.addresses[place - 1]].filter((other) => other !== undefined)
+      placeKeyboard(cross, ...others.map(crossId), `${id}-new`)
+    })
   }
 
   return (
     <Card title={t('requester.addresses')}>
       <p className="hint">{t('requester.addressesHint')}</p>
-      {r.addresses.length === 0 && <p className="empty">{t('requester.noAddresses')}</p>}
-      {/* Each address a pill; its cross, named for screen readers and under the pointer, removes it. */}
-      <ul className="chips cross-pills">
-        {r.addresses.map((a) => (
-          <li key={a}>
-            <span>{breakAfterAt(a)}</span>
-            {/* A requester keeps at least one address. */}
-            {!readOnly && r.addresses.length > 1 && (
-              <button type="button" disabled={action.busy} aria-label={t('requester.removeAddress', { address: a })}
-                title={t('requester.removeAddress', { address: a })} onClick={() => remove(a)}>
-                <span aria-hidden="true">×</span>
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {r.addresses.length === 0 ? (
+        <p className="empty">{t('requester.noAddresses')}</p>
+      ) : (
+        // Each address a pill; its cross, named for screen readers and under the pointer, removes it.
+        <ul className="chips cross-pills">
+          {r.addresses.map((a) => (
+            <li key={a}>
+              <span>{breakAfterAt(a)}</span>
+              {/* A requester keeps at least one address. */}
+              {!readOnly && r.addresses.length > 1 && (
+                <button type="button" id={crossId(a)} disabled={action.busy}
+                  aria-label={t('requester.removeAddress', { address: a })} title={t('requester.removeAddress', { address: a })}
+                  onClick={(e) => remove(a, e.currentTarget)}>
+                  <span aria-hidden="true">×</span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {!readOnly && (
         <form className="inline-form" onSubmit={add}>
           <label>
             {t('requester.newAddress')}
-            <input type="email" required value={address} onChange={(e) => setAddress(e.target.value)} />
+            <input id={`${id}-new`} type="email" required value={address} onChange={(e) => setAddress(e.target.value)} />
           </label>
           <button type="submit" disabled={action.busy || !address.trim()}>{t('requester.addAddress')}</button>
         </form>
@@ -369,7 +386,7 @@ function MoveRequester({ requester: r, onChanged, onSignedOut }: Omit<PartProps,
   const [moved, setMoved] = useState<Moved | null>(null)
   const target = customers.data?.find((c) => c.id === customerId)
   const plan = preview.data
-  // No panel without another customer to move to, as for an agent whose customer access holds this
+  // No card without another customer to move to, as for an agent whose customer access holds this
   // customer alone; it stays after a move, to say what the move did.
   if (customers.data && moved === null && !customers.data.some((c) => c.id !== r.customer.id)) return null
 
@@ -444,7 +461,7 @@ function Departure({ requester: r, onChanged, onSignedOut }: Omit<PartProps, 're
   }
 
   return (
-    <Card title={t('requester.departure')} className={r.departed_at ? undefined : 'danger-zone'}>
+    <Card title={t('requester.departure')}>
       {r.departed_at ? (
         <div className="danger-row">
           <p className="hint">

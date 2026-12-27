@@ -21,10 +21,10 @@ const searchDelay = 300
 
 /**
  * Tickets as rows, each a link to its ticket; resolved and closed ones dimmed (index.css): the
- * tickets of one requester, on the requester's page, so no row names who asked. The topic, by its
- * path in the agent's language and marked when retired, customer, sites and assignee wrap, so
- * that the table fits a narrower window before it scrolls. When each was updated reads in short,
- * its exact time when pressed.
+ * tickets of one requester, on the requester's page, so no row names who asked. The topic is
+ * told by its path in the agent's language, marked when retired. Every column wraps, so that the
+ * table fits a narrower window before it scrolls. When each was updated reads in short, its exact
+ * time when pressed.
  */
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t } = useI18n()
@@ -45,10 +45,10 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
           <tr key={ticket.id} className={ticket.state} onClick={() => go(ticketHref(ticket.number))}>
             <td className="number">{ticket.number}</td>
             <td className="title"><a href={ticketHref(ticket.number)}>{ticket.title}</a></td>
-            <td className="wraps">{ticket.topic ? <TopicPath topic={ticket.topic} /> : '—'}</td>
-            <td className="wraps">{ticket.customer_name}</td>
-            <td className="wraps">{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
-            <td className="wraps">{ticket.assignee_name ?? '—'}</td>
+            <td>{ticket.topic ? <TopicPath topic={ticket.topic} /> : '—'}</td>
+            <td>{ticket.customer_name}</td>
+            <td>{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
+            <td>{ticket.assignee_name ?? '—'}</td>
             <td><TicketStateMark state={ticket.state} /></td>
             <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
             <td className="when"><ShortInstant at={ticket.updated_at} /></td>
