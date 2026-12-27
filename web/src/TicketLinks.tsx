@@ -1,7 +1,7 @@
 // The cards of what a ticket refers to, in its context: the closed ticket it follows and those that
 // follow it, the services among those its customer uses, its parent or its children, and announcements.
-// Which of them are drawn, and what each lets the agent do, is in contextRules.ts; a card also stays
-// while it has a refusal, or what was done, to say. Its assets are linked and unlinked where they
+// The first two are drawn when there is such a ticket; when the others are, and what each lets the
+// agent do, is in contextRules.ts. Its assets are linked and unlinked where they
 // show (AssetsOnTicket.tsx).
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
@@ -17,7 +17,7 @@ import {
   type TicketDetail,
 } from './api/client'
 import { Card } from './Card'
-import { contextActions, contextCards, servicesLeft } from './contextRules'
+import { cardStays, contextActions, contextCards, servicesCard, servicesLeft } from './contextRules'
 import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
@@ -25,6 +25,7 @@ import { TicketStateMark } from './StateMark'
 import { ticketHref } from './route'
 import { useSession } from './session'
 import { useAction, useLoad } from './useAction'
+import { useRefusal } from './useRefusal'
 
 /**
  * Called after a change: reloads the ticket and the lists. When what the keyboard was on went away
@@ -43,6 +44,17 @@ const nothing = () => Promise.resolve([])
 
 /** The button a form was sent with. */
 const pressedIn = (event: FormEvent) => (event.nativeEvent as SubmitEvent).submitter
+
+/**
+ * The changes made from a card, which offers them now or not (`offered`): why the last one was
+ * refused, while that is worth saying, and whether the card is drawn, `ofItsOwn` being whether it has
+ * something to show or to do, and `result` whether it says what was done.
+ */
+function useCardAction(ticket: TicketDetail, ofItsOwn: boolean, offered: boolean, result: boolean, onSignedOut: () => void) {
+  const action = useAction(onSignedOut)
+  const refusal = useRefusal(action.error, ticket, offered)
+  return { ...action, error: refusal, drawn: cardStays(ofItsOwn, { underWay: action.busy, result, refusal }) }
+}
 
 /** The closed ticket this one follows, and, on a closed ticket, those that follow it. */
 export function TicketFollows({ ticket }: { ticket: TicketDetail }) {
@@ -75,13 +87,13 @@ export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
   const load = useCallback(
     (): Promise<Service[]> => (changeable ? listCustomerServices(customerId) : nothing()), [changeable, customerId])
   const used = useLoad(load, onSignedOut)
-  const action = useAction(onSignedOut)
+  const left = servicesLeft(ticket, used.data ?? [])
+  const ofItsOwn = servicesCard(ticket, session, left.length) || used.error !== null
+  const action = useCardAction(ticket, ofItsOwn, ofItsOwn && changeable, false, onSignedOut)
   const [chosen, setChosen] = useState('')
   const card = useRef<HTMLElement>(null)
   const summary = useRef<HTMLElement>(null)
-  const left = servicesLeft(ticket, used.data ?? [])
-  const error = used.error ?? action.error
-  if (!contextCards(ticket, session, left.length).services && error === null) return null
+  if (!action.drawn) return null
 
   function link(event: FormEvent) {
     event.preventDefault()
@@ -131,7 +143,7 @@ export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
           </form>
         </details>
       )}
-      <Problem error={error} />
+      <Problem error={used.error ?? action.error} />
     </Card>
   )
 }
@@ -152,15 +164,16 @@ export function TicketFamily(props: Props) {
 
 function Parent({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
-  const action = useAction(onSignedOut)
+  const session = useSession()
+  const actions = contextActions(ticket, session)
+  const action = useCardAction(
+    ticket, contextCards(ticket, session).parent, actions.attach || actions.detach, false, onSignedOut)
   const [number, setNumber] = useState('')
   const [invalid, setInvalid] = useState(false)
   const card = useRef<HTMLElement>(null)
   const id = useId()
-  const session = useSession()
-  const actions = contextActions(ticket, session)
   const parent = ticket.parent
-  if (!contextCards(ticket, session).parent && action.error === null) return null
+  if (!action.drawn) return null
 
   function attach(event: FormEvent) {
     event.preventDefault()
@@ -208,7 +221,7 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
           <p className="hint" id={`${id}-hint`}>{t('parent.attachHint')}</p>
         </details>
       )}
-      {invalid ? <p className="error" role="alert">{t('inbox.notATicket')}</p> : <Problem error={action.error} />}
+      {invalid && actions.attach ? <p className="error" role="alert">{t('inbox.notATicket')}</p> : <Problem error={action.error} />}
     </Card>
   )
 }
@@ -242,14 +255,12 @@ function RelatedTicket({ ticket, children }: { ticket: NonNullable<TicketDetail[
 function Children({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   const card = useRef<HTMLElement>(null)
-  // Once sent, what came of it stays shown, whatever the ticket has become meanwhile.
-  const [sent, setSent] = useState(false)
   const session = useSession()
-  const { resolvable: pending } = contextActions(ticket, session)
-  if (!contextCards(ticket, session).children && !sent) return null
+  const { resolvable: pending, howToGetChildren } = contextActions(ticket, session)
+  const sending = useSending(ticket, contextCards(ticket, session).children, pending > 0, onSignedOut)
+  if (!sending.drawn) return null
 
   async function resolve(body: string) {
-    setSent(true)
     const done = await resolveChildren(ticket.number, body)
     return `${t('parent.resolved', { count: done.resolved })} ${t('parent.writtenTo', { count: done.people_written_to })}`
   }
@@ -261,12 +272,13 @@ function Children({ ticket, onChanged, onSignedOut }: Props) {
           {ticket.children.map((c) => <li key={c.number}><RelatedTicket ticket={c} /></li>)}
         </ul>
       )}
-      {/* Mounted while there is nothing to send either: what the last resolve did stays shown
-          after the children it resolved have changed state. */}
-      <SendForm available={pending > 0} button={t('parent.resolveChildren')} field={t('parent.message')}
+      {howToGetChildren && <p className="empty">{t('parent.noChildren')}</p>}
+      {/* There while there is nothing to send either: what the last resolve did stays shown after
+          the children it resolved have changed state. */}
+      <SendForm sending={sending} available={pending > 0} button={t('parent.resolveChildren')} field={t('parent.message')}
         hint={t('parent.resolveHint', { count: pending })}
         confirm={t('parent.confirmResolve', { count: pending, number: ticket.number })}
-        send={resolve} card={card} onChanged={onChanged} onSignedOut={onSignedOut} />
+        send={resolve} card={card} onChanged={onChanged} />
     </Card>
   )
 }
@@ -278,29 +290,32 @@ function Children({ ticket, onChanged, onSignedOut }: Props) {
 function Announcements({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   const card = useRef<HTMLElement>(null)
-  // As for the children: the ticket may have been closed by the time a refusal comes.
-  const [sent, setSent] = useState(false)
-  const session = useSession()
-  const { announce: announcing } = contextActions(ticket, session)
-  if (!contextCards(ticket, session).announcements && !sent) return null
+  const announcing = contextCards(ticket, useSession()).announcements
+  const sending = useSending(ticket, announcing, announcing, onSignedOut)
+  if (!sending.drawn) return null
 
   async function sendAnnouncement(body: string) {
-    setSent(true)
     const announcement = await announce(ticket.number, body)
     return t('parent.announced', { count: announcement.recipients.length })
   }
 
   return (
     <Card title={t('parent.announcements')} ref={card}>
-      {announcing && ticket.children.length === 0 && <p className="hint">{t('parent.noChildren')}</p>}
-      <SendForm available={announcing} button={t('parent.announce')} field={t('parent.announcement')}
+      <SendForm sending={sending} available={announcing} button={t('parent.announce')} field={t('parent.announcement')}
         hint={t('parent.announceHint')} confirm={t('parent.confirmAnnounce', { number: ticket.number })}
-        send={sendAnnouncement} card={card} onChanged={onChanged} onSignedOut={onSignedOut} />
+        send={sendAnnouncement} card={card} onChanged={onChanged} />
     </Card>
   )
 }
 
+/** What a card says of the message last sent from it: what was done, or why it was refused. */
+function useSending(ticket: TicketDetail, ofItsOwn: boolean, offered: boolean, onSignedOut: () => void) {
+  const [done, setDone] = useState<string | null>(null)
+  return { ...useCardAction(ticket, ofItsOwn, offered, done !== null, onSignedOut), done, setDone }
+}
+
 interface SendFormProps {
+  sending: ReturnType<typeof useSending>
   /** Whether there is something to send now; what was done, or went wrong, stays shown anyway. */
   available: boolean
   /** What the button that opens the form, and sends it, says. */
@@ -315,19 +330,17 @@ interface SendFormProps {
   /** The card the form is in, which takes the keyboard when the form and its button are gone. */
   card: RefObject<HTMLElement | null>
   onChanged: OnChanged
-  onSignedOut: () => void
 }
 
 /**
  * A message written from a parent ticket to the people its failure affects: a button opens the
  * form, and sending asks first. What was done stays shown until the form is opened again.
  */
-function SendForm({ available, button, field, hint, confirm, send, card, onChanged, onSignedOut }: SendFormProps) {
+function SendForm({ sending, available, button, field, hint, confirm, send, card, onChanged }: SendFormProps) {
   const { t } = useI18n()
-  const action = useAction(onSignedOut)
+  const { done, setDone } = sending
   const [open, setOpen] = useState(false)
   const [body, setBody] = useState('')
-  const [done, setDone] = useState<string | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const id = useId()
@@ -342,7 +355,7 @@ function SendForm({ available, button, field, hint, confirm, send, card, onChang
 
   function cancel() {
     flushSync(() => setOpen(false))
-    action.clear()
+    sending.clear()
     opener.current?.focus()
   }
 
@@ -352,7 +365,7 @@ function SendForm({ available, button, field, hint, confirm, send, card, onChang
     if (!window.confirm(confirm)) return
     const pressed = pressedIn(event)
     let said: string | null = null
-    void action.run(async () => {
+    void sending.run(async () => {
       said = await send(body)
     }).then(async (ok) => {
       if (ok) {
@@ -382,11 +395,11 @@ function SendForm({ available, button, field, hint, confirm, send, card, onChang
           <p className="hint" id={`${id}-hint`}>{hint}</p>
           <div className="move-foot">
             <button type="button" onClick={cancel}>{t('action.cancel')}</button>
-            <button type="submit" disabled={action.busy || !body.trim()}>{button}</button>
+            <button type="submit" disabled={sending.busy || !body.trim()}>{button}</button>
           </div>
         </form>
       )}
-      <Problem error={action.error} />
+      <Problem error={sending.error} />
     </>
   )
 }

@@ -11,7 +11,7 @@ import {
   type TicketDetail,
 } from './api/client'
 import { Card } from './Card'
-import { canMove, mayMove } from './contextRules'
+import { customersToMoveTo, mayMove } from './contextRules'
 import { useI18n } from './i18n/context'
 import { useMovePreview } from './movePreview'
 import { RequesterMoveWarnings, UnlinkWarning } from './MoveWarnings'
@@ -19,6 +19,7 @@ import { originWords } from './origin'
 import { Problem } from './Problem'
 import { useSession } from './session'
 import { useLoad } from './useAction'
+import { useRefusal } from './useRefusal'
 
 /** No customers to choose from: the ticket is not the agent's to move. */
 const noCustomers = () => Promise.resolve(null)
@@ -36,13 +37,24 @@ export function TicketDetails({ ticket, busy, onChange, keepKeyboard, onSignedOu
   const { t, formatTime } = useI18n()
   const session = useSession()
   const customers = useLoad<CustomerEntry[] | null>(mayMove(ticket, session) ? listCustomers : noCustomers, onSignedOut)
+  const others = customersToMoveTo(ticket, session, customers.data)
+  const movable = others.length > 0
   const [moving, setMoving] = useState(false)
+  // Closed meanwhile, or no longer the agent's to move: the form goes.
+  if (moving && !movable) setMoving(false)
   // What the last move did: how many tickets it took along, how many links it removed.
   const [moved, setMoved] = useState<Moved | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const refusal = useRefusal(error, ticket, movable)
   const card = useRef<HTMLElement>(null)
   const changeButton = useRef<HTMLButtonElement>(null)
   const formId = useId()
+  // However the form went, the keyboard that was in it goes back to its button, or to the card.
+  const wasMoving = useRef(false)
+  useEffect(() => {
+    if (wasMoving.current && !moving) keepKeyboard(changeButton.current, card.current)
+    wasMoving.current = moving
+  }, [moving, keepKeyboard])
 
   async function move(customerId: string, requester: 'move' | 'remove', pressed: HTMLElement | null) {
     let result: Moved | null = null
@@ -52,14 +64,14 @@ export function TicketDetails({ ticket, busy, onChange, keepKeyboard, onSignedOu
     if (ok) {
       setMoving(false)
       setMoved(result)
+    } else {
+      keepKeyboard(pressed, card.current)
     }
-    keepKeyboard(ok ? changeButton.current : pressed, card.current)
   }
 
   function cancel() {
     setMoving(false)
     setError(null)
-    keepKeyboard(changeButton.current, card.current)
   }
 
   return (
@@ -80,7 +92,7 @@ export function TicketDetails({ ticket, busy, onChange, keepKeyboard, onSignedOu
           <dt>{t('ticket.customer')}</dt>
           <dd>
             {ticket.customer.name}{' '}
-            {canMove(ticket, session, customers.data) && (
+            {movable && (
               <button type="button" className="link" ref={changeButton} disabled={busy}
                 aria-expanded={moving} aria-controls={moving ? formId : undefined}
                 onClick={() => (moving ? cancel() : setMoving(true))}>
@@ -91,7 +103,7 @@ export function TicketDetails({ ticket, busy, onChange, keepKeyboard, onSignedOu
         </div>
       </dl>
       {moving && (
-        <MoveCustomer ticket={ticket} formId={formId} customers={customers.data} busy={busy} onCancel={cancel}
+        <MoveCustomer ticket={ticket} formId={formId} others={others} busy={busy} onCancel={cancel}
           onMove={move} onSignedOut={onSignedOut} />
       )}
       {moved !== null && (
@@ -100,16 +112,17 @@ export function TicketDetails({ ticket, busy, onChange, keepKeyboard, onSignedOu
           {moved.unlinked > 0 && <> {t('ticket.unlinked', { count: moved.unlinked })}</>}
         </p>
       )}
-      <Problem error={error ?? customers.error} />
+      <Problem error={refusal ?? customers.error} />
     </Card>
   )
 }
 
 /** Moves the ticket to the right customer, and says what happens to the requester. */
-function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSignedOut }: {
+function MoveCustomer({ ticket, formId, others, busy, onCancel, onMove, onSignedOut }: {
   ticket: TicketDetail
   formId: string
-  customers: CustomerEntry[] | null
+  /** The customers it can be moved to. */
+  others: CustomerEntry[]
   busy: boolean
   onCancel: () => void
   /** `pressed` is the button that asked for it. */
@@ -124,7 +137,7 @@ function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSig
   const submitButton = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
   const requester = ticket.requester
-  const others = requester ? requester.ticket_count - 1 : 0
+  const otherTickets = requester ? requester.ticket_count - 1 : 0
   // A requester who moves too takes their other tickets along, with those tickets' links, and
   // leaves their site.
   const withRequester = !!requester && requesterMove === 'move'
@@ -136,7 +149,7 @@ function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSig
     [linked, customerId, withRequester])
   const used = useLoad(loadUsed, onSignedOut)
   const preview = useMovePreview(withRequester && requester ? requester.id : null, customerId, onSignedOut)
-  const target = customers?.find((c) => c.id === customerId)
+  const target = others.find((c) => c.id === customerId)
   // What the move unlinks, once the chosen customer's services (or the requester's preview) are in.
   const unlinks = !target ? null
     : withRequester
@@ -156,7 +169,7 @@ function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSig
       <label htmlFor={`${id}-customer`}>{t('move.to')}</label>
       <select id={`${id}-customer`} ref={first} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
         <option value="">{t('customer.choose')}</option>
-        {customers?.filter((c) => c.id !== ticket.customer.id).map((c) => (
+        {others.map((c) => (
           <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
         ))}
       </select>
@@ -166,8 +179,8 @@ function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSig
           <label>
             <input type="radio" name={`${id}-requester`} checked={requesterMove === 'move'}
               onChange={() => setRequesterMove('move')} />
-            {others > 0
-              ? t('move.requesterTooWithTickets', { count: others })
+            {otherTickets > 0
+              ? t('move.requesterTooWithTickets', { count: otherTickets })
               : t('move.requesterToo')}
           </label>
           <label>
@@ -179,7 +192,7 @@ function MoveCustomer({ ticket, formId, customers, busy, onCancel, onMove, onSig
       )}
       {withRequester && target && preview.data && (
         <RequesterMoveWarnings preview={preview.data} from={ticket.customer.name} to={target.name}
-          heading={others > 0 ? t('move.willUnlinkWithRequester') : t('move.willUnlink')} />
+          heading={otherTickets > 0 ? t('move.willUnlinkWithRequester') : t('move.willUnlink')} />
       )}
       {!withRequester && target && unlinks && (
         <UnlinkWarning from={ticket.customer.name} to={target.name} assets={unlinks.assets}

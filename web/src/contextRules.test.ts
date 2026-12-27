@@ -2,7 +2,10 @@
 // state, its relations and the agent's role and customer access.
 import { describe, expect, it } from 'vitest'
 import type { Permission, Service, TicketDetail } from './api/client'
-import { canMove, contextActions, contextCards, servicesLeft } from './contextRules'
+import {
+  cardStays, contextActions, contextCards, customersToMoveTo, followRefusal, noRefusal, refusalToShow, servicesCard,
+  servicesLeft,
+} from './contextRules'
 
 const agent = (permissions: Permission[], allCustomers = true) => ({
   can: (permission: Permission) => permissions.includes(permission),
@@ -21,7 +24,7 @@ const ticket = (fields: object = {}) => ({
 
 /** The names of the cards drawn. */
 function drawn(t: TicketDetail, who: typeof reader, left = 0) {
-  const cards = contextCards(t, who, left)
+  const cards = { services: servicesCard(t, who, left), ...contextCards(t, who) }
   return Object.entries(cards).filter(([, shown]) => shown).map(([name]) => name)
 }
 
@@ -49,11 +52,20 @@ describe('the cards of the context', () => {
   })
 
   it('still offer a parent for a ticket that sent an announcement and has no children', () => {
-    expect(drawn(ticket({ customer: helpDesk, is_parent: true }), everything)).toEqual(['parent', 'announcements'])
+    expect(drawn(ticket({ customer: helpDesk, is_parent: true }), everything)).toEqual(['parent', 'children', 'announcements'])
+  })
+
+  it('say how a ticket gets children to whoever can attach them, also without the right to announce', () => {
+    const worker = agent(['tickets.work'])
+    expect(drawn(ticket({ customer: helpDesk }), worker)).toEqual(['parent', 'children'])
+    expect(contextActions(ticket({ customer: helpDesk }), worker).howToGetChildren).toBe(true)
+    expect(contextActions(ticket({ customer: helpDesk, children: [child('open')] }), worker).howToGetChildren).toBe(false)
+    expect(drawn(ticket({ customer: helpDesk, state: 'closed' }), worker)).toEqual([])
+    expect(drawn(ticket(), worker)).toEqual(['parent'])
   })
 
   it("offer an announcement on the help desk's own ticket before it has children, unless it is a child", () => {
-    expect(drawn(ticket({ customer: helpDesk }), everything)).toEqual(['parent', 'announcements'])
+    expect(drawn(ticket({ customer: helpDesk }), everything)).toEqual(['parent', 'children', 'announcements'])
     expect(drawn(ticket({ customer: helpDesk }), reader)).toEqual([])
     expect(drawn(ticket({ customer: helpDesk, parent }), everything)).toEqual(['parent'])
   })
@@ -89,15 +101,84 @@ describe('what the context lets the agent do', () => {
   })
 })
 
-describe('moving to another customer', () => {
+describe('a refusal', () => {
+  const why = new Error('refused')
+  /**
+   * What is said of a refusal that came while the ticket was as first read: the ticket is then read
+   * once per entry, which says whether the card offers its change; null is a read that failed.
+   */
+  function said(...reads: (boolean | null)[]) {
+    let offered = true
+    let t = ticket()
+    let last = followRefusal(noRefusal(t), why, t, offered)
+    for (const read of reads) {
+      if (read !== null) {
+        offered = read
+        t = ticket()
+      }
+      last = followRefusal(last, why, t, offered)
+    }
+    return refusalToShow(last, offered)
+  }
+
+  it('stays when what refused the change is why it is no longer offered', () => {
+    expect(said()).toBe(why)
+    expect(said(false)).toBe(why)
+    expect(said(false, false)).toBe(why)
+  })
+
+  it('stays beside the change while that is offered, and goes with it later', () => {
+    expect(said(true, true)).toBe(why)
+    expect(said(true, false)).toBeNull()
+  })
+
+  it('stays when the ticket cannot be read after it, whatever the next read says', () => {
+    expect(said(null)).toBe(why)
+    expect(said(null, false)).toBe(why)
+  })
+
+  it('is over once the change is offered again', () => {
+    expect(said(false, true, false)).toBeNull()
+  })
+
+  it('is over once the agent acts again, and another starts anew', () => {
+    const t = ticket()
+    const over = { error: why, ticket: t, past: true }
+    expect(refusalToShow(followRefusal(over, null, t, false), false)).toBeNull()
+    const other = new Error('refused again')
+    expect(refusalToShow(followRefusal(over, other, t, false), false)).toBe(other)
+  })
+})
+
+describe('a card with nothing of its own left to show or to do', () => {
+  const silent = { underWay: false, result: false, refusal: null }
+
+  it('goes when it has nothing to say either, as after an announcement was cancelled', () => {
+    // Refused, cancelled, then the ticket attached to a parent; or sent, the form opened again and
+    // cancelled, then the ticket closed.
+    expect(cardStays(false, silent)).toBe(false)
+  })
+
+  it('stays while a change is under way, and while it says what was done or why it was refused', () => {
+    expect(cardStays(false, { ...silent, underWay: true })).toBe(true)
+    expect(cardStays(false, { ...silent, result: true })).toBe(true)
+    expect(cardStays(false, { ...silent, refusal: new Error('refused') })).toBe(true)
+  })
+
+  it('is drawn with nothing to say while it has something of its own', () => {
+    expect(cardStays(true, silent)).toBe(true)
+  })
+})
+
+describe('the customers to move the ticket to', () => {
   const both = [customer, helpDesk]
-  it('is offered while the ticket is not closed and there is another customer to move it to', () => {
-    expect(canMove(ticket(), everything, both)).toBe(true)
-    expect(canMove(ticket({ state: 'resolved' }), everything, both)).toBe(true)
-    expect(canMove(ticket({ state: 'closed' }), everything, both)).toBe(false)
-    expect(canMove(ticket(), agent(['tickets.work']), both)).toBe(false)
-    expect(canMove(ticket(), everything, [customer])).toBe(false)
-    expect(canMove(ticket(), everything, null)).toBe(false)
+  it('are the others, while the ticket is not closed and the role allows moving it', () => {
+    expect(customersToMoveTo(ticket(), everything, both)).toEqual([helpDesk])
+    expect(customersToMoveTo(ticket({ state: 'resolved' }), everything, both)).toEqual([helpDesk])
+    expect(customersToMoveTo(ticket({ state: 'closed' }), everything, both)).toEqual([])
+    expect(customersToMoveTo(ticket(), agent(['tickets.work']), both)).toEqual([])
+    expect(customersToMoveTo(ticket(), everything, [customer])).toEqual([])
+    expect(customersToMoveTo(ticket(), everything, null)).toEqual([])
   })
 })
 
