@@ -519,9 +519,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 }
 .conversation, .ticket-side, .asset-main, .asset-side { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
 .back { justify-self: start; text-decoration: none; font-size: 0.8667rem; }
-/* The side's panels and the move form keep to the column's width: a long name in a field (a
+/* The side's cards and the move form keep to the column's width: a long name in a field (a
    customer chosen to move to) wraps or is cut rather than widening them out of it. */
-:is(.ticket-side, .asset-side) :is(.panel, .move) { grid-template-columns: minmax(0, 1fr); }
+:is(.ticket-side, .asset-side) :is(.card, .panel, .move) { grid-template-columns: minmax(0, 1fr); }
 .ticket-side select { max-width: 100%; }
 
 /* Labels in one column, values in the other: the ticket's details, the agent's own on the account
@@ -670,7 +670,11 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .move legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8667rem; }
 .move fieldset label { display: flex; gap: 0.5rem; align-items: baseline; }
 .move fieldset input { width: auto; margin: 0; }
-.move-foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
+/* On the open ticket the form is in a card already. */
+.card > .move { padding: 0; border: 0; background: none; }
+.card > .move select { width: 100%; }
+.card > .move legend { padding: 0; }
+.move-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 
 /* The ticket list's filters: narrowing is kept in the address, so a reload keeps it. */
 .filters {
@@ -1040,10 +1044,14 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .context-asset-details { display: grid; gap: 0.7rem; min-width: 0; }
 .context-asset-details .panel { padding: 0.7rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
 .context-asset-details h4 { margin: 0; font-size: 1rem; }
-/* Linking an asset: quiet until it is asked for, also where no asset is linked. */
-.link-asset summary { inline-size: fit-content; color: var(--accent); font-size: 0.8667rem; cursor: pointer; }
-.link-asset .inline-form { margin-top: 0.5rem; }
-.link-asset .error { margin: 0.5rem 0 0; }
+/* Linking an asset or a service to a ticket, or the ticket to a parent: quiet until it is asked
+   for, also where there is none yet. The choice takes the width there is, its button beside or
+   below. */
+.link-more summary { inline-size: fit-content; color: var(--accent); font-size: 0.8667rem; cursor: pointer; }
+.link-more .inline-form { margin-top: 0.5rem; }
+.link-more .inline-form label { flex: 1 1 12rem; min-width: 0; }
+.link-more .inline-form :is(select, input) { width: 100%; }
+.link-more :is(.hint, .error) { margin: 0.5rem 0 0; }
 
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
 .trail a { text-decoration: none; }
@@ -1182,20 +1190,25 @@ button.link.danger { color: var(--danger); }
 .link-into .hint { margin: 0; }
 .link-into label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .link-into select { width: 100%; color: var(--text); padding: 0.45rem 0.6rem; }
-.related { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
-.related a { text-decoration: none; }
-.related a:hover, .related a:focus-visible { text-decoration: underline; }
-.related .number { color: var(--muted); }
+/* A ticket's parent or children (TicketLinks.tsx): each by its title with its state at its end, and
+   under it its customer, with what can be done at the end of that line. */
+.related-tickets { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.related-ticket { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.1rem 0.75rem; overflow-wrap: anywhere; }
+.related-ticket > :is(.muted, span.state) { font-size: 0.8667rem; }
+.related-ticket.outside { grid-template-columns: minmax(0, 1fr); }
+/* The ticket's services and the tickets that follow it, whose long names wrap beside what can be
+   done with them. */
+.ticket-side .wraps { overflow-wrap: anywhere; }
+.ticket-side .wraps > li { flex-wrap: nowrap; }
+.ticket-side .wraps button { flex: none; }
 .danger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
 /* Offboarding a customer and retiring a service: the panel's line in the danger colours, besides the
    button's word and its confirmation. */
 :is(.card, .panel).danger-zone { border-color: var(--danger-line); }
 
-/* Linking an asset or a service: the choice takes the width there is, its button beside or below. */
-:is(.link-asset, .ticket-side .panel:not(.family)) .inline-form label { flex: 1 1 12rem; min-width: 0; }
-:is(.link-asset, .ticket-side .panel:not(.family)) .inline-form select { width: 100%; }
-.resolve { display: grid; gap: 0.5rem; }
-.resolve > label { color: var(--muted); font-size: 0.8667rem; }
+/* A message written from a parent ticket: an announcement, or what resolves its children. */
+.send-form { display: grid; gap: 0.5rem; }
+.send-form > label { color: var(--muted); font-size: 0.8667rem; }
 
 /* What a move will unlink, and other consequences said before the agent acts, not after: in the
    warning colours, with a bar on the left in the warning's ink, so that the shape marks it too. */

@@ -128,7 +128,7 @@ function LinkAsset({ ticket, onChanged, onSignedOut }: Omit<Props, 'onAttempted'
 
   return (
     // The browser opens and closes it, and what it reads follows.
-    <details className="link-asset" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="link-more" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary ref={summary}>{t('ticketAssets.link')}</summary>
       <form className="inline-form" onSubmit={link}>
         <label>

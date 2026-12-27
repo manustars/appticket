@@ -1,7 +1,10 @@
-// The services a ticket refers to, among those its customer uses, and how it relates to other tickets
-// (its parent, or its children). Its assets are linked and unlinked where they show
-// (AssetsOnTicket.tsx).
-import { useCallback, useId, useState, type FormEvent } from 'react'
+// The cards of what a ticket refers to, in its context: the closed ticket it follows and those that
+// follow it, the services among those its customer uses, its parent or its children, and announcements.
+// Which of them are drawn, and what each lets the agent do, is in contextRules.ts; a card also stays
+// while it has a refusal, or what was done, to say. Its assets are linked and unlinked where they
+// show (AssetsOnTicket.tsx).
+import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import {
   announce,
   clearParent,
@@ -13,63 +16,97 @@ import {
   type Service,
   type TicketDetail,
 } from './api/client'
+import { Card } from './Card'
+import { contextActions, contextCards, servicesLeft } from './contextRules'
+import { FollowedTicket } from './FollowedTicket'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { TicketStateMark } from './StateMark'
 import { ticketHref } from './route'
-import { canInstallationWide, useSession } from './session'
+import { useSession } from './session'
 import { useAction, useLoad } from './useAction'
+
+/**
+ * Called after a change: reloads the ticket and the lists. When what the keyboard was on went away
+ * with it, the keyboard goes on from the first of `parts` that is still there.
+ */
+type OnChanged = (...parts: (HTMLElement | null)[]) => Promise<void>
 
 interface Props {
   ticket: TicketDetail
-  /** Called after a change: reloads the ticket and the lists. */
-  onChanged: () => Promise<void>
+  onChanged: OnChanged
   onSignedOut: () => void
 }
 
 /** Nothing to choose from: the links of a closed ticket do not change. */
 const nothing = () => Promise.resolve([])
 
+/** The button a form was sent with. */
+const pressedIn = (event: FormEvent) => (event.nativeEvent as SubmitEvent).submitter
+
+/** The closed ticket this one follows, and, on a closed ticket, those that follow it. */
+export function TicketFollows({ ticket }: { ticket: TicketDetail }) {
+  const { t } = useI18n()
+  return (
+    <>
+      {ticket.follows && (
+        <Card title={t('ticket.follows')}>
+          <p className="wraps"><FollowedTicket followed={ticket.follows} /></p>
+        </Card>
+      )}
+      {ticket.followed_by.length > 0 && (
+        <Card title={t('ticket.followedBy')}>
+          <ul className="items wraps">
+            {ticket.followed_by.map((following) => (
+              <li key={following.number}><FollowedTicket followed={following} /></li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  )
+}
+
 export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
-  // Changing the links is working the ticket.
-  const canWork = useSession().can('tickets.work')
-  const locked = ticket.state === 'closed' || !canWork
+  const session = useSession()
+  const { linkServices: changeable } = contextActions(ticket, session)
   const customerId = ticket.customer.id
   const load = useCallback(
-    (): Promise<Service[]> => (locked ? nothing() : listCustomerServices(customerId)), [locked, customerId])
-  const options = useLoad(load, onSignedOut)
+    (): Promise<Service[]> => (changeable ? listCustomerServices(customerId) : nothing()), [changeable, customerId])
+  const used = useLoad(load, onSignedOut)
   const action = useAction(onSignedOut)
   const [chosen, setChosen] = useState('')
-  const id = useId()
-  const candidates = options.data?.filter((s) => !s.retired_at && !ticket.services.some((l) => l.id === s.id)) ?? []
+  const card = useRef<HTMLElement>(null)
+  const summary = useRef<HTMLElement>(null)
+  const left = servicesLeft(ticket, used.data ?? [])
+  const error = used.error ?? action.error
+  if (!contextCards(ticket, session, left.length).services && error === null) return null
 
   function link(event: FormEvent) {
     event.preventDefault()
     if (!chosen) return
+    const pressed = pressedIn(event)
     void action.run(() => linkTicketService(ticket.number, chosen)).then(async (ok) => {
       if (ok) setChosen('')
-      await onChanged()
+      await onChanged(pressed, summary.current, card.current)
     })
   }
 
-  function unlink(serviceId: string) {
-    void action.run(() => unlinkTicketService(ticket.number, serviceId)).then(() => onChanged())
+  function unlink(serviceId: string, pressed: HTMLElement) {
+    void action.run(() => unlinkTicketService(ticket.number, serviceId)).then(() => onChanged(pressed, card.current))
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('links.services')}</h2>
-      {ticket.services.length === 0 ? (
-        <p className="empty">{t('links.noServices')}</p>
-      ) : (
-        <ul className="items">
+    <Card title={t('links.services')} ref={card}>
+      {ticket.services.length > 0 && (
+        <ul className="items wraps">
           {ticket.services.map((s) => (
             <li key={s.id}>
               {s.name}
-              {!locked && (
+              {changeable && (
                 <button type="button" className="link danger" disabled={action.busy}
-                  aria-label={t('links.unlinkNamed', { name: s.name })} onClick={() => unlink(s.id)}>
+                  aria-label={t('links.unlinkNamed', { name: s.name })} onClick={(e) => unlink(s.id, e.currentTarget)}>
                   {t('action.unlink')}
                 </button>
               )}
@@ -77,39 +114,38 @@ export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
           ))}
         </ul>
       )}
-      {!locked && (
-        <form className="inline-form" onSubmit={link}>
-          <label>
-            {t('links.addService', { customer: ticket.customer.name })}
-            <select value={chosen} disabled={!options.data || candidates.length === 0}
-              onChange={(e) => setChosen(e.target.value)}>
-              <option value="">
-                {!options.data ? t('links.loading')
-                  : candidates.length === 0 ? t('links.noServiceLeft') : t('service.choose')}
-              </option>
-              {candidates.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-          <button type="submit" disabled={action.busy || !chosen}>{t('action.link')}</button>
-        </form>
+      {changeable && (
+        <details className="link-more">
+          <summary ref={summary}>{t('links.linkService')}</summary>
+          <form className="inline-form" onSubmit={link}>
+            <label>
+              {t('links.addService', { customer: ticket.customer.name })}
+              <select value={chosen} disabled={left.length === 0} onChange={(e) => setChosen(e.target.value)}>
+                <option value="">
+                  {!used.data ? t('links.loading') : left.length === 0 ? t('links.noServiceLeft') : t('service.choose')}
+                </option>
+                {left.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+            <button type="submit" disabled={action.busy || !chosen}>{t('action.link')}</button>
+          </form>
+        </details>
       )}
-      <Problem error={options.error ?? action.error} />
-    </section>
+      <Problem error={error} />
+    </Card>
   )
 }
 
 /**
  * How the ticket relates to others. Any ticket without children can have a parent, the help desk's
- * own included (its colleagues can be hit by the same failure); a parent cannot become a child. A
- * help desk ticket that is not a child can become a parent, so it also shows its (empty) children.
+ * own included (its colleagues can be hit by the same failure); a parent cannot become a child.
  */
-export function TicketFamily({ ticket, onChanged, onSignedOut }: Props) {
-  const parent = ticket.children.length === 0
-  const children = ticket.children.length > 0 || (ticket.customer.is_help_desk && !ticket.parent)
+export function TicketFamily(props: Props) {
   return (
     <>
-      {parent && <Parent ticket={ticket} onChanged={onChanged} onSignedOut={onSignedOut} />}
-      {children && <Children ticket={ticket} onChanged={onChanged} onSignedOut={onSignedOut} />}
+      <Parent {...props} />
+      <Children {...props} />
+      <Announcements {...props} />
     </>
   )
 }
@@ -119,11 +155,12 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
   const action = useAction(onSignedOut)
   const [number, setNumber] = useState('')
   const [invalid, setInvalid] = useState(false)
+  const card = useRef<HTMLElement>(null)
   const id = useId()
-  // Closed tickets are neither attached nor detached; nor is any ticket without working tickets.
-  const canWork = useSession().can('tickets.work')
-  const locked = ticket.state === 'closed' || !canWork
+  const session = useSession()
+  const actions = contextActions(ticket, session)
   const parent = ticket.parent
+  if (!contextCards(ticket, session).parent && action.error === null) return null
 
   function attach(event: FormEvent) {
     event.preventDefault()
@@ -133,36 +170,33 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
       return
     }
     setInvalid(false)
+    const pressed = pressedIn(event)
     void action.run(() => setParent(ticket.number, n)).then(async (ok) => {
       if (ok) setNumber('')
-      await onChanged()
+      await onChanged(pressed, card.current)
     })
   }
 
-  function detach() {
-    void action.run(() => clearParent(ticket.number)).then(() => onChanged())
+  function detach(pressed: HTMLElement) {
+    void action.run(() => clearParent(ticket.number)).then(() => onChanged(pressed, card.current))
   }
 
   return (
-    <section className="panel family" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('parent.title')}</h2>
-      {parent ? (
-        <ul className="items">
-          <li>
-            <RelatedLink ticket={parent} />
-            {/* A parent outside the access is not found for the core, which detaching writes on. */}
-            {!locked && parent.state != null && (
-              <button type="button" className="link danger" disabled={action.busy} onClick={detach}>
+    <Card title={t('parent.title')} ref={card}>
+      {parent && (
+        <div className="related-tickets">
+          <RelatedTicket ticket={parent}>
+            {actions.detach && (
+              <button type="button" className="link danger" disabled={action.busy} onClick={(e) => detach(e.currentTarget)}>
                 {t('parent.detach')}
               </button>
             )}
-          </li>
-        </ul>
-      ) : (
-        <p className="empty">{t('parent.none')}</p>
+          </RelatedTicket>
+        </div>
       )}
-      {!parent && !locked && (
-        <>
+      {actions.attach && (
+        <details className="link-more">
+          <summary>{t('parent.attachOpen')}</summary>
           <form className="inline-form" onSubmit={attach}>
             <label>
               {t('parent.number')}
@@ -172,67 +206,59 @@ function Parent({ ticket, onChanged, onSignedOut }: Props) {
             <button type="submit" disabled={action.busy || !number}>{t('parent.attach')}</button>
           </form>
           <p className="hint" id={`${id}-hint`}>{t('parent.attachHint')}</p>
-        </>
+        </details>
       )}
       {invalid ? <p className="error" role="alert">{t('inbox.notATicket')}</p> : <Problem error={action.error} />}
-    </section>
+    </Card>
   )
 }
 
 /**
- * A parent or child ticket. A parent of a customer outside the agent's customer access comes by its
- * number and title only, without its state and customer: it is not opened, as it is not found.
+ * A parent or child ticket, with what can be done with it. A parent of a customer outside the
+ * agent's customer access comes by its number and title only, without its state and customer: it is
+ * not opened, as it is not found.
  */
-function RelatedLink({ ticket }: { ticket: NonNullable<TicketDetail['parent']> }) {
+function RelatedTicket({ ticket, children }: { ticket: NonNullable<TicketDetail['parent']>; children?: ReactNode }) {
   const { t } = useI18n()
+  const called = <><span className="number">#{ticket.number}</span> {ticket.title}</>
   if (ticket.state == null) {
     return (
-      <span className="related">
-        <span><span className="number">#{ticket.number}</span> {ticket.title}</span>
+      <div className="related-ticket outside">
+        <span>{called}</span>
         <span className="muted">{t('parent.outsideAccess')}</span>
-      </span>
+      </div>
     )
   }
   return (
-    <span className="related">
-      <a href={ticketHref(ticket.number)}><span className="number">#{ticket.number}</span> {ticket.title}</a>
-      <span className="muted">{ticket.customer_name}</span>
+    <div className="related-ticket">
+      <a href={ticketHref(ticket.number)}>{called}</a>
       <TicketStateMark state={ticket.state} />
-    </span>
+      <span className="muted">{ticket.customer_name}</span>
+      {children}
+    </div>
   )
 }
 
 function Children({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
-  const id = useId()
+  const card = useRef<HTMLElement>(null)
+  // Once sent, what came of it stays shown, whatever the ticket has become meanwhile.
+  const [sent, setSent] = useState(false)
   const session = useSession()
-  // Resolving replies to each child's requester and changes the children's state. Both it and
-  // announcing write to the key requesters of every customer the failure affects, which needs
-  // access to all customers.
-  const pending = canInstallationWide(session, 'tickets.work') && canInstallationWide(session, 'tickets.reply')
-    ? ticket.children.filter((c) => c.state === 'open' || c.state === 'waiting').length
-    : 0
-  // Announcing changes no state, as often as needed while the parent is not closed.
-  const announcing = ticket.state !== 'closed' && canInstallationWide(session, 'tickets.reply')
+  const { resolvable: pending } = contextActions(ticket, session)
+  if (!contextCards(ticket, session).children && !sent) return null
 
   async function resolve(body: string) {
+    setSent(true)
     const done = await resolveChildren(ticket.number, body)
     return `${t('parent.resolved', { count: done.resolved })} ${t('parent.writtenTo', { count: done.people_written_to })}`
   }
 
-  async function sendAnnouncement(body: string) {
-    const sent = await announce(ticket.number, body)
-    return t('parent.announced', { count: sent.recipients.length })
-  }
-
   return (
-    <section className="panel family" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('parent.children')}</h2>
-      {ticket.children.length === 0 ? (
-        <p className="empty">{t('parent.noChildren')}</p>
-      ) : (
-        <ul className="items">
-          {ticket.children.map((c) => <li key={c.number}><RelatedLink ticket={c} /></li>)}
+    <Card title={t('parent.children')} ref={card}>
+      {ticket.children.length > 0 && (
+        <ul className="related-tickets">
+          {ticket.children.map((c) => <li key={c.number}><RelatedTicket ticket={c} /></li>)}
         </ul>
       )}
       {/* Mounted while there is nothing to send either: what the last resolve did stays shown
@@ -240,11 +266,37 @@ function Children({ ticket, onChanged, onSignedOut }: Props) {
       <SendForm available={pending > 0} button={t('parent.resolveChildren')} field={t('parent.message')}
         hint={t('parent.resolveHint', { count: pending })}
         confirm={t('parent.confirmResolve', { count: pending, number: ticket.number })}
-        send={resolve} onChanged={onChanged} onSignedOut={onSignedOut} />
+        send={resolve} card={card} onChanged={onChanged} onSignedOut={onSignedOut} />
+    </Card>
+  )
+}
+
+/**
+ * Where an announcement is written. The conversation lists those sent, on the parent and on each
+ * child its customer's key requesters received them for.
+ */
+function Announcements({ ticket, onChanged, onSignedOut }: Props) {
+  const { t } = useI18n()
+  const card = useRef<HTMLElement>(null)
+  // As for the children: the ticket may have been closed by the time a refusal comes.
+  const [sent, setSent] = useState(false)
+  const session = useSession()
+  const { announce: announcing } = contextActions(ticket, session)
+  if (!contextCards(ticket, session).announcements && !sent) return null
+
+  async function sendAnnouncement(body: string) {
+    setSent(true)
+    const announcement = await announce(ticket.number, body)
+    return t('parent.announced', { count: announcement.recipients.length })
+  }
+
+  return (
+    <Card title={t('parent.announcements')} ref={card}>
+      {announcing && ticket.children.length === 0 && <p className="hint">{t('parent.noChildren')}</p>}
       <SendForm available={announcing} button={t('parent.announce')} field={t('parent.announcement')}
         hint={t('parent.announceHint')} confirm={t('parent.confirmAnnounce', { number: ticket.number })}
-        send={sendAnnouncement} onChanged={onChanged} onSignedOut={onSignedOut} />
-    </section>
+        send={sendAnnouncement} card={card} onChanged={onChanged} onSignedOut={onSignedOut} />
+    </Card>
   )
 }
 
@@ -260,7 +312,9 @@ interface SendFormProps {
   confirm: string
   /** Sends the message; returns what to say once it is sent. */
   send: (body: string) => Promise<string>
-  onChanged: () => Promise<void>
+  /** The card the form is in, which takes the keyboard when the form and its button are gone. */
+  card: RefObject<HTMLElement | null>
+  onChanged: OnChanged
   onSignedOut: () => void
 }
 
@@ -268,28 +322,47 @@ interface SendFormProps {
  * A message written from a parent ticket to the people its failure affects: a button opens the
  * form, and sending asks first. What was done stays shown until the form is opened again.
  */
-function SendForm({ available, button, field, hint, confirm, send, onChanged, onSignedOut }: SendFormProps) {
+function SendForm({ available, button, field, hint, confirm, send, card, onChanged, onSignedOut }: SendFormProps) {
   const { t } = useI18n()
   const action = useAction(onSignedOut)
   const [open, setOpen] = useState(false)
   const [body, setBody] = useState('')
   const [done, setDone] = useState<string | null>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const area = useRef<HTMLTextAreaElement>(null)
   const id = useId()
+
+  function openForm() {
+    flushSync(() => {
+      setOpen(true)
+      setDone(null)
+    })
+    area.current?.focus()
+  }
+
+  function cancel() {
+    flushSync(() => setOpen(false))
+    action.clear()
+    opener.current?.focus()
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!body.trim()) return
     if (!window.confirm(confirm)) return
+    const pressed = pressedIn(event)
     let said: string | null = null
     void action.run(async () => {
       said = await send(body)
     }).then(async (ok) => {
       if (ok) {
-        setDone(said)
-        setBody('')
-        setOpen(false)
+        flushSync(() => {
+          setDone(said)
+          setBody('')
+          setOpen(false)
+        })
       }
-      await onChanged()
+      await onChanged(pressed, opener.current, card.current)
     })
   }
 
@@ -298,17 +371,17 @@ function SendForm({ available, button, field, hint, confirm, send, onChanged, on
       {done !== null && <p className="done" role="status">{done}</p>}
       {available && !open && (
         <div>
-          <button type="button" onClick={() => { setOpen(true); setDone(null) }}>{button}</button>
+          <button type="button" ref={opener} onClick={openForm}>{button}</button>
         </div>
       )}
       {available && open && (
-        <form className="resolve" onSubmit={submit}>
+        <form className="send-form" onSubmit={submit}>
           <label htmlFor={`${id}-body`}>{field}</label>
-          <textarea id={`${id}-body`} rows={4} value={body} aria-describedby={`${id}-hint`}
+          <textarea ref={area} id={`${id}-body`} rows={4} value={body} aria-describedby={`${id}-hint`}
             onChange={(e) => setBody(e.target.value)} />
           <p className="hint" id={`${id}-hint`}>{hint}</p>
           <div className="move-foot">
-            <button type="button" onClick={() => { setOpen(false); action.clear() }}>{t('action.cancel')}</button>
+            <button type="button" onClick={cancel}>{t('action.cancel')}</button>
             <button type="submit" disabled={action.busy || !body.trim()}>{button}</button>
           </div>
         </form>
