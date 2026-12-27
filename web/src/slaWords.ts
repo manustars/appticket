@@ -1,6 +1,6 @@
 // What an SLA says, in words for agents: its coverage, its closed days and its times by priority;
 // and which SLA a customer has.
-import type { CustomerSla, DayOfCoverage, Priority, SlaContent, SlaTime } from './api/client'
+import type { CustomerSla, DayOfCoverage, Priority, SlaContent, SlaPriorityTimes, SlaTime } from './api/client'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 
@@ -102,19 +102,17 @@ export function closedDates({ closed_days: days = [] }: SlaContent, locale: Loca
 
 export const timeWords = ({ amount, unit }: SlaTime, { t }: Words) => t(`sla.time.${unit}`, { count: amount })
 
-/** The times of each priority, the most urgent first: "first response in 1 hour, solution in 8 hours". */
-export function timesWords(content: SlaContent, words: Words): { priority: Priority; words: string }[] {
+/** The times of one priority: "first response in 1 hour, solution in 8 hours". */
+export function priorityTimesWords({ first_response: first, solution }: SlaPriorityTimes, words: Words): string {
   const { t } = words
-  return priorities.map((priority) => {
-    const { first_response: first, solution } = timesOf(content, priority)
-    if (first && solution) {
-      return { priority, words: t('sla.times.both', { first: timeWords(first, words), solution: timeWords(solution, words) }) }
-    }
-    if (first) return { priority, words: t('sla.times.firstOnly', { first: timeWords(first, words) }) }
-    if (solution) return { priority, words: t('sla.times.solutionOnly', { solution: timeWords(solution, words) }) }
-    return { priority, words: t('sla.times.none') }
-  })
+  if (first && solution) return t('sla.times.both', { first: timeWords(first, words), solution: timeWords(solution, words) })
+  if (first) return t('sla.times.firstOnly', { first: timeWords(first, words) })
+  return solution ? t('sla.times.solutionOnly', { solution: timeWords(solution, words) }) : t('sla.times.none')
 }
+
+/** The times of each priority, the most urgent first. */
+export const timesWords = (content: SlaContent, words: Words): { priority: Priority; words: string }[] =>
+  priorities.map((priority) => ({ priority, words: priorityTimesWords(timesOf(content, priority), words) }))
 
 /**
  * Which SLA a customer has, as a list of customers says it. That it is retired is said beside it,

@@ -24,7 +24,7 @@ import { ReplyDrafts, TicketProposals } from './Proposals'
 import { RequesterCard } from './RequesterCard'
 import { useSession } from './session'
 import { TicketDetails } from './TicketDetails'
-import { TicketAbout, TicketControls, TurnBand } from './TicketHead'
+import { DeadlineLine, TicketAbout, TicketControls, TurnBand } from './TicketHead'
 import { TicketFamily, TicketFollows, TicketServices } from './TicketLinks'
 import { send, type Change, type Standing } from './ticketChanges'
 import { usePoll } from './usePoll'
@@ -344,6 +344,7 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
             choose(mode)
             askCaret(true)
           }} />
+        <DeadlineLine ticket={ticket} now={now} />
         <TicketControls ticket={ticket} now={now} agents={agents} busy={busy}
           onChange={(action) => change(action, setControlError)} onUndoableChange={changeUndoably} onSignedOut={onSignedOut} />
         {controlError !== null && <p className="error" role="alert">{errorText(controlError)}</p>}

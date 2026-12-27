@@ -1988,8 +1988,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 }
 /* The top of the open ticket (TicketHead.tsx): what it is of, on a line above its title; the band
    that says whose turn it is, in the colour of what asks for attention while the help desk has
-   been owing the next step for long, which its words say; and the controls, as many on a line as
-   there is room for. */
+   been owing the next step for long, which its words say; its deadline in a sentence, in the colours
+   its row's tag has; and the controls, as many on a line as there is room for. */
 .bench-ticket .page-above a { color: inherit; }
 .bench-ticket .page-above a:hover { color: var(--accent); }
 .bench-ticket .page-head h1 { font-size: 1.7333rem; line-height: 1.2; }
@@ -1999,6 +1999,11 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .turn-band.long strong { color: var(--warn); }
 .turn-band.long span.state::before { border-color: var(--warn); background: var(--warn); }
 .turn-actions { display: flex; gap: 0.5rem; }
+.ticket-deadline { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; overflow-wrap: anywhere; }
+.ticket-deadline > span { min-width: 0; }
+.ticket-deadline svg { flex: none; align-self: flex-start; margin-top: 0.3em; }
+.ticket-deadline.near :is(svg, strong) { color: var(--warn); }
+.ticket-deadline.past :is(svg, strong) { color: var(--danger); }
 .ticket-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
 /* What cannot be changed, on a closed ticket or by an agent whose role does not allow it, is still
    to be read: it loses the outline and the arrow of a control and keeps its colour. */
@@ -2057,6 +2062,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .bench-row-title { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .bench-row-about { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .bench-row-tags { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.4rem; }
+/* A deadline's words can be longer than a narrow queue is wide. */
+.bench-row-tags .tag { white-space: normal; }
 .bench-row-tags:not(:empty) { margin-top: 0.25rem; }
 .bench-row-assignee { color: var(--muted); font-size: 0.8333rem; overflow-wrap: anywhere; }
 .bench-row:hover { background: var(--sunk); border-color: var(--line); }

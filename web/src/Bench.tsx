@@ -10,6 +10,7 @@ import {
   chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
   type FilterInForce, type FilterName, type Group, type OpenTicket, type Place,
 } from './queue'
+import { rowDeadline } from './deadlineWords'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { useNarrow } from './narrow'
@@ -19,6 +20,7 @@ import { PageHeadSlot } from './pageHeadSlot'
 import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
+import { StandingTag } from './StandingTag'
 import { Tag } from './Tag'
 import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
@@ -400,8 +402,9 @@ function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
 /**
  * A row of the queue, a link to its ticket: who waits (the requester, or the add-on that opened a
  * ticket without one), for how long, the title, the number and the customer, then only what asks
- * for attention: a High or Urgent priority, an asset with a problem, nobody assigned. With
- * `withAssignee`, as where the queue is of everyone's tickets, a row also names its assignee.
+ * for attention: a High or Urgent priority, an asset with a problem, its nearest deadline, nobody
+ * assigned. With `withAssignee`, as where the queue is of everyone's tickets, a row also names its
+ * assignee.
  */
 function QueueRow({ row, open, withAssignee, now }: {
   row: TicketSummary
@@ -409,7 +412,9 @@ function QueueRow({ row, open, withAssignee, now }: {
   withAssignee: boolean
   now: number
 }) {
-  const { t, locale, formatTime } = useI18n()
+  const i18n = useI18n()
+  const { t, locale, formatTime } = i18n
+  const deadline = rowDeadline(row.deadlines, now, i18n)
   const who = row.requester_name?.trim() || row.requester_email
     || (row.opened_by_addon ? addonName(row.opened_by_addon, row.opened_by_addon_display_name) : null)
   // Open or waiting: there is work left on the ticket.
@@ -436,6 +441,7 @@ function QueueRow({ row, open, withAssignee, now }: {
         {row.priority === 'high' && <Tag tone="warn">{t('priority.high')}</Tag>}
         {row.priority === 'urgent' && <Tag tone="danger">{t('priority.urgent')}</Tag>}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
+        {deadline && <StandingTag standing={deadline.standing}>{deadline.words}</StandingTag>}
         {/* Nobody assigned asks for attention while there is work left on the ticket. */}
         {waits && !row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
         {withAssignee && row.assignee_name && (

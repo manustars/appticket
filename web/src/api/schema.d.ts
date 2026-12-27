@@ -6994,6 +6994,11 @@ export interface components {
             /** @description Its name now. */
             name: string;
             /**
+             * @description The times that version gives the ticket's priority. A time given is no deadline by itself:
+             *     a ticket an agent opened by hand has none of the first response, for one.
+             */
+            times: components["schemas"]["SlaPriorityTimes"];
+            /**
              * Format: int32
              * @description The number of the version the ticket took: what the SLA said then holds for the ticket,
              *     whatever was edited since, until its priority changes or it moves to another customer.

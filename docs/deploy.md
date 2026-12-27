@@ -272,9 +272,11 @@ has replied. The solution's is stopped while the ticket waits, and on a resolved
 whole, only once the ticket is reopened or put in Waiting: until then the ticket stays judged as it
 was resolved. A closed ticket that moves with its requester takes the SLA and starts no time. A
 deadline missed before stays on the ticket beside the new one.
-Agents read the SLA and the deadlines through the API for now, on the ticket and in the ticket list,
-with whether each deadline is running, at risk, stopped, missed or met and which is the nearest;
-requesters and add-ons are given neither the SLA nor the deadlines. The tickets add-ons open have no
+Agents see a ticket's nearest deadline on the bench: on its row, by when, how much is left once it is
+at risk, or by how much it was missed; and on the open ticket in a sentence, with the SLA's name and
+the time it gives the ticket's priority, or that the time is stopped and why. What is left and how late
+it is are told by the clock there, and in the hours of the SLA in the statistics. The API gives them
+every deadline, with where it stands and which is the nearest; requesters and add-ons are given neither the SLA nor the deadlines. The tickets add-ons open have no
 SLA, and neither have those opened before their customer had one, those there at the upgrade
 included: giving the customer one changes nothing on them, until they move to another customer. If
 the SLA gives a time that cannot be counted under the country and the time zone the installation has
