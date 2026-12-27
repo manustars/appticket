@@ -1,9 +1,8 @@
 // What the statistics put on paper: every tab, read before anything is printed, or nothing.
 import { describe, expect, it } from 'vitest'
 import { Unauthorized } from './api/client'
-import { ChangedWhileRead, GivenUp, namesKnown, readEveryTab, TabNotRead } from './everyTab'
+import { ChangedWhileRead, GivenUp, readEveryTab, TabNotRead } from './everyTab'
 import type { StatisticsTab, TabAnswer } from './statisticsTabs'
-import { defaultStatisticsFilters } from './route'
 
 const answer = (change: Partial<TabAnswer> = {}): TabAnswer => ({
   period: { from: '2026-11-27', to: '2026-12-26' },
@@ -75,19 +74,5 @@ describe('reading every tab for paper', () => {
     wanted = true
     const failing = [tab('overview', async () => { wanted = false; throw new Error('no answer') })]
     await expect(readEveryTab(failing, {}, () => wanted)).rejects.toBeInstanceOf(GivenUp)
-  })
-})
-
-describe('the names of the filters in force', () => {
-  const none = { customer: null, topic: null, agent: null }
-
-  it('are known where none is needed', () => {
-    expect(namesKnown({ ...defaultStatisticsFilters, priority: 'high' }, none)).toBe(true)
-  })
-
-  it.each(['customer', 'topic', 'agent'] as const)('are not while that of the %s is not', (filter) => {
-    const filters = { ...defaultStatisticsFilters, [filter]: 'x' }
-    expect(namesKnown(filters, none)).toBe(false)
-    expect(namesKnown(filters, { ...none, [filter]: 'Brightfield' })).toBe(true)
   })
 })

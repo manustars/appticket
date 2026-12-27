@@ -6,6 +6,7 @@ import { dueWords, lateWords, standings } from './deadlineWords'
 import { useI18n } from './i18n/context'
 import { Instant } from './Instant'
 import { PageLink } from './PageLink'
+import { useOnPaper } from './paper'
 import { ticketHref } from './route'
 import { StandingTag } from './StandingTag'
 import { useFirstRows } from './useFirstRows'
@@ -41,6 +42,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
   const { t, formatNumber } = useI18n()
   const { shown, more } = useFirstRows(now.tickets, 'statistics.sla.allNow')
   const listed = now.tickets.length
+  const onPaper = useOnPaper()
   return (
     <Card title={t('statistics.sla.now')} line={t('statistics.sla.nowLine')}>
       {listed === 0 ? <p className="empty">{t('statistics.sla.nowNone')}</p> : (
@@ -59,7 +61,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
       )}
       {more}
       {now.of > listed && (
-        <p className="hint">{t('statistics.sla.nowCut', { listed: formatNumber(listed), of: formatNumber(now.of) })}</p>
+        <p className="hint">{t(onPaper ? 'statistics.paper.nowCut' : 'statistics.sla.nowCut', { listed: formatNumber(listed), of: formatNumber(now.of) })}</p>
       )}
     </Card>
   )
@@ -71,6 +73,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
   const { t, formatNumber } = i18n
   const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', 'statistics.firstRowsFeminine')
   const listed = missed.length
+  const onPaper = useOnPaper()
   const title = t('statistics.sla.missedDeadlines')
   if (listed === 0) return <Card title={title}><p className="empty">{t('statistics.sla.missedNone')}</p></Card>
   return (
@@ -106,7 +109,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
       </div>
       {more}
       {of > listed && (
-        <p className="hint">{t('statistics.sla.missedCut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
+        <p className="hint">{t(onPaper ? 'statistics.paper.missedCut' : 'statistics.sla.missedCut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
       )}
     </Card>
   )

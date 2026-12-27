@@ -203,6 +203,7 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
   more: ReactNode
 }) {
   const { t, formatNumber } = useI18n()
+  const onPaper = useOnPaper()
   if (listed === 0) return <Card title={title}><p className="empty">{none}</p></Card>
   return (
     <Card title={title} line={line}>
@@ -227,7 +228,7 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
       </div>
       {more}
       {of > listed && (
-        <p className="hint">{t('statistics.customers.cut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
+        <p className="hint">{t(onPaper ? 'statistics.paper.mostCut' : 'statistics.customers.cut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
       )}
     </Card>
   )

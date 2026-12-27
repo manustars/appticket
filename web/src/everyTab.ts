@@ -2,9 +2,7 @@
 // all read before anything is printed. A page that lacked a tab, or whose tabs told of different days,
 // would be handed to someone who cannot see it, so where that would come out nothing does.
 import { Unauthorized, type StatisticsQuery } from './api/client'
-import type { StatisticsFilters } from './route'
 import type { StatisticsTab, TabAnswer } from './statisticsTabs'
-import type { FilterNames } from './statisticsWords'
 
 /** A tab with the figures it has on paper. */
 export interface PaperSection {
@@ -29,6 +27,17 @@ export class ChangedWhileRead extends Error {}
 /** The page asked for something else in the meantime. */
 export class GivenUp extends Error {}
 
+/** What `read` gives, or why it failed, as long as the page still asks for it. The end of the session is told in any case. */
+export async function whileWanted<T>(wanted: () => boolean, read: () => Promise<T>): Promise<T> {
+  try {
+    const value = await read()
+    if (wanted()) return value
+  } catch (reason) {
+    if (wanted() || reason instanceof Unauthorized) throw reason
+  }
+  throw new GivenUp()
+}
+
 /** What the head of the paper says once for every tab: two tabs that differ in it do not go together. */
 const saidOnce = ({ period, figuresPerAgent }: TabAnswer) => JSON.stringify([period.from, period.to, figuresPerAgent.since ?? null])
 
@@ -41,14 +50,9 @@ export async function readEveryTab(tabs: readonly StatisticsTab[], query: Statis
   const sections: PaperSection[] = []
   let hours: string | null = null
   for (const tab of tabs) {
-    let answer: TabAnswer
-    try {
-      answer = await tab.load(query)
-    } catch (reason) {
-      if (reason instanceof Unauthorized) throw reason
-      throw wanted() ? new TabNotRead(tab, reason) : new GivenUp()
-    }
-    if (!wanted()) throw new GivenUp()
+    const answer = await whileWanted(wanted, () => tab.load(query).catch((reason: unknown) => {
+      throw reason instanceof Unauthorized ? reason : new TabNotRead(tab, reason)
+    }))
     if (sections.length > 0 && saidOnce(answer) !== saidOnce(sections[0].answer)) throw new ChangedWhileRead()
     if (answer.hours) {
       const counted = JSON.stringify(answer.hours)
@@ -59,7 +63,3 @@ export async function readEveryTab(tabs: readonly StatisticsTab[], query: Statis
   }
   return sections
 }
-
-/** Whether the words of `filters` can be said whole: on the screen a name may still come, on paper it would not. */
-export const namesKnown = (filters: StatisticsFilters, names: FilterNames) =>
-  (['customer', 'topic', 'agent'] as const).every((filter) => !filters[filter] || names[filter] !== null)
