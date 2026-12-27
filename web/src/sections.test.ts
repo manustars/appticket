@@ -1,7 +1,24 @@
 // Which section of the bar a page belongs to, and how far the sections scroll to show one.
 import { describe, expect, it } from 'vitest'
 import { parseRoute } from './route'
-import { moreToShow, scrollToShow, sectionOf } from './sections'
+import type { Permission } from './api/client'
+import { allowedSections, moreToShow, scrollToShow, sectionOf } from './sections'
+
+describe('the sections an agent sees, in the bar and among the commands', () => {
+  const seen = (permissions: Permission[], allCustomers: boolean) =>
+    allowedSections({ can: (p) => permissions.includes(p), allCustomers }, '#/tickets?assignee=me')
+
+  it('all of them, the tickets as last filtered', () => {
+    const sections = seen(['agents.manage'], true)
+    expect(sections.map(({ section }) => section)).toEqual(
+      ['tickets', 'inbox', 'assets', 'customers', 'services', 'statistics', 'admin'])
+    expect(sections[0].href).toBe('#/tickets?assignee=me')
+  })
+
+  it('not the administration, to an agent who may see none of its tabs', () => {
+    expect(seen(['agents.manage'], false).map(({ section }) => section)).not.toContain('admin')
+  })
+})
 
 describe('the section a page belongs to', () => {
   it.each([

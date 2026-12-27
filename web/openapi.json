@@ -6037,7 +6037,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Text found in the requester's name or in any of their addresses.",
+            "description": "Text found in the requester's name or in any of their addresses, at most 200 characters.",
             "required": true,
             "schema": {
               "type": "string"
@@ -13543,6 +13543,7 @@
         "required": [
           "id",
           "customer_name",
+          "customer_offboarded",
           "departed"
         ],
         "properties": {
@@ -13555,6 +13556,9 @@
           },
           "customer_name": {
             "type": "string"
+          },
+          "customer_offboarded": {
+            "type": "boolean"
           },
           "departed": {
             "type": "boolean",

@@ -548,6 +548,7 @@ pub struct FoundRequester {
     /// departed requester whose addresses passed to others.
     pub address: Option<String>,
     pub customer_name: String,
+    pub customer_offboarded: bool,
     /// Whether they left their customer.
     pub departed: bool,
 }
@@ -556,11 +557,17 @@ pub struct FoundRequester {
 /// reading on.
 const MOST_FOUND: i64 = 20;
 
+/// The longest text [`find`] is asked for, in characters, which is what the UI's field holds.
+pub const LONGEST_SEARCHED: usize = 200;
+
 /// The requesters of the customers within `access` whose name or one of whose addresses contains
 /// `text`, those who have not departed first, by name or else by address.
+// The condition asks for the addresses by itself, rather than the one the row shows, so that the
+// address to show is looked for only on the requesters found.
 pub async fn find(db: &PgPool, text: &str, access: &CustomerAccess) -> Result<Vec<FoundRequester>> {
     Ok(sqlx::query_as(
         "SELECT r.id, r.name, a.address, c.name AS customer_name,
+                c.offboarded_at IS NOT NULL AS customer_offboarded,
                 r.departed_at IS NOT NULL AS departed
          FROM requesters r
          JOIN customers c ON c.id = r.customer_id
@@ -568,7 +575,9 @@ pub async fn find(db: &PgPool, text: &str, access: &CustomerAccess) -> Result<Ve
              SELECT ra.address FROM requester_addresses ra WHERE ra.requester_id = r.id
              ORDER BY ra.address ILIKE $2 DESC, ra.created_at, ra.address LIMIT 1) a ON true
          WHERE ($1::uuid[] IS NULL OR r.customer_id = ANY($1))
-           AND (r.name ILIKE $2 OR a.address ILIKE $2)
+           AND (r.name ILIKE $2
+                OR EXISTS (SELECT 1 FROM requester_addresses ra
+                           WHERE ra.requester_id = r.id AND ra.address ILIKE $2))
          ORDER BY departed, lower(coalesce(r.name, a.address)), r.id
          LIMIT $3",
     )

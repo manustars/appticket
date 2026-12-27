@@ -1,21 +1,30 @@
 // The panel that finds things and runs commands (Find.tsx), in its parts that draw nothing: the
-// commands an agent is offered, what a typed text finds among them and asks the core for, and how
+// actions an agent is offered, what a typed text finds among them and asks the core for, and how
 // the keys move among the options.
-import { allowedSections, type Section } from './sections'
+import type { Key } from './i18n/catalog'
 import type { Session } from './session'
 
-/** A command: a section to go to, or something the bench or the bar does. */
-export type Command = Section | 'newTicket' | 'mine' | 'unassigned' | 'everyones' | 'theme' | 'shortcuts'
+/** What the panel does besides going to a section. */
+export type Action = 'newTicket' | 'mine' | 'unassigned' | 'everyones' | 'theme' | 'shortcuts'
 
-/** The commands `session` may run, in their order: the sections as the bar shows them, then the rest. */
-export function commandsFor(session: Pick<Session, 'can' | 'allCustomers'>): Command[] {
+/** The actions `session` may run, in their order. */
+export function actionsFor(session: Pick<Session, 'can'>): Action[] {
   return [
-    ...allowedSections(session).map(({ section }) => section),
     // As the bench's own button for it.
     ...(session.can('tickets.open') ? ['newTicket' as const] : []),
     'mine', 'unassigned', 'everyones', 'theme', 'shortcuts',
   ]
 }
+
+/** Each action's name, and where or how it is done; `theme` is the one it changes to. */
+export const actionWords = (theme: 'light' | 'dark') => ({
+  newTicket: { title: 'tickets.new', about: 'find.newTicket.about' },
+  mine: { title: 'find.mine', about: 'find.whose.about' },
+  unassigned: { title: 'find.unassigned', about: 'find.whose.about' },
+  everyones: { title: 'find.everyones', about: 'find.whose.about' },
+  theme: { title: theme === 'dark' ? 'find.toDark' : 'find.toLight', about: 'find.theme.about' },
+  shortcuts: { title: 'find.shortcuts', about: 'find.shortcuts.about' },
+} as const satisfies Record<Action, { title: Key; about: Key }>)
 
 /** The words of a text, without case, accents or signs. */
 const wordsOf = (text: string) => text.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase()

@@ -2,7 +2,9 @@
 // the warnings before it ends (ADR 0013): two minutes before the limit without activity, with a way
 // to stay signed in, and five minutes before the maximum from the sign-in, which nothing extends.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Unauthorized, type OwnRefresh, type TimeLeft } from './api/client'
+import { useDialogSlot } from './dialogSlot'
 import { useI18n } from './i18n/context'
 import { formattingLocale, type Locale } from './i18n/locale'
 import { deadlinesFrom, type Deadlines } from './sessionEnd'
@@ -35,6 +37,7 @@ export function SessionWarnings({ getTimeLeft, onDeadlines, onSignedOut }: {
   const [deadlines, setDeadlines] = useState<Deadlines | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const dialog = useDialogSlot()
   // The deadline already asked about once reached, so that the core is asked once, not every second.
   const askedAtEnd = useRef<number | null>(null)
 
@@ -73,6 +76,7 @@ export function SessionWarnings({ getTimeLeft, onDeadlines, onSignedOut }: {
   }, [end, now, ask])
 
   async function staySignedIn() {
+    if (busy) return
     setBusy(true)
     try {
       // Asked without the header, this is the agent's activity, which the core counts.
@@ -89,7 +93,7 @@ export function SessionWarnings({ getTimeLeft, onDeadlines, onSignedOut }: {
   const maximumSoon = deadlines !== null && deadlines.maximum - now <= maximumWarningMs
   // Always there, so that a screen reader announces once the sentences that appear in its live
   // region; the countdown, which changes every second, stays out of it.
-  return (
+  const warnings = (
     <div className={inactivitySoon || maximumSoon ? 'warning session-ending' : undefined}>
       <div role="status">
         {inactivitySoon && <p>{t('session.inactivitySoon')}</p>}
@@ -100,11 +104,14 @@ export function SessionWarnings({ getTimeLeft, onDeadlines, onSignedOut }: {
       {inactivitySoon && (
         <p>
           {t('session.timeLeft', { left: countdown(inactivityLeft) })}{' '}
-          <button type="button" onClick={() => void staySignedIn()} disabled={busy}>
+          {/* Not disabled while the core answers, which would take the focus from it. */}
+          <button type="button" onClick={() => void staySignedIn()} aria-disabled={busy}>
             {t('session.staySignedIn')}
           </button>
         </p>
       )}
     </div>
   )
+  // In the open dialog, if there is one: the page under it can be neither heard nor pressed.
+  return dialog ? createPortal(warnings, dialog) : warnings
 }

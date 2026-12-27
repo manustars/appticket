@@ -2,7 +2,7 @@
 // panel both open over the page (.find in index.css). The panel has the commands first, then the
 // tickets, the assets and the requesters with what is typed, from the reads the core has, each
 // narrowed there to the agent's customer access.
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import {
   findRequesters, getTicket, isNotFound, listAssets, listTickets,
@@ -12,27 +12,29 @@ import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { DepartedMarker } from './DepartedMarker'
 import { Dialog } from './Dialog'
-import { commandsFor, firstSure, isFindKey, isMac, matches, moved, searchFor, type Command } from './findRules'
+import { actionsFor, actionWords, firstSure, isFindKey, isMac, matches, moved, searchFor, type Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { KindIcon } from './KindIcon'
 import { requesterLabel } from './people'
 import { assetHref, requesterHref, ticketHref } from './route'
-import { allowedSections } from './sections'
+import type { allowedSections } from './sections'
 import { useSession } from './session'
 import { findKey, shortcuts } from './shortcuts'
 import { AssetStateMark, TicketStateMark } from './StateMark'
-import { currentTheme, shownTheme } from './theme'
+import { otherTheme } from './theme'
 import { useLoad } from './useAction'
 
 interface Props {
-  /** Runs a command other than the list of the shortcuts, which is shown here. */
-  onCommand: (command: Exclude<Command, 'shortcuts'>) => void
-  /** Goes to what was found. */
-  onOpen: (href: string) => void
+  /** The sections the agent sees, as the bar has them. */
+  sections: ReturnType<typeof allowedSections>
+  /** Runs an action other than the list of the shortcuts, which is shown here. */
+  onAction: (action: Exclude<Action, 'shortcuts'>) => void
+  /** Goes to a section or to what was found, called `name`. */
+  onOpen: (href: string, name: string) => void
   onSignedOut: () => void
 }
 
-export function Find({ onCommand, onOpen, onSignedOut }: Props) {
+export function Find({ sections, onAction, onOpen, onSignedOut }: Props) {
   const { t } = useI18n()
   const button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<'panel' | 'shortcuts' | null>(null)
@@ -67,9 +69,9 @@ export function Find({ onCommand, onOpen, onSignedOut }: Props) {
       </button>
       {open === 'panel' && (
         <Dialog label={t('find.label')} className="find" onClose={close} fallback={button}>
-          <Panel onClose={close} onSignedOut={onSignedOut}
-            onCommand={(command) => run(() => (command === 'shortcuts' ? setOpen('shortcuts') : onCommand(command)))}
-            onOpen={(href) => run(() => onOpen(href))} />
+          <Panel sections={sections} onClose={close} onSignedOut={onSignedOut}
+            onAction={(action) => run(() => (action === 'shortcuts' ? setOpen('shortcuts') : onAction(action)))}
+            onOpen={(href, name) => run(() => onOpen(href, name))} />
         </Dialog>
       )}
       {open === 'shortcuts' && (
@@ -95,7 +97,10 @@ function Glass() {
 /** How long the typing pauses before the core is asked, in ms. */
 const pauseMs = 250
 
-/** The most results shown of each kind; one more is asked for, to say that there are others. */
+/**
+ * The most results shown of each kind. Of the tickets one more is asked for, to say that there are
+ * others; the assets come all, as their list has no pages, and the requesters at most 20.
+ */
 const mostShown = 6
 
 /** A ticket found, from the ticket list or, by its number, from its own page. */
@@ -108,32 +113,34 @@ interface FoundTicket {
   state: TicketState
 }
 
-/** The tickets `text` finds: the one with that number first, then those with the words. */
-async function findTickets(text: string): Promise<FoundTicket[]> {
-  const { number, words } = searchFor(text)
-  const [exact, listed] = await Promise.all([
-    // Asked by itself, as many a title can have the number in it and be before it in the list.
-    number === null ? null : getTicket(number).catch((error: unknown) => {
-      if (isNotFound(error)) return null
-      throw error
-    }),
-    words === null ? [] : listTickets({ q: words, limit: String(mostShown + 1) }),
-  ])
-  const found = listed.filter((ticket) => ticket.number !== exact?.number).map((ticket): FoundTicket => ({
+/** The ticket with the number `text` says, if any: many a title can have it too, and be before it in the list. */
+async function findByNumber(text: string): Promise<FoundTicket[]> {
+  const { number } = searchFor(text)
+  if (number === null) return []
+  try {
+    const ticket = await getTicket(number)
+    return [{
+      number, title: ticket.title, customer: ticket.customer.name, state: ticket.state,
+      who: ticket.requester?.name || ticket.requester?.email || openedBy(ticket),
+    }]
+  } catch (error) {
+    if (isNotFound(error)) return []
+    throw error
+  }
+}
+
+/** The tickets with the words of `text`. */
+const findTickets = (text: string): Promise<FoundTicket[]> => ifAny(text, async (q) =>
+  (await listTickets({ q, limit: String(mostShown + 1) })).map((ticket) => ({
     number: ticket.number, title: ticket.title, customer: ticket.customer_name, state: ticket.state,
     who: ticket.requester_name || ticket.requester_email || openedBy(ticket),
-  }))
-  if (!exact) return found
-  return [{
-    number: exact.number, title: exact.title, customer: exact.customer.name, state: exact.state,
-    who: exact.requester?.name || exact.requester?.email || openedBy(exact),
-  }, ...found]
-}
+  })))
 
 const openedBy = (ticket: { opened_by_addon?: string | null; opened_by_addon_display_name?: string | null }) =>
   (ticket.opened_by_addon ? addonName(ticket.opened_by_addon, ticket.opened_by_addon_display_name) : null)
 
-const ifAny = <T,>(text: string, read: (words: string) => Promise<T[]>): Promise<T[]> => {
+/** What `read` finds with the words of `text`, if it has any to look for. */
+function ifAny<T>(text: string, read: (words: string) => Promise<T[]>): Promise<T[]> {
   const { words } = searchFor(text)
   return words === null ? Promise.resolve([]) : read(words)
 }
@@ -152,15 +159,16 @@ interface Option {
   id: string
   /** Drawn before its words, for the eye only. */
   mark: ReactNode
-  title: ReactNode
+  title: string
   /** The second line: what it is. */
   about: ReactNode
   run: () => void
 }
 
-function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
-  onCommand: (command: Command) => void
-  onOpen: (href: string) => void
+function Panel({ sections, onAction, onOpen, onClose, onSignedOut }: {
+  sections: Props['sections']
+  onAction: (action: Action) => void
+  onOpen: Props['onOpen']
   onClose: () => void
   onSignedOut: () => void
 }) {
@@ -174,6 +182,8 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
   const [asked, setAsked] = useState('')
   // The option the agent moved to, by its keys or with the pointer; null before they do.
   const [held, setHeld] = useState<string | null>(null)
+  // Enter was pressed for the text as it is, before there was anything to run.
+  const [ahead, setAhead] = useState(false)
 
   useEffect(() => {
     const pause = setTimeout(() => setAsked(text), pauseMs)
@@ -182,52 +192,39 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
 
   // Each on its own: the tickets and the assets can wait for an add-on, and one that cannot be read
   // hides neither the commands nor the others.
+  const byNumber = useFound(findByNumber, asked, onSignedOut)
   const tickets = useFound(findTickets, asked, onSignedOut)
   const assets = useFound(findAssets, asked, onSignedOut)
   const requesters = useFound(findPeople, asked, onSignedOut)
 
   // Results are shown only for the text as it is now: Enter never opens what an older one found.
   const current = asked === text
-  const { number, words } = searchFor(text)
-  const searches = number !== null || words !== null
+  const search = searchFor(text)
+  const searches = search.number !== null || search.words !== null
 
-  const commandWords = (command: Command): { title: string; about: string; finds: string } => {
-    const section = allowedSections(session).find((one) => one.section === command)
-    if (section) {
-      const [title, about] = [t(section.label), t('find.goTo')]
-      return { title, about, finds: `${about} ${title}` }
-    }
-    const [title, about] = [
-      command === 'theme'
-        ? t(shownTheme(currentTheme()) === 'dark' ? 'find.toLight' : 'find.toDark')
-        : t(commandLabels[command as keyof typeof commandLabels]),
-      t(commandAbouts[command as keyof typeof commandAbouts]),
-    ]
-    return { title, about, finds: title }
-  }
+  const words = actionWords(otherTheme())
+  const commands: Option[] = [
+    ...sections.map(({ section, label, href }) => ({ id: section, title: t(label), about: t('find.goTo'), run: () => onOpen(href, t(label)) }))
+      .filter(({ title, about }) => matches(text, `${about} ${title}`)),
+    ...actionsFor(session).map((action) => ({ id: action, title: t(words[action].title), about: t(words[action].about), run: () => onAction(action) }))
+      .filter(({ title }) => matches(text, title)),
+  ].map((command) => ({ ...command, id: `${id}-${command.id}`, mark: '›' }))
 
   const known = ({ data, error }: { data: unknown; error: unknown }) => current && (data !== null || error !== null)
+  const exact = (current && byNumber.data) || []
+  const listed = ((current && tickets.data) || []).filter((ticket) => ticket.number !== exact[0]?.number)
   const all: { name: string; label: string; known: boolean; options: Option[] }[] = [
-    {
-      name: 'commands',
-      label: t('find.commands'),
-      known: true,
-      options: commandsFor(session).map((command) => ({ command, ...commandWords(command) }))
-        .filter(({ finds }) => matches(text, finds))
-        .map(({ command, title, about }) => ({
-          id: `${id}-${command}`, mark: '›', title, about, run: () => onCommand(command),
-        })),
-    },
+    { name: 'commands', label: t('find.commands'), known: true, options: commands },
     {
       name: 'tickets',
       label: t('find.tickets'),
-      known: known(tickets),
-      options: ((current && tickets.data) || []).map((ticket) => ({
+      known: known(byNumber) && known(tickets),
+      options: [...exact, ...listed].map((ticket) => ({
         id: `${id}-ticket-${ticket.number}`,
         mark: '#',
         title: ticket.title,
         about: <>#{[ticket.number, ticket.who, ticket.customer].filter((part) => part !== null).join(', ')} <TicketStateMark state={ticket.state} /></>,
-        run: () => onOpen(ticketHref(ticket.number)),
+        run: () => onOpen(ticketHref(ticket.number), `#${ticket.number}, ${ticket.title}`),
       })),
     },
     {
@@ -245,7 +242,7 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
             {asset.state && <> <AssetStateMark state={asset.state}>{t(`assetState.${asset.state}`)}</AssetStateMark></>}
           </>
         ),
-        run: () => onOpen(assetHref(asset.id)),
+        run: () => onOpen(assetHref(asset.id), asset.name),
       })),
     },
     {
@@ -260,9 +257,10 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
           <>
             {[requester.name ? requester.address : null, requester.customer_name].filter(Boolean).join(', ')}
             {requester.departed && <DepartedMarker />}
+            {requester.customer_offboarded && <> <span className="marker offboarded">{t('marker.offboarded')}</span></>}
           </>
         ),
-        run: () => onOpen(requesterHref(requester.id)),
+        run: () => onOpen(requesterHref(requester.id), requesterLabel(t, requester.name, requester.address)),
       })),
     },
   ]
@@ -274,11 +272,30 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
   const options = groups.flatMap((group) => group.options)
   const ids = options.map((option) => option.id)
   const chosen = held !== null && ids.includes(held) ? held
-    : firstSure(all.map((group) => ({ ids: group.options.map((option) => option.id), known: group.known })))
+    : firstSure([
+      { ids: commands.map((option) => option.id), known: true },
+      // Above the other tickets, it need not wait for them.
+      { ids: exact.map((ticket) => `${id}-ticket-${ticket.number}`), known: known(byNumber) },
+      ...all.slice(1).map((group) => ({ ids: group.options.map((option) => option.id), known: group.known })),
+    ])
 
-  const reads = [['find.tickets', tickets], ['find.assets', assets], ['find.requesters', requesters]] as const
-  const failed = current && searches ? reads.filter(([, { error }]) => error !== null).map(([name]) => t(name)) : []
+  const reads = [['find.tickets', byNumber], ['find.tickets', tickets], ['find.assets', assets], ['find.requesters', requesters]] as const
+  const failed = current && searches ? [...new Set(reads.filter(([, { error }]) => error !== null).map(([name]) => t(name)))] : []
   const searching = searches && all.some((group) => !group.known)
+
+  const run = (which: string | null) => options.find((option) => option.id === which)?.run()
+  // What Enter pressed ahead runs, once it is there; nothing when a read failed, as what it would
+  // have found might have been the first.
+  const latestRun = useRef(run)
+  useLayoutEffect(() => {
+    latestRun.current = run
+  })
+  const due = ahead && failed.length === 0 ? chosen : null
+  useEffect(() => {
+    if (due === null) return
+    const soon = setTimeout(() => latestRun.current(due), 0)
+    return () => clearTimeout(soon)
+  }, [due])
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return
@@ -286,11 +303,18 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
       e.preventDefault()
       const next = moved(ids, chosen, e.key === 'ArrowDown' ? 1 : -1)
       setHeld(next)
+      setAhead(false)
       if (next) document.getElementById(next)?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'Enter') {
       e.preventDefault()
       // Not while it is held down, as from the press that opened the panel.
-      if (!e.repeat) options.find((option) => option.id === chosen)?.run()
+      if (e.repeat) return
+      if (chosen !== null) run(chosen)
+      else if (searching) {
+        setAhead(true)
+        // Without waiting for the pause in typing.
+        setAsked(text)
+      }
     }
   }
 
@@ -302,9 +326,12 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
           aria-expanded={options.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list"
           aria-activedescendant={chosen ?? undefined} autoComplete="off" spellCheck={false} maxLength={200}
           enterKeyHint="go" value={typed} onKeyDown={onKeyDown}
+          // Moved on, as to Close: what comes now is no longer waited for.
+          onBlur={() => setAhead(false)}
           onChange={(e) => {
             setTyped(e.target.value)
             setHeld(null)
+            setAhead(false)
             list.current?.scrollTo(0, 0)
           }} />
         <button type="button" className="quiet" onClick={onClose}>{t('action.close')}<kbd aria-hidden="true">{t('key.escape')}</kbd></button>
@@ -317,8 +344,13 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
               {group.options.map((option) => (
                 // The keyboard is in the field, whose arrows and Enter do the same.
                 <div key={option.id} id={option.id} role="option" aria-selected={option.id === chosen} className="find-option"
-                  onMouseMove={() => { if (option.id !== chosen) setHeld(option.id) }}
-                  onMouseDown={(e) => e.preventDefault()} onClick={option.run}>
+                  onMouseMove={(e) => {
+                    // Not a result that comes under a pointer at rest, which a browser tells as a move.
+                    if (option.id === chosen || (e.movementX === 0 && e.movementY === 0)) return
+                    setHeld(option.id)
+                    setAhead(false)
+                  }}
+                  onClick={option.run}>
                   <span className="find-mark" aria-hidden="true">{option.mark}</span>
                   <span className="find-title">{option.title}</span>
                   <span className="find-about">{option.about}</span>
@@ -347,16 +379,6 @@ function Panel({ onCommand, onOpen, onClose, onSignedOut }: {
     </>
   )
 }
-
-/** The commands' words; a section has the bar's, and the theme's say which one it changes to. */
-const commandLabels = {
-  newTicket: 'tickets.new', mine: 'find.mine', unassigned: 'find.unassigned', everyones: 'find.everyones',
-  shortcuts: 'find.shortcuts',
-} as const
-const commandAbouts = {
-  newTicket: 'find.newTicket.about', mine: 'find.whose.about', unassigned: 'find.whose.about',
-  everyones: 'find.whose.about', theme: 'find.theme.about', shortcuts: 'find.shortcuts.about',
-} as const
 
 /** The list of the shortcuts (shortcuts.ts), by where they hold. */
 function Shortcuts({ onClose }: { onClose: () => void }) {

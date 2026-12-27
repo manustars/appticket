@@ -2,27 +2,18 @@
 // the keys move in it.
 import { describe, expect, it } from 'vitest'
 import type { Permission } from './api/client'
-import { commandsFor, firstSure, isFindKey, matches, moved, searchFor } from './findRules'
+import { actionsFor, firstSure, isFindKey, matches, moved, searchFor } from './findRules'
 
-const agent = (permissions: Permission[], allCustomers = true) => ({
-  can: (permission: Permission) => permissions.includes(permission),
-  allCustomers,
-})
+const agent = (permissions: Permission[]) => ({ can: (permission: Permission) => permissions.includes(permission) })
 
 describe('the commands an agent is offered', () => {
-  it('go to each section, then what the bench and the bar do', () => {
-    expect(commandsFor(agent(['tickets.open', 'agents.manage']))).toEqual([
-      'tickets', 'inbox', 'assets', 'customers', 'services', 'statistics', 'admin',
-      'newTicket', 'mine', 'unassigned', 'everyones', 'theme', 'shortcuts',
-    ])
-  })
-
-  it('not the administration, to an agent who may see none of its tabs', () => {
-    expect(commandsFor(agent(['tickets.open', 'agents.manage'], false))).not.toContain('admin')
+  it('do what the bench and the bar do', () => {
+    expect(actionsFor(agent(['tickets.open']))).toEqual(
+      ['newTicket', 'mine', 'unassigned', 'everyones', 'theme', 'shortcuts'])
   })
 
   it('not a new ticket, to an agent whose role does not open tickets', () => {
-    expect(commandsFor(agent(['agents.manage']))).not.toContain('newTicket')
+    expect(actionsFor(agent(['agents.manage']))).not.toContain('newTicket')
   })
 })
 

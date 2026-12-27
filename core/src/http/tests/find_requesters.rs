@@ -10,10 +10,12 @@ use super::{AppState, Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
+/// Two customers with a requester of the same family name each.
 struct Requesters {
     /// An Administrator, with access to all customers.
     admin: Client,
     brightfield: Uuid,
+    oakmont: Uuid,
     /// Ada Marsh of Brightfield, with two addresses.
     ada: Uuid,
     /// Otto Marsh of Oakmont.
@@ -50,6 +52,7 @@ async fn requesters(db: &PgPool) -> Requesters {
     Requesters {
         admin,
         brightfield,
+        oakmont,
         ada,
         otto,
     }
@@ -80,7 +83,8 @@ async fn requesters_are_found_by_name_or_by_any_address(db: PgPool) {
     let r = requesters(&db).await;
     let ada_by = |address: &str| {
         json!([{"id": r.ada, "name": "Ada Marsh", "address": address,
-                "customer_name": "Brightfield", "departed": false}])
+                "customer_name": "Brightfield", "customer_offboarded": false,
+                "departed": false}])
     };
     // By name whatever the case, with the address registered first.
     assert_eq!(
@@ -119,6 +123,24 @@ async fn an_agent_with_access_to_no_customer_finds_no_requester(db: PgPool) {
     requesters(&db).await;
     let lena = limited_to(&db, vec![]).await;
     assert_eq!(lena.get("/api/requesters?q=marsh").await, json!([]));
+}
+
+#[sqlx::test]
+async fn requesters_of_an_offboarded_customer_are_marked(db: PgPool) {
+    let r = requesters(&db).await;
+    let (status, body) = r
+        .admin
+        .call(
+            "POST",
+            &format!("/api/customers/{}/offboard", r.brightfield),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let found = r.admin.get("/api/requesters?q=marsh").await;
+    assert_eq!(ids(&found), [json!(r.ada), json!(r.otto)]);
+    assert_eq!(found[0]["customer_offboarded"], json!(true));
+    assert_eq!(found[1]["customer_offboarded"], json!(false));
 }
 
 /// Their page is still there, for their history and to bring them back.
@@ -180,4 +202,79 @@ async fn a_search_for_nothing_is_refused_and_so_is_one_without_a_session(db: PgP
     let stranger = Client::anonymous(AppState::for_tests(&db));
     let (status, _) = stranger.call("GET", "/api/requesters?q=ada", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Counted in characters, whatever their size, and without the spaces around the text.
+#[sqlx::test]
+async fn a_text_of_more_than_two_hundred_characters_is_refused(db: PgPool) {
+    let r = requesters(&db).await;
+    let uri = |length: usize| format!("/api/requesters?q=%20{}", "%C3%A8".repeat(length));
+    assert_eq!(r.admin.get(&uri(200)).await, json!([]));
+    let (status, body) = r.admin.call("GET", &uri(201), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("200 characters"),
+        "{body}"
+    );
+}
+
+/// The address Ada left behind is then of a requester of Oakmont, and finds nobody of Brightfield.
+#[sqlx::test]
+async fn an_address_passed_to_another_customer_is_found_there_only(db: PgPool) {
+    let r = requesters(&db).await;
+    let (status, body) = r
+        .admin
+        .call("POST", &format!("/api/requesters/{}/depart", r.ada), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, created) = r
+        .admin
+        .call(
+            "POST",
+            &format!("/api/customers/{}/requesters", r.oakmont),
+            Some(json!({"email": "ada@brightfield.test", "name": "Ada Marsh"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let lena = limited_to(&db, vec![r.brightfield]).await;
+
+    let by_address = "/api/requesters?q=ada%40brightfield.test";
+    assert_eq!(ids(&r.admin.get(by_address).await), [created["id"].clone()]);
+    assert_eq!(lena.get(by_address).await, json!([]));
+    let by_name = lena.get("/api/requesters?q=ada%20marsh").await;
+    assert_eq!(ids(&by_name), [json!(r.ada)]);
+    assert_eq!(by_name[0]["address"], json!("front.desk@brightfield.test"));
+}
+
+#[sqlx::test]
+async fn a_merged_requester_is_found_as_the_one_that_remains(db: PgPool) {
+    let r = requesters(&db).await;
+    let twin = testing::requester(&db, r.brightfield, "ada.marsh@brightfield.test").await;
+    let (status, body) = r
+        .admin
+        .call(
+            "POST",
+            &format!("/api/requesters/{}/merge", r.ada),
+            Some(json!({"requester_id": twin})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let found = r.admin.get("/api/requesters?q=ada.marsh%40").await;
+    assert_eq!(ids(&found), [json!(r.ada)]);
+    assert_eq!(found[0]["address"], json!("ada.marsh@brightfield.test"));
+}
+
+/// Those outside the access take no place among the twenty.
+#[sqlx::test]
+async fn the_limit_is_made_of_requesters_within_the_access(db: PgPool) {
+    let r = requesters(&db).await;
+    for n in 0..21 {
+        testing::requester(&db, r.oakmont, &format!("aa{n:02}.till@oakmont.test")).await;
+    }
+    let till = testing::requester(&db, r.brightfield, "till@brightfield.test").await;
+    let lena = limited_to(&db, vec![r.brightfield]).await;
+    assert_eq!(
+        ids(&lena.get("/api/requesters?q=till").await),
+        [json!(till)]
+    );
 }
