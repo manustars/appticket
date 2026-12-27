@@ -670,7 +670,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); fon
 .move legend { margin-bottom: 0.3rem; color: var(--muted); font-size: 0.8667rem; }
 .move fieldset label { display: flex; gap: 0.5rem; align-items: baseline; }
 .move fieldset input { width: auto; margin: 0; }
-/* On the open ticket the form is in a card already. */
+/* In a card the form needs no box of its own. */
 .card > .move { padding: 0; border: 0; background: none; }
 .card > .move select { width: 100%; }
 .card > .move legend { padding: 0; }
