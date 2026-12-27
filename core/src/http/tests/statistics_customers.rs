@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla;
 use super::ticket_origin::opened;
@@ -147,7 +148,115 @@ async fn each_customer_is_told_with_its_tickets_its_time_and_its_share(db: PgPoo
         [json!(["Brightfield", 0, 0, 1]), json!(["Oakmont", 0, 0, 1])]
     );
     assert_eq!(in_march["by_customer"][1]["deadlines"], none);
-    assert_eq!(in_march["with_ticket"]["value"], 0);
+    assert_eq!(in_march["customers_with_ticket"]["value"], 0);
+}
+
+/// The tab's period is of whole days in Rome, both ends included, for every table: one of 3 April counts
+/// what is opened, resolved or ended from midnight there, at 22:00 of the day before in UTC, and nothing
+/// from the next midnight on. Each ticket here has a requester, an asset and a topic of its own.
+#[sqlx::test]
+async fn every_table_counts_the_whole_days_of_the_period_and_no_other(db: PgPool) {
+    let desk = statistics_sla::desk(db).await;
+    let mut old = Vec::new();
+    for _ in 0..4 {
+        old.push(desk.opens(desk.brightfield, "2026-03-31T22:00:00Z").await);
+    }
+    for (name, instant) in [
+        ("before", "2026-04-02T21:59:59Z"),
+        ("first", "2026-04-02T22:00:00Z"),
+        ("last", "2026-04-03T21:59:59Z"),
+        ("after", "2026-04-03T22:00:00Z"),
+    ] {
+        desk.at(instant);
+        let address = format!("{name}@brightfield.test");
+        testing::requester(&desk.db, desk.brightfield, &address).await;
+        let asset = testing::asset(&desk.db, desk.brightfield, "Printer", name).await;
+        let topic = json!({"parent_id": null, "names": {"en": name, "it": name}});
+        let admin = desk.admin().await;
+        let topic = admin.does("POST", "/api/topics", topic, CREATED).await;
+        let more = json!({"requester_email": address, "asset_ids": [asset],
+                          "topic_id": topic["id"]});
+        desk.opens_with(desk.brightfield, instant, more).await;
+        desk.moves(old.pop().unwrap(), &[("resolved", instant)])
+            .await;
+    }
+
+    let told = desk.customers("from=2026-04-03&to=2026-04-03").await;
+    // The four opened here are still open.
+    assert_eq!(counts(&told), [json!(["Brightfield", 2, 2, 4])]);
+    let row = &told["by_customer"][0];
+    assert_eq!(row["solution"]["tickets"], 2);
+    // 48 hours, and 72 less a second.
+    assert_eq!(row["solution"]["median_seconds"], 60 * HOUR - 1);
+    assert_eq!(
+        row["deadlines"],
+        json!({"met": 0, "of": 2, "percent": 0, "respected": false})
+    );
+    assert_eq!(told["tickets_with_asset"]["of"], 2);
+    assert_eq!(told["tickets_with_asset"]["before"]["of"], 1);
+    assert_eq!(
+        most(&told, "requesters"),
+        [
+            json!(["first@brightfield.test", 1]),
+            json!(["last@brightfield.test", 1])
+        ]
+    );
+    assert_eq!(told["requesters"]["of"], 2);
+    assert_eq!(
+        most(&told, "assets"),
+        [json!(["first", 1]), json!(["last", 1])]
+    );
+    assert_eq!(told["assets"]["of"], 2);
+    let topics = told["by_topic"].as_array().unwrap().iter();
+    let topics: Vec<_> = topics.map(|row| &row["topic"]["path"]["en"]).collect();
+    assert_eq!(topics, ["first", "last"]);
+}
+
+/// A ticket reopened and resolved again is resolved once, at its last solution, and the time it was
+/// resolved in between is not in its time; one reopened and still open is not resolved.
+#[sqlx::test]
+async fn a_ticket_resolved_twice_is_told_once(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let twice = desk.opens(desk.brightfield, "2026-04-03T08:00:00Z").await;
+    let reopened = [
+        ("resolved", "2026-04-03T10:00:00Z"),
+        ("open", "2026-04-03T13:00:00Z"),
+    ];
+    desk.moves(twice, &reopened).await;
+    desk.moves(twice, &[("resolved", "2026-04-03T14:00:00Z")])
+        .await;
+    let open = desk.opens(desk.brightfield, "2026-04-03T08:00:00Z").await;
+    desk.moves(open, &reopened).await;
+    let april = desk.customers(APRIL).await;
+    assert_eq!(counts(&april), [json!(["Brightfield", 2, 1, 1])]);
+    let solution = &april["by_customer"][0]["solution"];
+    assert_eq!(solution["tickets"], 1);
+    assert_eq!(solution["median_seconds"], 3 * HOUR);
+}
+
+/// The time to the solution is in the hours of the SLA, from 8:30 to 18:00 in Rome, or by the clock when
+/// that is asked for: from 17:00 on a Thursday to 10:30 the next day. Whether a deadline was met is the
+/// same in both.
+#[sqlx::test]
+async fn the_time_to_the_solution_is_in_the_hours_asked_for(db: PgPool) {
+    let desk = Desk::new(db).await;
+    make(&desk.admin().await, "Standard", office_hours()).await;
+    let number = desk.opens(desk.brightfield, "2026-04-02T15:00:00Z").await;
+    desk.moves(number, &[("resolved", "2026-04-03T08:30:00Z")])
+        .await;
+    let night = 17 * HOUR + HOUR / 2;
+    for (hours, counted, seconds) in [
+        ("", "sla", 3 * HOUR),
+        ("&hours=sla", "sla", 3 * HOUR),
+        ("&hours=clock", "clock", night),
+    ] {
+        let told = desk.customers(&format!("{APRIL}{hours}")).await;
+        assert_eq!(told["hours"]["counted"], counted, "{hours}");
+        let row = &told["by_customer"][0];
+        assert_eq!(row["solution"]["median_seconds"], seconds, "{hours}");
+        assert_eq!(row["deadlines"]["met"], 1, "{hours}");
+        assert_eq!(row["deadlines"]["of"], 1, "{hours}");
+    }
 }
 
 /// The customers with a ticket opened in the period, and of the tickets opened how many link an asset,
@@ -200,17 +309,23 @@ async fn the_tickets_opened_are_told_by_asset_portal_and_add_on(db: PgPool) {
     };
     let answer = desk.customers("from=2026-04-03&to=2026-04-03").await;
     assert_eq!(
-        answer["with_ticket"],
+        answer["customers_with_ticket"],
         json!({"value": 2, "before": 1, "change_percent": 100})
     );
     let (none, one) = (part(0, 1, Some(0)), part(1, 1, Some(100)));
     let third = part(1, 3, Some(33));
-    assert_eq!(answer["with_asset"], beside(third.clone(), one.clone()));
-    assert_eq!(answer["from_portal"], beside(third.clone(), one));
-    assert_eq!(answer["from_addons"], beside(third, none));
+    assert_eq!(
+        answer["tickets_with_asset"],
+        beside(third.clone(), one.clone())
+    );
+    assert_eq!(answer["tickets_from_portal"], beside(third.clone(), one));
+    assert_eq!(answer["tickets_from_addons"], beside(third, none));
     let empty = desk.customers("from=2026-04-10&to=2026-04-10").await;
     let nothing = part(0, 0, None);
-    assert_eq!(empty["with_asset"], beside(nothing.clone(), nothing));
+    assert_eq!(
+        empty["tickets_with_asset"],
+        beside(nothing.clone(), nothing)
+    );
 }
 
 /// A ticket opened in the period counts under its topic and under each above it, also under a retired
@@ -280,9 +395,9 @@ async fn the_tickets_opened_are_told_by_topic(db: PgPool) {
     ] {
         let answer = desk.customers(&format!("{APRIL}&{filter}")).await;
         assert_eq!(topics(&answer), told, "{filter}");
-        assert_eq!(answer["with_asset"]["of"], tickets, "{filter}");
+        assert_eq!(answer["tickets_with_asset"]["of"], tickets, "{filter}");
         let listed = i64::from(tickets > 0);
-        assert_eq!(answer["with_ticket"]["value"], listed, "{filter}");
+        assert_eq!(answer["customers_with_ticket"]["value"], listed, "{filter}");
         assert_eq!(answer["requesters"]["of"], listed, "{filter}");
         assert_eq!(answer["assets"]["of"], listed, "{filter}");
         // Those open now too: every ticket here still is.
@@ -384,10 +499,10 @@ async fn the_requesters_and_the_assets_with_the_most_tickets_come_first(db: PgPo
         ]
     );
     // Each leads to a page there is.
-    for (list, page) in [("requesters", "requesters"), ("assets", "assets")] {
+    for list in ["requesters", "assets"] {
         for row in rows(&told, &format!("/{list}/{list}"), &["id"]) {
             admin
-                .get(&format!("/api/{page}/{}", row[0].as_str().unwrap()))
+                .get(&format!("/api/{list}/{}", row[0].as_str().unwrap()))
                 .await;
         }
     }
@@ -464,7 +579,7 @@ async fn the_solutions_without_a_time_are_counted_apart(db: PgPool) {
     assert_eq!(april["hours"]["counted"], "clock");
     assert_eq!(april["complete_from"], "2026-03-29");
     // The tickets opened are all known, so they are compared all the same.
-    assert_eq!(april["with_ticket"]["before"], 1);
+    assert_eq!(april["customers_with_ticket"]["before"], 1);
 }
 
 /// The answer to an agent limited to Brightfield is, whole, the one a help desk without Oakmont gives:
@@ -506,7 +621,7 @@ async fn the_figures_and_the_tables_are_of_the_customers_within_the_access(db: P
 
     let of = |customer: Uuid| format!("{APRIL}&customer={customer}");
     let nothing = desk.customers_as(LENA, &of(Uuid::new_v4())).await;
-    assert_eq!(nothing["with_ticket"]["value"], 0);
+    assert_eq!(nothing["customers_with_ticket"]["value"], 0);
     for list in [
         "/by_customer",
         "/by_topic",

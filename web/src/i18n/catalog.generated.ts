@@ -1216,8 +1216,9 @@ export interface Messages {
   "statistics.customers.noneOpenedBefore": { plural: false; placeholders: never; tags: never }
   "statistics.customers.line": { plural: false; placeholders: never; tags: never }
   "statistics.customers.byCustomer": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.chooseRow": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.rowChosen": { plural: false; placeholders: never; tags: never }
   "statistics.customers.byCustomerLine": { plural: false; placeholders: never; tags: never }
-  "statistics.customers.byCustomerFiltered": { plural: false; placeholders: never; tags: never }
   "statistics.customers.noCustomer": { plural: false; placeholders: never; tags: never }
   "statistics.customers.leftOutHistory": { plural: false; placeholders: "solution"; tags: never }
   "statistics.customers.leftOutHours": { plural: false; placeholders: "solution"; tags: never }

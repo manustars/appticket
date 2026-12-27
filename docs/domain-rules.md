@@ -682,8 +682,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   solution that met it is undone, unless what was left of its time could not be counted as the ticket
   was reopened: that one stays met, as said under SLAs, and counts on the day it was.
 - The share of deadlines met is, of those that ended as met or as missed, how many were met: of first
-  responses and of solutions apart, by when they ended, by priority and by customer. Where none ended
-  there is no share, which is neither none nor all of them.
+  responses and of solutions apart, by when they ended, by priority and by customer. Only the Customers
+  and assets tab tells one share for each customer, of the two together. Where none ended there is no
+  share, which is neither none nor all of them.
 - The share of deadlines met is shown against the share to respect: the installation's standard
   value over several customers, the customer's own over one customer, also where customers are told
   one by one. It is the share to respect as it is when the figures are read, also for the past.
@@ -745,16 +746,16 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   attempt is none. Under a topic, a priority or an origin only one opened from a ticket counts, by
   what that ticket is now, and for a limited agent only while the ticket's customer is within their
   access.
-- Customer by customer, those are told that have a ticket opened or resolved in the period, one open
-  now or a deadline that counts in the period, offboarded ones too: the one with the most tickets
-  opened first, and by name those with as many. The share of deadlines met of a customer is there of
-  first responses and solutions together, against that customer's own share to respect.
+- The Customers and assets tab has a row for each customer with a ticket opened or resolved in the
+  period, one open now or a deadline that counts in the period, offboarded ones too: the one with the
+  most tickets opened first, and by name those with as many. Its share of deadlines met is of first
+  responses and solutions together, against that customer's own share to respect.
 - The customers with a new ticket are those with one opened in the period. The tickets with an asset
   linked, those from the portal and those from add-ons are each a share of the tickets opened in the
   period. An asset counts while it is linked, when the figures are read: a ticket with several
   counts once.
-- By topic, a ticket opened in the period counts under its topic and under each one above it, retired
-  topics too, and those without a topic have a line of their own, the last.
+- By topic, on the same tab, a ticket opened in the period counts under its topic and under each one
+  above it, retired topics too, and those without a topic have a line of their own, the last.
 - The requesters and the assets with the most tickets are those of the tickets opened in the period,
   as they are when the figures are read: a requester merged into another counts under that one, and
   one who departed, like a retired asset, is listed and marked. A ticket with several assets counts

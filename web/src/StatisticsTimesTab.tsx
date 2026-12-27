@@ -13,7 +13,7 @@ import { bandSlot, durationWords, hoursWords, noTimeWords, partWords } from './d
 import { Change } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
-import { percentWords, shareChangeWords } from './statisticsWords'
+import { percentWords, shareChangeWords, ticketsShare } from './statisticsWords'
 import { TimeBox, TimesLeftOut } from './TimeBox'
 import { TopicPath } from './TopicPicker'
 import { useFirstRows } from './useFirstRows'
@@ -59,12 +59,11 @@ export function StatisticsTimesTab({ answer }: { answer: StatisticsTimes }) {
 function SingleReplyBox({ figure }: { figure: StatisticsTimes['single_reply'] }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
-  const share = ({ tickets, of, percent }: Pick<typeof figure, 'tickets' | 'of' | 'percent'>) => ({ met: tickets, of, percent })
   const change = figure.before
-    ? shareChangeWords({ ...share(figure), before: share(figure.before) }, i18n, 'statistics.times.singleReplyNoneBefore')
+    ? shareChangeWords({ ...ticketsShare(figure), before: ticketsShare(figure.before) }, i18n, 'statistics.times.singleReplyNoneBefore')
     : { arrow: null, words: t('statistics.change.unknown') }
   return (
-    <CountBox label={t('statistics.times.singleReply')} value={percentWords(share(figure), i18n)} empty={figure.of === 0} line={(
+    <CountBox label={t('statistics.times.singleReply')} value={percentWords(ticketsShare(figure), i18n)} empty={figure.of === 0} line={(
       <>
         {figure.of === 0 ? t('statistics.times.singleReplyNone')
           : t('statistics.times.singleReplyOf', { tickets: formatNumber(figure.tickets), of: formatNumber(figure.of) })}

@@ -1,8 +1,9 @@
 //! How long tickets take (docs/domain-rules.md, "Statistics"): the wait for the first response and
 //! the time to the solution, the latter split by where it went. What each ticket took is counted once,
-//! by [`Taken`], for every figure that tells it: the Times tab and the Overview's. The tickets are read
-//! one after the other and only how long each took is kept, so that the core's memory does not grow
-//! with their history.
+//! by [`Taken`], for every figure that tells it on the Times tab and the Overview, and by
+//! [`SolutionsByCustomer`] for the Customers and assets tab, which tells the solutions alone. The
+//! tickets are read one after the other and only how long each took is kept, so that the core's memory
+//! does not grow with their history.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -326,7 +327,6 @@ fn in_bands<'a>(counted: impl Iterator<Item = &'a Counted>, ends: &[i64]) -> Vec
 struct Counted {
     /// In the period, or in the one before.
     in_period: bool,
-    customer: Uuid,
     priority: Priority,
     topic: Option<Uuid>,
     /// Counted at all hours.
@@ -355,7 +355,6 @@ impl Ended {
         } else if let Some(time) = time {
             self.counted.push(Counted {
                 in_period: ticket.in_period,
-                customer: ticket.customer_id,
                 priority: ticket.priority,
                 topic: ticket.topic_id,
                 by_the_clock: counters.by_the_clock(ticket),
@@ -433,11 +432,54 @@ impl Taken {
     ) -> Result<Taken> {
         let kept_since = migrations::state_changes_kept_since(&mut *db).await?;
         let (hours, mut counters) = counting_in(db, hours, span.end).await?;
-        let first_responses =
-            first_responses(db, access, filters, span, kept_since, &mut counters).await?;
-        let since = span.before_from;
-        let (solutions, spent) =
-            solutions(db, access, filters, span, since, kept_since, &mut counters).await?;
+        // From the replies of the two periods, less those of a ticket with an earlier one, so that
+        // what is read does not grow with the years before.
+        let query = sqlx::query_as(concat!(
+            "SELECT t.id, r.at >= $8 AS in_period, coalesce(t.created_at < $9, false) AS before_history,
+                    t.customer_id, t.priority, t.topic_id, t.sla_version_id AS version, t.created_at, r.at
+             FROM (
+                 SELECT m.ticket_id, min(m.created_at) AS at FROM messages m
+                 WHERE m.created_at >= $6 AND m.created_at < $7 AND ",
+            is_a_reply!("m"),
+            " GROUP BY m.ticket_id
+             ) r JOIN tickets t ON t.id = r.ticket_id
+             WHERE t.origin IN ('mail', 'portal')
+               AND NOT EXISTS (SELECT 1 FROM messages e
+                               WHERE e.ticket_id = r.ticket_id AND e.created_at < $6 AND ",
+            is_a_reply!("e"),
+            ") AND ",
+            ticket_counts!()
+        ));
+        let mut rows = counting!(query, access, filters)
+            .bind(span.before_from)
+            .bind(span.end)
+            .bind(span.starts[0])
+            .bind(kept_since)
+            .fetch(&mut *db);
+        let mut first_responses = Ended::default();
+        while let Some(ticket) = rows.try_next().await? {
+            // Rows that are there already do not make the task wait: it lets others run every so many.
+            consume_budget().await;
+            let ticket: TicketRow = ticket;
+            let wait = counters
+                .left(&ticket, ticket.created_at)
+                .zip(counters.left(&ticket, ticket.at))
+                .map(|(opened, replied)| (opened - replied).max(Duration::ZERO));
+            first_responses.add(&ticket, wait, &counters);
+        }
+        drop(rows);
+        let mut solutions = Ended::default();
+        let mut spent = [Duration::ZERO; 4];
+        let periods = [span.before_from, span.starts[0], span.end];
+        let each = |ticket: &TicketRow, parts: Option<[Duration; 4]>, counters: &Counters| {
+            if ticket.in_period && !ticket.before_history {
+                for (sum, time) in spent.iter_mut().zip(parts.into_iter().flatten()) {
+                    *sum = sum.saturating_add(time);
+                }
+            }
+            solutions.add(ticket, whole(parts), counters);
+        };
+        each_solution(db, access, filters, periods, &mut counters, each).await?;
         Ok(Taken {
             hours,
             first_responses,
@@ -513,64 +555,20 @@ impl Taken {
     }
 }
 
-/// The first responses of the period and of the one before it, each with the wait for it.
-async fn first_responses(
+/// Goes through the solutions of a period and of the one before it, and gives `each` its ticket with
+/// where the time to it went, for each of [`Spent::ALL`]; none when that cannot be counted.
+///
+/// The three instants are where the period before starts, where the period does and where it ends: with
+/// the first two the same there is no period before.
+async fn each_solution(
     db: &mut PgConnection,
     access: &CustomerAccess,
     filters: Filters,
-    span: &Span,
-    kept_since: Option<OffsetDateTime>,
+    [before_from, from, end]: [OffsetDateTime; 3],
     counters: &mut Counters,
-) -> Result<Ended> {
-    // From the replies of the two periods, less those of a ticket with an earlier one, so that
-    // what is read does not grow with the years before.
-    let query = sqlx::query_as(concat!(
-        "SELECT t.id, r.at >= $8 AS in_period, coalesce(t.created_at < $9, false) AS before_history,
-                t.customer_id, t.priority, t.topic_id, t.sla_version_id AS version, t.created_at, r.at
-         FROM (
-             SELECT m.ticket_id, min(m.created_at) AS at FROM messages m
-             WHERE m.created_at >= $6 AND m.created_at < $7 AND ",
-        is_a_reply!("m"),
-        " GROUP BY m.ticket_id
-         ) r JOIN tickets t ON t.id = r.ticket_id
-         WHERE t.origin IN ('mail', 'portal')
-           AND NOT EXISTS (SELECT 1 FROM messages e
-                           WHERE e.ticket_id = r.ticket_id AND e.created_at < $6 AND ",
-        is_a_reply!("e"),
-        ") AND ",
-        ticket_counts!()
-    ));
-    let mut rows = counting!(query, access, filters)
-        .bind(span.before_from)
-        .bind(span.end)
-        .bind(span.starts[0])
-        .bind(kept_since)
-        .fetch(&mut *db);
-    let mut first_responses = Ended::default();
-    while let Some(ticket) = rows.try_next().await? {
-        // Rows that are there already do not make the task wait: it lets others run every so many.
-        consume_budget().await;
-        let ticket: TicketRow = ticket;
-        let wait = counters
-            .left(&ticket, ticket.created_at)
-            .zip(counters.left(&ticket, ticket.at))
-            .map(|(opened, replied)| (opened - replied).max(Duration::ZERO));
-        first_responses.add(&ticket, wait, counters);
-    }
-    Ok(first_responses)
-}
-
-/// The solutions from the instant `since`, where the period or the one before starts, each with the
-/// time to it, and where the time of those of the period went, for each of [`Spent::ALL`].
-async fn solutions(
-    db: &mut PgConnection,
-    access: &CustomerAccess,
-    filters: Filters,
-    span: &Span,
-    since: OffsetDateTime,
-    kept_since: Option<OffsetDateTime>,
-    counters: &mut Counters,
-) -> Result<(Ended, [Duration; 4])> {
+    mut each: impl FnMut(&TicketRow, Option<[Duration; 4]>, &Counters) + Send,
+) -> Result<()> {
+    let kept_since = migrations::state_changes_kept_since(&mut *db).await?;
     let query = sqlx::query_as(concat!(
         "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
          FROM (
@@ -587,22 +585,14 @@ async fn solutions(
          ORDER BY s.id, e.id"
     ));
     let mut rows = counting!(query, access, filters)
-        .bind(since)
-        .bind(span.end)
-        .bind(span.starts[0])
+        .bind(before_from)
+        .bind(end)
+        .bind(from)
         .bind(kept_since)
         .fetch(&mut *db);
-    let mut solutions = Ended::default();
-    let mut spent = [Duration::ZERO; 4];
     let mut solved = |ticket: Solving, counters: &mut Counters| {
         let (ticket, parts) = ticket.solved(counters);
-        if ticket.in_period && !ticket.before_history {
-            for (sum, time) in spent.iter_mut().zip(parts.into_iter().flatten()) {
-                *sum = sum.saturating_add(time);
-            }
-        }
-        let time = parts.map(|parts| parts.into_iter().sum());
-        solutions.add(&ticket, time, counters);
+        each(&ticket, parts, counters);
     };
     let mut ticket: Option<Solving> = None;
     while let Some(row) = rows.try_next().await? {
@@ -622,15 +612,18 @@ async fn solutions(
     if let Some(last) = ticket {
         solved(last, counters);
     }
-    Ok((solutions, spent))
+    Ok(())
 }
 
-/// How long the solutions of a period took, for each customer with one.
+/// The time to a solution, from where it went.
+fn whole(parts: Option<[Duration; 4]>) -> Option<Duration> {
+    parts.map(|parts| parts.into_iter().sum())
+}
+
+/// The solutions of a period, for each customer with one.
 pub(super) struct SolutionsByCustomer {
     pub(super) hours: HoursCounted,
-    /// Without the customers whose solutions are all left out.
-    times: HashMap<Uuid, Time>,
-    pub(super) left_out: LeftOut,
+    of_customers: HashMap<Uuid, Ended>,
 }
 
 impl SolutionsByCustomer {
@@ -642,31 +635,34 @@ impl SolutionsByCustomer {
         span: &Span,
         hours: Hours,
     ) -> Result<SolutionsByCustomer> {
-        let kept_since = migrations::state_changes_kept_since(&mut *db).await?;
         let (hours, mut counters) = counting_in(db, hours, span.end).await?;
-        let since = span.starts[0];
-        let (solutions, _) =
-            solutions(db, access, filters, span, since, kept_since, &mut counters).await?;
-        let mut of_customers: HashMap<Uuid, Vec<&Counted>> = HashMap::new();
-        for solution in &solutions.counted {
-            let of_customer = of_customers.entry(solution.customer).or_default();
-            of_customer.push(solution);
-        }
-        let times = of_customers
-            .into_iter()
-            .map(|(customer, solved)| (customer, Time::of(solved.into_iter(), &hours)))
-            .collect();
+        let mut of_customers: HashMap<Uuid, Ended> = HashMap::new();
+        let period_alone = [span.starts[0], span.starts[0], span.end];
+        let each = |ticket: &TicketRow, parts, counters: &Counters| {
+            let ended = of_customers.entry(ticket.customer_id).or_default();
+            ended.add(ticket, whole(parts), counters);
+        };
+        each_solution(db, access, filters, period_alone, &mut counters, each).await?;
         Ok(SolutionsByCustomer {
-            left_out: solutions.left_out,
-            times,
             hours,
+            of_customers,
         })
     }
 
-    /// Those of `customer`, given once.
-    pub(super) fn take(&mut self, customer: Uuid) -> Time {
-        let time = self.times.remove(&customer);
-        time.unwrap_or_else(|| Time::of([].into_iter(), &self.hours))
+    /// How long those of `customer` took; of no ticket for one without any.
+    pub(super) fn of(&self, customer: Uuid) -> Time {
+        let ended = self.of_customers.get(&customer);
+        Time::of(ended.into_iter().flat_map(Ended::in_period), &self.hours)
+    }
+
+    /// Those of every customer that are in none of these times.
+    pub(super) fn left_out(&self) -> LeftOut {
+        let mut all = LeftOut::default();
+        for Ended { left_out, .. } in self.of_customers.values() {
+            all.before_history += left_out.before_history;
+            all.without_hours += left_out.without_hours;
+        }
+        all
     }
 }
 

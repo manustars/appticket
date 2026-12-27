@@ -107,6 +107,10 @@ export function shareWords(share: StatisticsShare, i18n: Numbers): string {
 /** What of a share its words are made of. */
 type Counted = Pick<StatisticsShare, 'met' | 'of' | 'percent'>
 
+/** Some tickets of others, as a share its words are made of. */
+export const ticketsShare = ({ tickets, of, percent }: { tickets: number; of: number; percent?: number | null }): Counted =>
+  ({ met: tickets, of, percent })
+
 /**
  * How a share changed against the period before: an arrow, if it did, and the words that say it,
  * those of `noneBefore` where there was nothing then to have a share of.

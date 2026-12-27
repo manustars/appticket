@@ -17240,10 +17240,10 @@
             "type": "object",
             "required": [
               "hours",
-              "with_ticket",
-              "with_asset",
-              "from_portal",
-              "from_addons",
+              "customers_with_ticket",
+              "tickets_with_asset",
+              "tickets_from_portal",
+              "tickets_from_addons",
               "by_customer",
               "solutions_left_out",
               "by_topic",
@@ -17268,13 +17268,9 @@
                 },
                 "description": "The tickets opened in the period by the topic they have now, those with a ticket: the one with\nthe most first. A ticket counts under its topic and under each above it, up to the one the\nfigures are filtered on; those without a topic are last."
               },
-              "from_addons": {
-                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
-                "description": "Those that add-ons opened."
-              },
-              "from_portal": {
-                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
-                "description": "Those that requesters opened in the portal."
+              "customers_with_ticket": {
+                "$ref": "#/components/schemas/StatisticsFigure",
+                "description": "The customers with a ticket opened in the period."
               },
               "hours": {
                 "$ref": "#/components/schemas/StatisticsHours",
@@ -17285,15 +17281,19 @@
               },
               "solutions_left_out": {
                 "$ref": "#/components/schemas/StatisticsLeftOut",
-                "description": "The tickets resolved in the period that are in none of the times above."
+                "description": "The tickets resolved in the period that are in no customer's time to the solution."
               },
-              "with_asset": {
+              "tickets_from_addons": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
+                "description": "The tickets opened in the period that add-ons opened."
+              },
+              "tickets_from_portal": {
+                "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
+                "description": "The tickets opened in the period that requesters opened in the portal."
+              },
+              "tickets_with_asset": {
                 "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
                 "description": "The tickets opened in the period that link an asset now, one or several."
-              },
-              "with_ticket": {
-                "$ref": "#/components/schemas/StatisticsFigure",
-                "description": "The customers with a ticket opened in the period."
               }
             }
           }
@@ -17814,7 +17814,7 @@
             }
           }
         ],
-        "description": "The same over the period, beside the period before."
+        "description": "How many of the tickets opened in the period are of a kind, beside those of the period before."
       },
       "StatisticsPartOfTime": {
         "type": "object",
