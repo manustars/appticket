@@ -1043,7 +1043,55 @@ export interface Messages {
   "statistics.sla.byCustomerLine": { plural: false; placeholders: never; tags: never }
   "statistics.sla.ownSla": { plural: false; placeholders: "name"; tags: never }
   "statistics.sla.allCustomers": { plural: false; placeholders: "count"; tags: never }
-  "statistics.sla.firstCustomers": { plural: false; placeholders: "count"; tags: never }
+  "statistics.firstRows": { plural: false; placeholders: "count"; tags: never }
+  "statistics.hours": { plural: false; placeholders: never; tags: never }
+  "statistics.hours.sla": { plural: false; placeholders: never; tags: never }
+  "statistics.hours.clock": { plural: false; placeholders: never; tags: never }
+  "statistics.hours.slaLine": { plural: false; placeholders: "closed" | "day" | "hours" | "name"; tags: never }
+  "statistics.hours.slaNoDay": { plural: false; placeholders: "closed" | "hours" | "name"; tags: never }
+  "statistics.hours.clockLine": { plural: false; placeholders: "day"; tags: never }
+  "statistics.hours.noSla": { plural: false; placeholders: "day"; tags: never }
+  "statistics.times": { plural: false; placeholders: never; tags: never }
+  "statistics.times.days": { plural: false; placeholders: "days"; tags: never }
+  "statistics.times.few": { plural: true; placeholders: "count"; tags: never }
+  "statistics.times.ofFew": { plural: true; placeholders: "count" | "time"; tags: never }
+  "statistics.times.longer": { plural: false; placeholders: "before"; tags: never }
+  "statistics.times.shorter": { plural: false; placeholders: "before"; tags: never }
+  "statistics.times.firstResponseMedian": { plural: false; placeholders: never; tags: never }
+  "statistics.times.firstResponseNine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.solutionMedian": { plural: false; placeholders: never; tags: never }
+  "statistics.times.solutionNine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.nineLine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.singleReply": { plural: false; placeholders: never; tags: never }
+  "statistics.times.singleReplyOf": { plural: false; placeholders: "of" | "tickets"; tags: never }
+  "statistics.times.singleReplyNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.singleReplyNoneBefore": { plural: false; placeholders: never; tags: never }
+  "statistics.times.line": { plural: false; placeholders: never; tags: never }
+  "statistics.times.wait": { plural: false; placeholders: never; tags: never }
+  "statistics.times.waitLine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.waitNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.solution": { plural: false; placeholders: never; tags: never }
+  "statistics.times.solutionLine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.solutionNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.time": { plural: false; placeholders: never; tags: never }
+  "statistics.times.tickets": { plural: false; placeholders: never; tags: never }
+  "statistics.times.band.upTo": { plural: false; placeholders: "to"; tags: never }
+  "statistics.times.band.between": { plural: false; placeholders: "from" | "to"; tags: never }
+  "statistics.times.band.over": { plural: false; placeholders: "from"; tags: never }
+  "statistics.times.spent": { plural: false; placeholders: never; tags: never }
+  "statistics.times.spentLine": { plural: false; placeholders: "time"; tags: never }
+  "statistics.times.spentNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.part": { plural: false; placeholders: "percent" | "time"; tags: never }
+  "statistics.times.spent.worked_on": { plural: false; placeholders: never; tags: never }
+  "statistics.times.ofTickets": { plural: true; placeholders: "count"; tags: never }
+  "statistics.times.byPriority": { plural: false; placeholders: never; tags: never }
+  "statistics.times.byPriorityLine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.byTopic": { plural: false; placeholders: never; tags: never }
+  "statistics.times.byTopicLine": { plural: false; placeholders: never; tags: never }
+  "statistics.times.byTopicNone": { plural: false; placeholders: never; tags: never }
+  "statistics.times.noTopic": { plural: false; placeholders: never; tags: never }
+  "statistics.times.allTopics": { plural: false; placeholders: "count"; tags: never }
+  "statistics.completeFromTimes": { plural: false; placeholders: never; tags: never }
   "statistics.team": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassigned": { plural: false; placeholders: never; tags: never }
   "statistics.team.unassignedLine": { plural: false; placeholders: never; tags: never }

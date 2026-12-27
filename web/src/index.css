@@ -1838,6 +1838,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .page.statistics { grid-template-columns: minmax(0, 1fr); max-width: var(--page-wide); }
 .page.statistics > p { margin: 0; }
 .page.statistics > [role='status']:empty { position: absolute; }
+.hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
+.hours-row > p { flex: 1 1 20rem; margin: 0; color: var(--muted); font-size: 0.8667rem; }
 .statistics-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 
 /* A chart in its card (ChartCard.tsx): the legend and the switch to the table at the end of its
@@ -1894,13 +1896,16 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 /* The same numbers as a table, and the tables that are a chart of their own (.share-table). */
 .card :is(.chart-table, .share-table) tbody th { color: var(--text); font-size: inherit; font-weight: 400; white-space: normal; }
 :is(.chart-table, .share-table) .chart-note { display: block; }
+.chart-table .figure { white-space: nowrap; }
 .card :is(.chart-table, .share-table) tbody tr:last-child th { border-bottom: 0; }
 .statistics-figures > .muted { margin: 0; }
 /* The shares by priority and by customer (StatisticsSlaTab.tsx): two cards beside each other where
    both fit, and in each share a bar with a mark at the share to respect. */
 .share-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); align-items: start; gap: 0.8rem; }
-.share-cards > .card { grid-template-columns: minmax(0, 1fr); }
-.share-cards > .card > button { justify-self: start; }
+/* The tables that take the whole width (StatisticsTimesTab.tsx) scroll in their card too, their columns in line. */
+:is(.share-cards, .statistics-figures) > .card { grid-template-columns: minmax(0, 1fr); }
+:is(.share-cards, .statistics-figures) > .card > button { justify-self: start; }
+.statistics-figures > .card .share-table th:first-child { inline-size: 40%; }
 .share { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
 .share > .measure-bar { flex: none; inline-size: 5rem; }
 .share > .measure-bar > span { background: var(--accent); }

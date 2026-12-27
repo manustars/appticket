@@ -1,7 +1,7 @@
 //! Applies the database migrations, and gives a new help desk what it starts with.
 
 use anyhow::Context;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use time::OffsetDateTime;
 
 /// The asset kinds a new help desk starts with, as `(name, moves with its holder)`: the names the
@@ -79,7 +79,9 @@ const STATE_CHANGES_RECORDED_SINCE: i64 = 33;
 /// Since when the core keeps every change of a ticket's state: when the release that brought it
 /// was installed here, which for a help desk newer than that release is when it was made. By the
 /// database's clock.
-pub async fn state_changes_kept_since(db: &PgPool) -> sqlx::Result<Option<OffsetDateTime>> {
+pub async fn state_changes_kept_since(
+    db: impl PgExecutor<'_>,
+) -> sqlx::Result<Option<OffsetDateTime>> {
     sqlx::query_scalar("SELECT installed_on FROM _sqlx_migrations WHERE version = $1")
         .bind(STATE_CHANGES_RECORDED_SINCE)
         .fetch_optional(db)

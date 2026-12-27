@@ -61,7 +61,7 @@ export const defaultAssetFilters: AssetFilters = {
 export const statisticsPeriods = ['7d', '30d', '90d', '12m', 'dates'] as const
 export type StatisticsPeriod = (typeof statisticsPeriods)[number]
 
-/** The period and the filters of the statistics, the same for all its tabs; '' does not narrow. */
+/** The period, the filters and the hours of the statistics, the same for all its tabs; '' does not narrow. */
 export interface StatisticsFilters {
   period: StatisticsPeriod
   /** The first and the last day, `2026-11-27`, of the period `dates`; '' for the others. */
@@ -73,10 +73,12 @@ export interface StatisticsFilters {
   topic: string
   priority: Priority | ''
   origin: TicketOrigin | ''
+  /** The hours the tickets' times are counted in: those of their SLAs, or the clock's. It narrows nothing. */
+  hours: 'sla' | 'clock'
 }
 
 export const defaultStatisticsFilters: StatisticsFilters = {
-  period: '30d', from: '', to: '', customer: '', topic: '', priority: '', origin: '',
+  period: '30d', from: '', to: '', customer: '', topic: '', priority: '', origin: '', hours: 'sla',
 }
 
 /** In the order the filter offers them. */
@@ -180,7 +182,7 @@ function parseAssetFilters(search: string): AssetFilters {
   }
 }
 
-/** The statistics' address, at one of the tabs when given; the default period is left out. */
+/** The statistics' address, at one of the tabs when given; the default period and hours are left out. */
 export function statisticsHref(tab?: string, filters: StatisticsFilters = defaultStatisticsFilters): string {
   const params = new URLSearchParams()
   if (filters.period === 'dates') {
@@ -193,18 +195,20 @@ export function statisticsHref(tab?: string, filters: StatisticsFilters = defaul
   if (filters.topic) params.set('topic', filters.topic)
   if (filters.priority) params.set('priority', filters.priority)
   if (filters.origin) params.set('origin', filters.origin)
+  if (filters.hours !== defaultStatisticsFilters.hours) params.set('hours', filters.hours)
   const query = params.toString()
   return `#/statistics${tab ? `/${tab}` : ''}${query ? `?${query}` : ''}`
 }
 
 /** What the core is asked for. */
-export function statisticsQuery({ period, from, to, customer, topic, priority, origin }: StatisticsFilters): StatisticsQuery {
+export function statisticsQuery({ period, from, to, customer, topic, priority, origin, hours }: StatisticsFilters): StatisticsQuery {
   return {
     ...(period === 'dates' ? { from, to } : { period }),
     customer: customer || undefined,
     topic: topic || undefined,
     priority: priority || undefined,
     origin: origin || undefined,
+    hours,
   }
 }
 
@@ -233,6 +237,7 @@ function parseStatisticsFilters(search: string): StatisticsFilters {
     topic: isId(given('topic')) ? given('topic') : '',
     priority: priorities.find((p) => p === given('priority')) ?? '',
     origin: origins.find((o) => o === given('origin')) ?? '',
+    hours: given('hours') === 'clock' ? 'clock' : defaultStatisticsFilters.hours,
   }
 }
 

@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::{Date, Month, OffsetDateTime, Weekday};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -276,6 +276,24 @@ macro_rules! counting {
     };
 }
 
+/// The SQL condition that the row `h` of the history is its ticket's last solution, and that it
+/// stands: the ticket left Resolved for Closed only, if at all. Expands to a literal, to put into
+/// `concat!`.
+macro_rules! solution_stands {
+    () => {
+        "h.new_state = 'resolved'
+         AND NOT EXISTS (SELECT 1 FROM ticket_history later
+                         WHERE later.ticket_id = h.ticket_id AND later.id > h.id
+                           AND later.new_state <> 'closed')"
+    };
+}
+
+// After the macros above, which it uses too.
+mod times;
+
+pub use times::{Hours, TimesFigures, times};
+use times::{HoursCounted, Taken, TimeFigure};
+
 /// A figure over the period, beside the same over the period before, which has as many days and
 /// ends where the period starts.
 #[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
@@ -414,7 +432,12 @@ pub struct Overview {
     /// not among them until it is resolved again; one closed after it was resolved is, and one
     /// closed without being resolved never is.
     resolved: Figure,
-    /// The same tickets by when, over the period, and how many were left open.
+    /// The hours that the two times below are counted in.
+    hours: HoursCounted,
+    /// How long the first response took and how long the solution did, as on the Times tab.
+    first_response: TimeFigure,
+    solution: TimeFigure,
+    /// The tickets opened and resolved by when, over the period, and how many were left open.
     over_time: TicketsOverTime,
     /// The tickets open or waiting when the figures are read, whatever the period.
     open_now: OpenNow,
@@ -526,6 +549,7 @@ pub async fn overview(
     access: &CustomerAccess,
     asked: Asked,
     filters: Filters,
+    hours: Hours,
     now: OffsetDateTime,
 ) -> Result<Overview> {
     let from = CountedFrom::ChangesOfState(access, filters);
@@ -543,12 +567,8 @@ pub async fn overview(
         .collect::<Result<Vec<_>>>()?;
     // All of one moment, so that no figure counts a ticket that another does not know yet; but for
     // the tickets at risk, read right after, which may differ by what changed in between.
-    let mut tx = db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
+    let mut tx = one_moment(db).await?;
     let query = sqlx::query_as(concat!(
-        // A solution stands while the ticket leaves Resolved for Closed only.
         "WITH opened AS (
              SELECT ",
         bucket_of!("t.created_at"),
@@ -562,11 +582,9 @@ pub async fn overview(
         bucket_of!("h.changed_at"),
         " AS bucket, count(*) AS tickets
              FROM ticket_history h JOIN tickets t ON t.id = h.ticket_id
-             WHERE h.new_state = 'resolved' AND h.changed_at >= $6 AND h.changed_at < $8
-               AND NOT EXISTS (SELECT 1 FROM ticket_history later
-                               WHERE later.ticket_id = h.ticket_id AND later.id > h.id
-                                 AND later.new_state <> 'closed')
-               AND ",
+             WHERE h.changed_at >= $6 AND h.changed_at < $8 AND ",
+        solution_stands!(),
+        " AND ",
         ticket_counts!(),
         " GROUP BY bucket
          )
@@ -582,6 +600,7 @@ pub async fn overview(
     let open = open_now(&mut *tx, access, filters, &ages_from).await?;
     let open_at_end = open_at_ends(&mut *tx, access, filters, &span, open.total, now).await?;
     let arrived = Arrived::read(&mut *tx, access, filters, &span).await?;
+    let times = Taken::read(&mut tx, access, filters, &span, hours).await?;
     tx.commit().await?;
     // The figures are the sums of what is told over time, so that the two cannot differ.
     let in_bucket = |bucket: usize| {
@@ -611,6 +630,9 @@ pub async fn overview(
         covered: span.covered,
         opened: Figure::new(opened, Some(opened_before)),
         resolved: Figure::new(resolved, compared.then_some(resolved_before)),
+        first_response: times.first_response(compared),
+        solution: times.solution(compared),
+        hours: times.hours,
         over_time: TicketsOverTime {
             bucket_size: span.bucket_size,
             buckets,
@@ -644,6 +666,15 @@ pub async fn overview(
             })
             .collect(),
     })
+}
+
+/// A transaction whose reads are all of one moment.
+async fn one_moment(db: &PgPool) -> Result<Transaction<'static, Postgres>> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
 }
 
 /// The tickets open now, in all and by when they were opened.

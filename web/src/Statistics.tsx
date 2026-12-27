@@ -6,6 +6,7 @@ import { listAllCustomers, listTopics, type CustomerSummary, type Topic } from '
 import { CompactDate } from './CompactDate'
 import { CompactSelect } from './CompactSelect'
 import { CustomerOptions, TopicOptions } from './FilterOptions'
+import { countedHoursWords } from './durationWords'
 import { useI18n } from './i18n/context'
 import { inLocale } from './i18n/locale'
 import { PageHead } from './PageHead'
@@ -43,7 +44,8 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   filters: StatisticsFilters
   onSignedOut: () => void
 }) {
-  const { t, locale } = useI18n()
+  const i18n = useI18n()
+  const { t, locale } = i18n
   const tab = shownStatisticsTab(named)
   const customers = useLoad<CustomerSummary[]>(loadCustomers, onSignedOut)
   const topics = useLoad<Topic[]>(loadTopics, onSignedOut)
@@ -70,6 +72,8 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const narrowed = Boolean(filters.customer || filters.topic || filters.priority || filters.origin)
   // The days the choice of two days starts from: those of the figures shown.
   const days = shown?.period ?? last?.period
+  // Said by the figures shown, and kept with them: only a tab with times has hours to choose.
+  const hours = shown?.tab === tab.id ? shown.hours : null
 
   return (
     <div className="page statistics">
@@ -111,18 +115,32 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
         </CompactSelect>
         {narrowed && (
           <button type="button" className="quiet" onClick={() => {
-            const { period, from, to } = filters
-            go(statisticsHref(tab.id, { ...defaultStatisticsFilters, period, from, to }))
+            const { period, from, to, hours } = filters
+            go(statisticsHref(tab.id, { ...defaultStatisticsFilters, period, from, to, hours }))
           }}>{t('filters.reset')}</button>
         )}
       </div>
+      {hours && (
+        <div className="hours-row">
+          {/* Without an SLA there is only the clock to count by. */}
+          {hours.default_sla && (
+            <Segmented label={t('statistics.hours')} value={filters.hours}
+              segments={(['sla', 'clock'] as const).map((value) => ({ value, label: t(`statistics.hours.${value}`) }))}
+              onChange={(choice) => { if (choice !== filters.hours) go(href({ hours: choice })) }} />
+          )}
+          <p>{countedHoursWords(hours, i18n)}</p>
+        </div>
+      )}
       <Problem error={customers.error ?? topics.error} />
       <Problem error={answer.error} />
       {/* Always in the page, so that screen readers hear its words when they come; seen only while
           there are no figures to look at. */}
       <p className={figures ? 'visually-hidden' : 'muted'} role="status">{loading ? t('statistics.loading') : ''}</p>
       {figures && shown?.completeFrom && (
-        <p className="notice">{t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}</p>
+        <p className="notice">
+          {t('statistics.completeFrom', { day: dayWords(shown.completeFrom, locale) })}
+          {hours && <> {t('statistics.completeFromTimes')}</>}
+        </p>
       )}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
     </div>
