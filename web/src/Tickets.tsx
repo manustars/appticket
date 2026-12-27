@@ -29,7 +29,7 @@ const searchDelay = 300
 export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
   const { t } = useI18n()
   return (
-    <table className="tickets">
+    <table className="tickets opening">
       <thead>
         <tr>
           <th>{t('tickets.number')}</th><th>{t('tickets.title')}</th><th>{t('tickets.topic')}</th>

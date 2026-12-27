@@ -597,12 +597,9 @@ span.state.closed::before { border-color: var(--closed); border-radius: 1px; bac
 :is(.inbox-message, .topics) .inline-form select { max-width: 100%; }
 .inbox-message .inline-form input { width: 8rem; }
 
-.tickets tbody tr { cursor: pointer; }
-.tickets tbody tr:hover { background: var(--bg); }
-.tickets td a { color: inherit; text-decoration: none; }
-.tickets td a:hover, .tickets td a:focus-visible { text-decoration: underline; }
-/* The title keeps a readable width, and the topic, customer, sites and assignee wrap, so that the
-   table fits a narrower window; one that needs more scrolls instead (.table-scroll). */
+/* A requester's tickets, rows that open (.opening) on the bench: the title keeps a readable width,
+   and the topic, customer, sites and assignee wrap, so that the table fits a narrower window; one
+   that needs more scrolls instead. */
 .tickets td.title { min-width: 14rem; }
 .tickets td.wraps { white-space: normal; }
 /* Resolved and closed tickets are dimmed, so that the open work stands out: in muted text, their
@@ -900,7 +897,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* A table wider than its card or panel, as in a narrow window, scrolls inside it rather than running
    out of it, while the panel's title, hints and forms keep to its width; the panel's padding keeps
    the focus ring of what sits at its edges within it. A requester's tickets, the ticket list's
-   columns in a panel, wrap in every column, so that the title is not left a word wide. What a
+   columns in a card, wrap in every column, so that the title is not left a word wide. What a
    table places out of sight (.visually-hidden) stays in its panel too, rather than widening the
    page in a narrow window. The customer's assets, the asset list in a card, keep to its width
    likewise, their table scrolling on its own; so does a card with more than its table to keep in
@@ -916,7 +913,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   .card > table.opening td:first-child { white-space: normal; }
 }
 .card:has(> :is(.asset-list, .table-scroll)) { grid-template-columns: minmax(0, 1fr); }
-.panel > table.tickets td { white-space: normal; }
+.card > table.tickets td { white-space: normal; }
 .hint { margin: 0; color: var(--muted); font-size: 0.8667rem; }
 /* What a page or a panel says of the state of what it shows (offboarded, retired, a preview): quiet,
    with a dashed line and the fields' radius. */
@@ -1467,10 +1464,20 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 }
 .page.narrow { max-width: 36rem; }
 /* A customer's page takes the whole width, as the asset list of the Assets section does, so that its
-   assets' table scrolls only when the window is narrower than it; the form of its details keeps
-   its fields as wide as in a card of the page's measure. */
-.page.customer-page { max-width: none; }
-.customer-page .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
+   assets' table scrolls only when the window is narrower than it, and so does a requester's, for
+   their tickets; the form of their details keeps its fields as wide as in a card of the page's
+   measure. */
+.page:is(.customer-page, .requester-page) { max-width: none; }
+:is(.customer-page, .requester-page) .card > form.stacked { max-width: calc(var(--page-measure) - 2rem - 2px); }
+/* A requester's page: whom to merge, by name and address, is a long choice, which keeps to its card
+   in a narrow window; the button that moves them starts where those of the cards beside it do, and
+   the form keeps to the page's measure where its card, the only one there, takes the whole width.
+   The row of what is done rarely takes no room for an agent who can do none of it. */
+.requester-page .inline-form label { min-width: 0; }
+.requester-page .inline-form select { max-width: 100%; }
+.requester-page .move-foot { justify-content: flex-start; }
+.requester-page .card > .move { max-width: calc(var(--page-measure) - 2rem - 2px); }
+.requester-page > .card-columns:empty { display: none; }
 /* The parts of a customer's page, one for each tab: all are kept while the page is open, so
    that what is typed in one is still there after a look at another, and only the tab's own is
    shown. A part is laid out as the page is; one not shown takes no room and no focus, which the
@@ -1479,7 +1486,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .customer-part[hidden] { display: none; }
 /* Two columns of cards, each card as tall as what it holds; one column where two would be narrower
    than a card reads well. A customer's page, the Details tab, with more cards in a column, and the
-   SLA tab; the installation's settings under the SLAs. */
+   SLA tab; a requester's page; the installation's settings under the SLAs. */
 .card-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
 .card-columns > div { display: grid; gap: 0.9rem; min-width: 0; }
 /* A choice with its Save beside it: a customer's SLA, the customer access new agents get. */
@@ -1498,9 +1505,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .data.slas .coverage { min-width: 13rem; }
 .data.slas .times { width: 29rem; min-width: 17rem; }
 .country-time-zone > label > :is(input, select) { width: 100%; max-width: 20rem; }
-/* A mail domain, or a filter of the queue, as a removable pill: the cross that removes it is a round
-   button at the pill's end, quiet until the pointer or the keyboard is on it, then in the danger
-   colour; it is named by its label, so the cross is not what says it. */
+/* A mail domain, an address, or a filter of the queue, as a removable pill: the cross that removes
+   it is a round button at the pill's end, quiet until the pointer or the keyboard is on it, then in
+   the danger colour; it is named by its label, so the cross is not what says it. */
 .chips.cross-pills li { align-items: center; gap: 0.5rem; padding-right: 0.25rem; }
 .chips.cross-pills li:not(:has(button)) { padding-right: 0.75rem; }
 .chips.cross-pills button { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.0667rem; line-height: 1; }
