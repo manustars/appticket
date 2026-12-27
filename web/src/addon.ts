@@ -29,17 +29,6 @@ export function inLanguage(texts: Readonly<Record<string, string>>, locale: stri
   return given(locale) ?? given('en') ?? Object.keys(texts).map(given).find((r) => r !== null) ?? null
 }
 
-/**
- * Why an asset has a problem or a warning: the entry of the first of its add-ons, its source then
- * those linked to it, that gives it that state in their reads of all their assets; null for any
- * other asset state.
- */
-export function whyOf(a: AssetWithState): AssetWithState['state_by_addon'][number] | null {
-  const state = a.state
-  if (state !== 'problem' && state !== 'warning') return null
-  return a.state_by_addon.find((e) => e.state === state) ?? null
-}
-
 type Entry = Pick<AssetWithState['state_by_addon'][number], 'state' | 'summary'>
 
 /** What one add-on says of an asset in a line. */

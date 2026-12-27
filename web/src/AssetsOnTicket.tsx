@@ -337,7 +337,7 @@ function OtherTickets({ assetId, ticketNumber, onSignedOut }: {
   const tickets = useLoad(load, onSignedOut)
   usePoll(tickets.reload, refreshMs)
   return (
-    <AssetTickets assetId={assetId} tickets={tickets} level={4}
+    <AssetTickets assetId={assetId} tickets={tickets} onTicket
       title={t('ticketAssets.otherTickets')} empty={t('ticketAssets.noOtherTickets')} />
   )
 }

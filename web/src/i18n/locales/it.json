@@ -533,6 +533,7 @@
   "asset.noAddons": "Nessun add-on lo fornisce o è collegato a esso.",
   "asset.retiredOn": "Dismesso il {date}",
   "asset.retiredHint": "Un asset dismesso è in sola lettura: ai suoi add-on non si chiede nulla e non offre accesso remoto.",
+  "asset.retireHint": "Un asset dismesso resta sui ticket che vi fanno riferimento, ma nessun ticket o servizio può più collegarlo.",
   "asset.source": "Origine",
   "asset.linked": "Collegato",
   "asset.unavailable": "Dettagli in tempo reale non disponibili",

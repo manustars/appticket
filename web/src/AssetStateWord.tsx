@@ -1,5 +1,5 @@
-// An asset's state in a word, and what one add-on says of it, in the asset list and on a ticket's
-// assets.
+// An asset's state in a word, and what one add-on says of it, in the asset list, on the asset's page
+// and on a ticket's assets.
 import type { AssetWithState } from './api/client'
 import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
@@ -23,6 +23,16 @@ export function AssetStateWord({ asset: a, named = false }: { asset: AssetWithSt
       {t(`assetState.${a.state}`)}
     </AssetStateMark>
   )
+}
+
+/**
+ * What an add-on answered of an asset in the read of the states of all its assets: its state and
+ * why, or that it did not answer in time.
+ */
+export function AddonEntry({ entry }: { entry: AssetWithState['state_by_addon'][number] }) {
+  const { t } = useI18n()
+  if (entry.state === 'no_answer') return <AssetStateMark state="no_answer">{t('assetList.addonNoAnswer')}</AssetStateMark>
+  return <AddonSaying state={entry.state} summary={entry.summary} />
 }
 
 /**

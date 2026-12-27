@@ -1,22 +1,20 @@
 // An asset's remote sessions and refused attempts on its page (ADR 0014): every agent with access
 // to its customer reads them, whatever the role allows, 20 at a time, the most recent first.
-import { useId } from 'react'
 import { addonName } from './addon'
 import type { AssetRemoteSession } from './api/client'
+import { Card } from './Card'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { remoteSessionEnd } from './remoteSession'
 import { ticketHref } from './route'
 import { remoteSessionsPage, type AssetRemoteSessionsList } from './useAssetRemoteSessions'
 
-/** The panel of the asset's remote sessions, each with how it went, and Show 20 more. */
+/** The card of the asset's remote sessions, each with how it went, and Show 20 more. */
 export function AssetRemoteSessions({ list }: { list: AssetRemoteSessionsList }) {
   const { t } = useI18n()
-  const id = useId()
   const { read } = list
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('remoteSessions.title')}</h2>
+    <Card title={t('remoteSessions.title')}>
       <Problem error={list.error} />
       {read?.entries.length === 0 && <p className="empty">{t('asset.noRemoteSessions')}</p>}
       {read && read.entries.length > 0 && (
@@ -29,7 +27,7 @@ export function AssetRemoteSessions({ list }: { list: AssetRemoteSessionsList })
           {t('asset.moreRemoteSessions', { count: remoteSessionsPage })}
         </button>
       )}
-    </section>
+    </Card>
   )
 }
 

@@ -524,6 +524,7 @@
   "asset.noAddons": "No add-on supplies it or is linked to it.",
   "asset.retiredOn": "Retired on {date}",
   "asset.retiredHint": "A retired asset is read-only: its add-ons are not asked about it, and it offers no remote access.",
+  "asset.retireHint": "A retired asset stays on the tickets that refer to it, but no ticket or service can link it any more.",
   "asset.source": "Source",
   "asset.linked": "Linked",
   "asset.unavailable": "Live details unavailable",
