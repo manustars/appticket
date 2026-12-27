@@ -52,6 +52,29 @@ async fn a_ticket_opened_by_hand_has_the_priority_given(db: PgPool) {
     }
 }
 
+/// A customer outside the agent's customer access is not found before the role is looked at: the
+/// answer is that for a customer that does not exist, whatever priority is asked for.
+#[sqlx::test]
+async fn a_customer_outside_the_access_is_not_found_whatever_the_priority(db: PgPool) {
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    let limited = agent_with(
+        &db,
+        "olivia@northgate.test",
+        &[Permission::OpenTickets],
+        &CustomerAccess::Only(vec![brightfield]),
+    )
+    .await;
+
+    let mut refusals = vec![];
+    for customer in [oakmont, Uuid::new_v4()] {
+        let body = with_priority(customer, json!("high"));
+        refusals.push(limited.call("POST", "/api/tickets", body).await);
+    }
+    assert_eq!(refusals[0].0, StatusCode::NOT_FOUND, "{}", refusals[0].1);
+    assert_eq!(refusals[0], refusals[1]);
+}
+
 /// Setting a priority is working on tickets (ADR 0007), as it is afterwards: an agent whose role
 /// allows opening them and no more is refused another than normal, which is what a ticket has
 /// without asking. Nothing is left of a ticket refused, not even the requester it would have

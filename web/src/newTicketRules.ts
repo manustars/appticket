@@ -3,6 +3,7 @@
 // queue lists the ticket once it is opened.
 import type { CustomerEntry, Priority } from './api/client'
 import { allStates, defaultFilters, type TicketFilters } from './route'
+import { chainTo, type PickableTopic } from './topicTree'
 
 export interface AssetChoice {
   id: string
@@ -91,20 +92,23 @@ export function forCustomer(now: NewTicketFields, start: NewTicketFields, custom
 /**
  * The filters with which the queue lists a ticket just opened by hand, which is open and assigned to
  * nobody: `filters` itself when it does already, else without those that leave the ticket out or
- * that may, as only the core knows which words and sites are the ticket's.
+ * that may, as only the core knows which words and sites are the ticket's. A topic shows the tickets
+ * of those under it too, by the `topics` as they are read; null while they are not.
  */
 export function queueShowing(filters: TicketFilters, ticket: {
   customer: string
   topic: string | null
   assets: readonly string[]
-}): TicketFilters {
+}, topics: readonly PickableTopic[] | null): TicketFilters {
   const { states, assignee, customer, topic, asset } = filters
+  const showsTopic = topic === ticket.topic
+    || (topics !== null && ticket.topic !== null && chainTo(topics, ticket.topic)?.some(({ id }) => id === topic))
   const next: TicketFilters = {
     ...defaultFilters,
     states: states.includes('open') ? states : allStates.filter((state) => state === 'open' || states.includes(state)),
     assignee: assignee === 'none' ? assignee : '',
     customer: customer === ticket.customer ? customer : '',
-    topic: topic === ticket.topic ? topic : '',
+    topic: showsTopic ? topic : '',
     asset: ticket.assets.includes(asset) ? asset : '',
   }
   const same = (Object.keys(next) as (keyof TicketFilters)[]).every((name) => next[name] === filters[name])

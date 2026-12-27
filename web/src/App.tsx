@@ -33,6 +33,7 @@ import { Inbox } from './Inbox'
 import { isNarrow } from './narrow'
 import { PageHeadSlot } from './pageHeadSlot'
 import {
+  assetHref,
   defaultFilters,
   go,
   newTicketHref,
@@ -312,30 +313,28 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const adding = route.view === 'newTicket'
   const onTicket = adding ? behind : route.view === 'ticket' ? route.number : null
   if (onTicket !== behind) setBehind(onTicket)
-  // Whether the address before the panel's is the page it was asked from: closing it then goes back
-  // there, where the browser's Back would go. Not for a panel reached by a link or a reload.
-  const cameFrom = useRef(false)
-  useEffect(() => {
-    if (adding) return () => { cameFrom.current = false }
-  }, [adding])
   // The asset whose page asked for the panel, until the agent goes elsewhere: back there the keyboard
   // is again on the button that asked.
   const [askedFrom, setAskedFrom] = useState<string | null>(null)
   if (askedFrom !== null && !adding && !(route.view === 'asset' && route.id === askedFrom)) setAskedFrom(null)
+  // An entry of the history that comes right after the page the panel was asked from says so: closing
+  // it goes back there, where the browser's Back would go. The others, a link's or the one the panel
+  // is put back with when the agent chose to stay on it (holdAddress), do not.
+  const askedHere = () => window.history.replaceState({ askedHere: true }, '')
   const askNewTicket = () => {
-    // From a page that is not the bench, closing it leaves on the bench.
-    cameFrom.current = onList || route.view === 'ticket'
     // A customer picked in the filter is the likely one for the new ticket.
     go(newTicketHref({ customer: filters.customer }))
+    // From a page that is not the bench, closing it leaves on the bench.
+    if (onList || route.view === 'ticket') askedHere()
   }
   const askNewTicketOn = (asset: string) => {
-    cameFrom.current = true
     setAskedFrom(asset)
     go(newTicketHref({ asset }))
+    askedHere()
   }
   const closeNewTicket = () => {
-    if (cameFrom.current) window.history.back()
-    else replace(behind === null ? listHref : ticketHref(behind))
+    if (window.history.state?.askedHere) window.history.back()
+    else replace(askedFrom !== null ? assetHref(askedFrom) : behind !== null ? ticketHref(behind) : listHref)
   }
   const [find, setFind] = useState<FindOpen>(null)
   // Where the panel that finds things leads, and J and K where the queue is not shown: the page's

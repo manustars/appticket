@@ -458,18 +458,18 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .ticket-panel form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ticket-panel .fields { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; gap: 0.8rem; padding: 1rem 1.2rem 1.2rem; overflow-y: auto; overscroll-behavior: contain; }
 .ticket-panel .fields > * { min-width: 0; }
-.ticket-panel :is(label, .topic-field) { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
+.ticket-panel :is(label, .choice) { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
 .ticket-panel :is(input, select, textarea) { width: 100%; min-width: 0; margin: 0; color: var(--text); }
 .ticket-panel :is(.notice, .error, .empty, .taken-off) { margin: 0; overflow-wrap: anywhere; }
 .ticket-panel .dialog-content > :is(.notice, .empty) { margin: 1.2rem; }
 .ticket-panel .hint { margin-top: 0.3rem; }
-/* In the page from the start, for screen readers to say it when it comes. */
-.ticket-panel .taken-off:empty { display: none; }
+/* In the page from the start, as the loading line, for screen readers to say it when it comes. */
+.ticket-panel .taken-off:empty { position: absolute; }
 .ticket-panel .side-by-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8rem; align-items: start; }
 .ticket-panel footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; padding: 0.7rem 1.2rem; border-top: 1px solid var(--line); }
 .ticket-panel footer .error { flex: 1 1 100%; }
 @media (width < 600px) {
-  .dialog.ticket-panel { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .dialog.ticket-panel { width: 100%; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
   .ticket-panel .side-by-side { grid-template-columns: minmax(0, 1fr); }
 }
 /* Where the keyboard starts on a page a command led to (App.tsx): no control, so without a ring. */

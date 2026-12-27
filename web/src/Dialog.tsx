@@ -41,7 +41,7 @@ export function Dialog({ label, className = '', onClose, fallback, children }: P
   const box = useRef<HTMLDialogElement>(null)
   const warnings = useRef<HTMLDivElement>(null)
   /** What had the keyboard last in it. */
-  const last = useRef<HTMLElement | null>(null)
+  const lastFocused = useRef<HTMLElement | null>(null)
 
   // Closed before it leaves the page, which is when the browser gives the focus back.
   useLayoutEffect(() => {
@@ -121,11 +121,11 @@ export function Dialog({ label, className = '', onClose, fallback, children }: P
       onClose={() => {
         const dialog = box.current
         if (dialog?.open || onClose() !== false) return
-        const had = last.current
+        const had = lastFocused.current
         dialog?.showModal()
         had?.focus()
       }}
-      onFocus={(e) => { last.current = e.target }}>
+      onFocus={(e) => { lastFocused.current = e.target }}>
       <div ref={slotted} />
       <div className="dialog-content">{children}</div>
     </dialog>
