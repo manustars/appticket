@@ -103,10 +103,20 @@ export function TicketFilterBar({ filters, choices, onChange, onReset }: {
   }
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
+  // Words changed from elsewhere, as by the cross of their pill, are not undone by those typed just
+  // before: a search still to be sent goes. One this box sent leaves what was typed since.
+  const sent = useRef(filters.q)
+  useEffect(() => {
+    if (sent.current !== filters.q) clearTimeout(timer.current)
+    sent.current = filters.q
+  }, [filters.q])
   const search = useCallback((value: string) => {
     setText(value)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => setFilters({ q: value.trim() }), searchDelay)
+    timer.current = setTimeout(() => {
+      sent.current = value.trim()
+      setFilters({ q: sent.current })
+    }, searchDelay)
   }, [setFilters])
 
   // Retired sites keep the tickets closed at them, so they can be picked too, apart from the others.
@@ -147,6 +157,8 @@ export function TicketFilterBar({ filters, choices, onChange, onReset }: {
         <select value={filters.customer} onChange={(e) => setFilters({ customer: e.target.value, site: '' })}>
           <option value="">{t('filters.allCustomers')}</option>
           <CustomerOptions list={customers} chosen={filters.customer} unknown={t('filters.notFound')} />
+          {/* While its name cannot be read, what is in force is chosen all the same. */}
+          {filters.customer && !customers && <option value={filters.customer}>{valueOf('customer')}</option>}
         </select>
       </label>
       {(filters.customer || filters.site) && (
@@ -160,7 +172,7 @@ export function TicketFilterBar({ filters, choices, onChange, onReset }: {
                 {retiredSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </optgroup>
             )}
-            {!knownSite && sites && <option value={filters.site}>{valueOf('site')}</option>}
+            {!knownSite && <option value={filters.site}>{valueOf('site')}</option>}
           </select>
         </label>
       )}
@@ -169,6 +181,7 @@ export function TicketFilterBar({ filters, choices, onChange, onReset }: {
         <select value={filters.topic} onChange={(e) => setFilters({ topic: e.target.value })}>
           <option value="">{t('filters.allTopics')}</option>
           <TopicOptions list={topics} chosen={filters.topic} unknown={t('filters.notFound')} />
+          {filters.topic && !topics && <option value={filters.topic}>{valueOf('topic')}</option>}
         </select>
       </label>
       <label className="search">

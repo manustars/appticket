@@ -6,7 +6,7 @@ import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import { shortTime } from './dates'
 import { formattingLocale, type Locale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
-import { defaultFilters, notClosed, ticketsHref, type TicketFilters } from './route'
+import { allStates, defaultFilters, notClosed, ticketsHref, type TicketFilters } from './route'
 
 const minute = 60_000
 const hour = 60 * minute
@@ -165,24 +165,39 @@ export function filtersInForce(filters: TicketFilters): FilterInForce[] {
 }
 
 /**
- * What a queue without a ticket says to do next: where to look for each position of the switch, and
- * to remove a filter while some are in force, with where the closed tickets are when they are left
- * out of everyone's.
+ * What a queue without a ticket says to do next, for each position of the switch: where else to
+ * look, or, while a filter other than the state is in force, to remove one, and where the closed
+ * tickets are when they are left out. The state alone is no filter to remove: with every state asked
+ * for there is nothing more to see without it.
  */
 export function emptyWords(filters: TicketFilters, t: I18n['t']): string {
   const unassigned = t('bench.unassigned')
   const everyones = t('bench.everyones')
   // Where the state of the closed tickets is picked.
   const past = { all: t('filters.allStates'), filters: t('bench.filters') }
-  const narrowed = filtersInForce(filters).length > 0
-  if (filters.assignee === 'me') {
-    return narrowed ? t('bench.empty.mineFiltered', { everyones }) : t('bench.empty.mine', { unassigned })
+  const whose = filters.assignee === 'me' ? 'mine' : filters.assignee === 'none' ? 'unassigned' : 'everyones'
+  const inForce = filtersInForce(filters)
+  if (inForce.some(({ name }) => name !== 'states')) {
+    const words = {
+      mine: () => t('bench.empty.mineFiltered', { everyones }),
+      unassigned: () => t('bench.empty.unassignedFiltered', { everyones }),
+      everyones: () => t('bench.empty.filtered'),
+    }[whose]()
+    return filters.states.includes('closed') ? words : `${words} ${t('bench.empty.closedToo', past)}`
   }
-  if (filters.assignee === 'none') {
-    return narrowed ? t('bench.empty.unassignedFiltered', { everyones }) : t('bench.empty.unassigned', { everyones })
+  if (inForce.length === 0) {
+    return {
+      mine: () => t('bench.empty.mine', { unassigned }),
+      unassigned: () => t('bench.empty.unassigned', { everyones }),
+      everyones: () => t('bench.empty.everyones', past),
+    }[whose]()
   }
-  if (!narrowed) return t('bench.empty.everyones', past)
-  return filters.states.includes('closed') ? t('bench.empty.filtered') : t('bench.empty.filteredNotClosed', past)
+  if (filters.states.length < allStates.length) return t('bench.empty.state', { filters: past.filters })
+  return {
+    mine: () => t('bench.empty.mineAll', { unassigned }),
+    unassigned: () => t('bench.empty.unassignedAll', { everyones }),
+    everyones: () => t('bench.empty.everyonesAll'),
+  }[whose]()
 }
 
 /** What the queue and the open ticket's page both know of a ticket's turn. */
