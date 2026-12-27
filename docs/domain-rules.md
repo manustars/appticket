@@ -798,14 +798,7 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   names.
 - An export is made by the core, one row per ticket, under the same rules as the page it comes
   from: the customers of the agent's customer access, and the assignee only for an agent who may
-  see the figures of other agents while figures per agent are on. For anyone else it has no such
-  column, also when they filter on themself.
-- The tickets exported are those opened in the period, each with what became of it since, also after
-  the period, and with its times counted as the page counts them: one from before the core kept changes
-  of state has none, and whether it was reopened, or its priority changed, is said only where it is
-  known. The replies of a ticket resolved are those until its solution.
-- Of a ticket's deadlines an export tells, for the first response and for the solution, the last one
-  that did not end as neither met nor missed, while the share of deadlines met counts every one.
+  see the figures of other agents while figures per agent are on.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for one customer has only that customer's SLA, times and volumes, and no agent's name,
   whatever is turned on.

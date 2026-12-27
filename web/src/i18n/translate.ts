@@ -1,6 +1,6 @@
 // Turns a catalog and a locale into the functions components use.
 import { createElement, Fragment, type ReactNode } from 'react'
-import { notFromOwnPages, Refused } from '../api/client'
+import { BrokenOff, notFromOwnPages, Refused } from '../api/client'
 import type { Key, Plural, RichVars, Vars } from './catalog'
 import { formattingLocale, type Loaded, type Locale } from './locale'
 
@@ -52,6 +52,8 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   unknown_time_zone: 'error.unknownTimeZone',
   share_to_respect_out_of_range: 'error.shareToRespectOutOfRange',
   at_risk_out_of_range: 'error.atRiskOutOfRange',
+  // The statistics export.
+  too_many_exports: 'error.tooManyExports',
 }
 
 // A tag with what it wraps, or a placeholder.
@@ -110,6 +112,7 @@ export function createI18n({ locale, catalog }: Loaded, setLocale: (locale: Loca
     formatTime: (iso) => dates.format(new Date(iso)),
     formatNumber: (n) => numbers.format(n),
     errorText: (error) => {
+      if (error instanceof BrokenOff) return catalog['error.brokenOff']
       if (!(error instanceof Refused)) return catalog['error.unreachable']
       // Any change can be refused so.
       if (notFromOwnPages(error)) return catalog['error.notFromOwnPages']

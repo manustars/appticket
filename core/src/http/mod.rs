@@ -40,6 +40,7 @@ mod catalog;
 mod client_address;
 mod customers;
 mod directory;
+pub mod exports;
 mod figures_per_agent;
 mod identity_provider;
 mod imports;
@@ -371,6 +372,8 @@ pub struct AppState {
     /// Work a request leaves running once it has answered, such as sending a sign-in link, so
     /// that how long the answer takes says nothing of it; tests wait for it here.
     pub after_answer: tokio_util::task::TaskTracker,
+    /// The turns that the files agents export take.
+    pub exports: exports::Exports,
 }
 
 #[cfg(test)]
@@ -395,6 +398,7 @@ impl AppState {
                 crate::testing::sender(),
             )),
             after_answer: tokio_util::task::TaskTracker::new(),
+            exports: Default::default(),
         }
     }
 
@@ -569,6 +573,8 @@ pub enum ApiError {
     SignInLinksUnavailable,
     /// A sign-in link asked for while the e-mail link is off: the same answer for every address.
     SignInLinksOff,
+    /// An export whose turn did not come: others are being made, or read.
+    TooManyExports,
     Internal(anyhow::Error),
 }
 
@@ -634,6 +640,14 @@ impl IntoResponse for ApiError {
                     "too many sign-ins through the identity provider are under way from this \
                      address: try again later"
                         .to_owned(),
+                )
+            }
+            ApiError::TooManyExports => {
+                retry_after = Some(60);
+                code = Some(ProblemCode::TooManyExports);
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "other exports are being made: try again in a minute".to_owned(),
                 )
             }
             ApiError::LocalSignInOff => {
@@ -838,6 +852,8 @@ pub enum ProblemCode {
     SignInLinksUnavailable,
     /// A sign-in link to the portal asked for while the e-mail link is off.
     SignInLinksOff,
+    /// An export asked for while others are being made, or read, whose turn did not come in time.
+    TooManyExports,
 }
 
 /// The header with which the UI says that a request is one it makes on its own, such as a

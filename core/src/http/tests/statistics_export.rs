@@ -4,16 +4,25 @@
 //!
 //! The help desk is in Rome, an hour ahead of UTC until 29 March 2026, two after it: 2 March is a Monday.
 
-use axum::http::{HeaderMap, StatusCode, header};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::response::Response;
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::ticket_origin::opened;
-use super::{ADA, Client, agent_with};
+use super::{ADA, Client, addon, agent_with};
+use crate::addons::{TICKETS_READ, TICKETS_WRITE};
 use crate::customer_access::CustomerAccess;
+use crate::http::exports::{Exports, Limits};
+use crate::http::router;
 use crate::testing;
 
 pub(super) const EXPORT: &str = "/api/statistics/export";
@@ -223,9 +232,178 @@ async fn the_times_are_those_of_the_page(db: PgPool) {
     }
 }
 
+/// The times of a ticket count in the hours of its customer's SLA, not in the default one's, and by the
+/// clock for a priority its SLA counts at all hours. From Tuesday at 17:00 to Wednesday at 9:00 there are
+/// an hour and a half in the default SLA's, four in Oakmont's own and sixteen by the clock.
+#[sqlx::test]
+async fn the_times_count_in_the_hours_of_the_ticket_s_own_sla(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let admin = desk.admin().await;
+    let mut content = office_hours();
+    content["times"]["urgent"]["at_all_hours"] = json!(true);
+    make(&admin, "Standard", content.clone()).await;
+    content["coverage"] = json!([
+        {"day": "tuesday", "opens": "08:00", "closes": "20:00"},
+        {"day": "wednesday", "opens": "08:00", "closes": "20:00"},
+    ]);
+    let long = make(&admin, "Long", content).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let choice = json!({"choice": "named", "sla_id": long});
+    desk.puts(&format!("/api/customers/{oakmont}/sla"), choice)
+        .await;
+    testing::requester(&desk.db, desk.brightfield, ADA).await;
+    let otto = "otto@oakmont.test";
+    testing::requester(&desk.db, oakmont, otto).await;
+    let written = "2026-03-03T16:00:00Z";
+    for (from, priority) in [(ADA, "normal"), (otto, "normal"), (ADA, "urgent")] {
+        let number = desk.writes(from, written).await;
+        if priority != "normal" {
+            desk.gives(number, priority, written).await;
+        }
+        desk.replies(number, "resolved", "2026-03-04T08:00:00Z")
+            .await;
+    }
+    let file = desk.export(MARCH).await;
+    let cells = ["first_response_hours", "solution_hours"];
+    assert_eq!(
+        file.rows(&cells),
+        ["1.5000 1.5000", "4.0000 4.0000", "16.0000 16.0000"]
+    );
+}
+
+/// A reply to several key requesters is one. A ticket moved is told under the customer it has now, with
+/// the deadline that started again there, and one an add-on opened has no deadline and no first response.
+#[sqlx::test]
+async fn a_ticket_has_one_row_however_it_came_and_went(db: PgPool) {
+    let desk = super::statistics_sla::desk(db).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let to_keys = desk.opens(desk.brightfield, "2026-03-04T08:00:00Z").await;
+    for name in ["kim@brightfield.test", "noor@brightfield.test"] {
+        let key = testing::requester(&desk.db, desk.brightfield, name).await;
+        crate::key_requesters::mark(&desk.db, key, None)
+            .await
+            .unwrap();
+    }
+    desk.replies(to_keys, "open", "2026-03-04T09:00:00Z").await;
+    let moved = desk.opens(desk.brightfield, "2026-03-04T10:00:00Z").await;
+    desk.at("2026-03-04T11:00:00Z");
+    let admin = desk.admin().await;
+    let to_oakmont = json!({"customer_id": oakmont, "requester": "remove"});
+    let uri = format!("/api/tickets/{moved}/customer");
+    admin.does("PUT", &uri, to_oakmont, StatusCode::OK).await;
+    let watchtower = addon(
+        &desk.db,
+        &admin,
+        "watchtower",
+        &[TICKETS_READ, TICKETS_WRITE],
+    );
+    let watchtower = watchtower.await.in_state(desk.state.clone());
+    let body = json!({"customer_id": oakmont, "title": "Disk full"});
+    let by_addon = opened(&watchtower, "/api/addon/tickets", body).await;
+    let cells = [
+        "number",
+        "customer",
+        "origin",
+        "first_response_sla_hours",
+        "solution_due_at",
+        "replies",
+    ];
+    assert_eq!(
+        desk.export(MARCH).await.rows(&cells),
+        [
+            format!("{to_keys} Brightfield agent  2026-03-05T09:00:00+01:00 1"),
+            format!("{moved} Oakmont agent  2026-03-05T12:00:00+01:00 0"),
+            format!("{by_addon} Oakmont addon   0"),
+        ]
+    );
+}
+
+/// Of a ticket that has moved the file says no more than the ticket itself does to an agent limited to the
+/// customer it has now: a deadline it had before is told only when it was met or missed, by its due
+/// instant and how it ended, and never with the time the other customer's SLA gave.
+#[sqlx::test]
+async fn a_ticket_that_moved_keeps_the_sla_it_had_to_itself(db: PgPool) {
+    let desk = super::statistics_sla::desk(db).await;
+    let admin = desk.admin().await;
+    let sla = async |name: &str, hours: i64| {
+        let mut content = office_hours();
+        content["times"]["normal"]["solution"] = json!({"amount": hours, "unit": "hours"});
+        make(&admin, name, content).await
+    };
+    let (seventeen, eleven) = (sla("Seventeen", 17).await, sla("Eleven", 11).await);
+    let has = async |customer: Uuid, choice: Value| {
+        let uri = format!("/api/customers/{customer}/sla");
+        desk.puts(&uri, choice).await;
+    };
+    let named = |id| json!({"choice": "named", "sla_id": id});
+    let (oakmont, harbor) = (
+        testing::customer(&desk.db, "Oakmont").await,
+        testing::customer(&desk.db, "Harbor").await,
+    );
+    has(desk.brightfield, named(seventeen)).await;
+    has(oakmont, json!({"choice": "none"})).await;
+    has(harbor, named(eleven)).await;
+    let mut numbers = Vec::new();
+    for to in [oakmont, harbor] {
+        // Moved in time, after its deadline, and once resolved in time.
+        for (state, moves_at) in [
+            ("open", "2026-03-02T11:00:00Z"),
+            ("open", "2026-03-12T11:00:00Z"),
+            ("resolved", "2026-03-12T12:00:00Z"),
+        ] {
+            let number = desk.opens(desk.brightfield, "2026-03-02T09:00:00Z").await;
+            if state == "resolved" {
+                desk.moves(number, &[(state, "2026-03-02T10:00:00Z")]).await;
+            }
+            desk.at(moves_at);
+            let body = json!({"customer_id": to, "requester": "remove"});
+            let uri = format!("/api/tickets/{number}/customer");
+            desk.admin()
+                .await
+                .does("PUT", &uri, body, StatusCode::OK)
+                .await;
+            // The deadline of an open one ends as neither again, under the SLA it has now.
+            if moves_at == "2026-03-02T11:00:00Z" {
+                desk.moves(number, &[("closed", "2026-03-02T12:00:00Z")])
+                    .await;
+            }
+            numbers.push(number);
+        }
+    }
+    let limited = CustomerAccess::Only(vec![oakmont, harbor]);
+    agent_with(&desk.db, "lena@northgate.test", &[], &limited).await;
+    let lena = desk.signed_in("lena@northgate.test").await;
+    let file = File::of(&lena, MARCH).await;
+    assert_eq!(file.column("number").len(), numbers.len());
+    let given = file.column("solution_sla_hours");
+    assert_eq!(given, ["", "", "", "11.0000", "11.0000", ""]);
+    let told = file.rows(&["solution_due_at", "solution_outcome"]);
+    assert_eq!(told[0], " ");
+    assert!(told[3].ends_with("+01:00 neither"), "{told:?}");
+    for (at, outcome) in [(1, "missed"), (2, "met"), (4, ""), (5, "met")] {
+        // As the ticket answers it to the same agent.
+        let ticket = lena.get(&format!("/api/tickets/{}", numbers[at])).await;
+        let last = ticket["deadlines"].as_array().unwrap().last().unwrap();
+        let state = last["state"].as_str().unwrap();
+        assert_eq!(
+            state,
+            if outcome.is_empty() {
+                "running"
+            } else {
+                outcome
+            }
+        );
+        let zone = time::macros::offset!(+1);
+        let format = &time::format_description::well_known::Rfc3339;
+        let due = time::OffsetDateTime::parse(last["due_at"].as_str().unwrap(), format).unwrap();
+        let due = due.to_offset(zone).format(format).unwrap();
+        assert_eq!(told[at], format!("{due} {outcome}"));
+    }
+}
+
 /// Of several deadlines of a kind the file tells the last one that did not end as neither met nor
-/// missed: its time, its due instant and how it ended. One past due that has not ended is missed, as on
-/// the page; one that still has time, or stopped, has no outcome yet.
+/// missed, or else the last: its time, its due instant and how it ended. One past due that has not ended
+/// is missed, as on the page; one that still has time, or stopped, has no outcome yet.
 #[sqlx::test]
 async fn a_ticket_is_told_with_the_last_of_its_deadlines(db: PgPool) {
     let desk = super::statistics_sla::desk(db).await;
@@ -259,7 +437,7 @@ async fn a_ticket_is_told_with_the_last_of_its_deadlines(db: PgPool) {
         [
             "4.0000 2026-03-03T15:00:00+01:00 met",
             "4.0000 2026-03-02T16:00:00+01:00 missed",
-            "  ",
+            "24.0000 2026-03-06T11:00:00+01:00 neither",
             "24.0000 2026-03-09T10:00:00+01:00 missed",
             "24.0000  ",
             "24.0000 2026-03-10T10:30:00+01:00 ",
@@ -370,7 +548,8 @@ async fn without_an_sla_the_times_are_by_the_clock(db: PgPool) {
 }
 
 /// What people and other systems name is written as text where a spreadsheet would run it: the title,
-/// the customer, the topic, the asset and the assignee.
+/// the customer, the topic, the asset and the assignee. So too inside a text, after whatever the
+/// spreadsheet may split cells on instead of the file's semicolons.
 #[sqlx::test]
 async fn a_cell_that_would_be_a_formula_is_text(db: PgPool) {
     let desk = Desk::new(db).await;
@@ -385,10 +564,17 @@ async fn a_cell_that_would_be_a_formula_is_text(db: PgPool) {
     let customer = testing::customer(&desk.db, "+Oakmont").await;
     let asset = testing::asset(&desk.db, customer, "Printer", "-PRN-1").await;
     let topic = desk.topic(None, "=Badges", "=Badge").await;
-    for (day, title) in ["=1+1", "+39 555 0100", "-5", "@SUM(A1)", "5 - 3 = 2"]
-        .iter()
-        .enumerate()
-    {
+    let titles = [
+        "=1+1",
+        "+39 555 0100",
+        "-5",
+        "@SUM(A1)",
+        "5 - 3 = 2",
+        "Hall,=1+1",
+        "Hall; \"+1",
+        "Hall\t-1\n@SUM(A1)",
+    ];
+    for (day, title) in titles.iter().enumerate() {
         let body = json!({"customer_id": customer, "title": title, "topic_id": topic,
                           "asset_ids": [asset]});
         let instant = format!("2026-03-0{}T10:00:00Z", day + 2);
@@ -399,7 +585,16 @@ async fn a_cell_that_would_be_a_formula_is_text(db: PgPool) {
     let file = File::of(&admin, MARCH).await;
     assert_eq!(
         file.column("title"),
-        ["'=1+1", "'+39 555 0100", "'-5", "'@SUM(A1)", "5 - 3 = 2"]
+        [
+            "'=1+1",
+            "'+39 555 0100",
+            "'-5",
+            "'@SUM(A1)",
+            "5 - 3 = 2",
+            "Hall,'=1+1",
+            "Hall; \"'+1",
+            "Hall\t'-1\n'@SUM(A1)",
+        ]
     );
     let cells = ["customer", "topic", "asset", "assignee"];
     assert_eq!(file.rows(&cells)[0], "'+Oakmont '=Badges '-PRN-1 '@Marco");
@@ -481,4 +676,202 @@ async fn what_cannot_be_written_is_refused_with_a_sentence(db: PgPool) {
         refused("language=xx").await,
         (StatusCode::BAD_REQUEST, json!({"error": why}))
     );
+}
+
+/// A desk with a file of many pieces, whose exports take turns under these limits.
+async fn desk_with(db: PgPool, limits: Limits) -> Desk {
+    let mut desk = Desk::new(db).await;
+    desk.state.exports = Exports::with(limits);
+    sqlx::query(
+        "INSERT INTO tickets (id, customer_id, title, origin, created_at)
+         VALUES (gen_random_uuid(), $1, repeat('VPN down ', 100000), 'agent', '2026-03-02T10:00:00Z')",
+    )
+    .bind(desk.brightfield)
+    .execute(&desk.db)
+    .await
+    .unwrap();
+    desk
+}
+
+impl Desk {
+    /// The answer to an export, of which nothing is read yet.
+    async fn starts_an_export(&self) -> Response {
+        let admin = self.admin().await;
+        let request = Request::get(format!("{EXPORT}?{MARCH}"))
+            .header(header::COOKIE, &admin.cookie)
+            .extension(super::connection_from("192.0.2.1"))
+            .body(Body::empty())
+            .unwrap();
+        router(self.state.clone()).oneshot(request).await.unwrap()
+    }
+
+    /// An export whose turn comes, though not at once.
+    async fn exports_before_long(&self) {
+        for _ in 0..500 {
+            if self.starts_an_export().await.status() == StatusCode::OK {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the turn of an export never came");
+    }
+}
+
+/// So many exports are made or read at once: another waits for its turn, and is told to try again when it
+/// does not come. The turn of one is over when its reader goes away.
+#[sqlx::test]
+async fn exports_take_turns(db: PgPool) {
+    let long = Duration::from_secs(600);
+    let limits = Limits {
+        at_once: 2,
+        wait: Duration::ZERO,
+        made: long,
+        stalled: long,
+        whole: long,
+    };
+    let desk = desk_with(db, limits).await;
+    let (one, other) = (desk.starts_an_export().await, desk.starts_an_export().await);
+    assert_eq!(
+        (one.status(), other.status()),
+        (StatusCode::OK, StatusCode::OK)
+    );
+    let uri = format!("{EXPORT}?{MARCH}");
+    let (status, headers, answer) = desk
+        .admin()
+        .await
+        .call_with_headers("GET", &uri, None)
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let why = "Other exports are being made: try again in a minute.";
+    assert_eq!(answer, json!({"error": why, "code": "too_many_exports"}));
+    assert_eq!(headers[header::RETRY_AFTER], "60");
+    drop(other);
+    desk.exports_before_long().await;
+    // The one still read is whole.
+    let length: usize = one.headers()[header::CONTENT_LENGTH]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(length > 900_000);
+    let bytes = one.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(bytes.len(), length);
+}
+
+/// A reader who takes nothing of the file, or takes too long over it, gives the turn up to the others,
+/// and what they then read ends in an error.
+#[sqlx::test]
+async fn a_reader_that_stalls_gives_its_turn_up(db: PgPool) {
+    let (short, long) = (Duration::from_millis(20), Duration::from_secs(600));
+    let limits = |stalled, whole| Limits {
+        at_once: 1,
+        wait: Duration::ZERO,
+        made: long,
+        stalled,
+        whole,
+    };
+    let mut desk = desk_with(db, limits(short, long)).await;
+    for limits in [limits(short, long), limits(long, short)] {
+        desk.state.exports = Exports::with(limits);
+        let stalled = desk.starts_an_export().await;
+        assert_eq!(stalled.status(), StatusCode::OK);
+        desk.exports_before_long().await;
+        assert!(stalled.into_body().collect().await.is_err());
+    }
+}
+
+/// The database gives up a query that takes too long, the agent is told so, and the turn goes to another.
+#[sqlx::test]
+async fn a_file_that_takes_too_long_is_given_up(db: PgPool) {
+    let long = Duration::from_secs(600);
+    let limits = Limits {
+        at_once: 1,
+        wait: Duration::ZERO,
+        made: Duration::from_secs(2),
+        stalled: long,
+        whole: long,
+    };
+    let desk = desk_with(db, limits).await;
+    let mut holder = desk.db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ticket_deadlines IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let given_up = desk.starts_an_export().await;
+    assert_eq!(given_up.status(), StatusCode::CONFLICT);
+    let answer = given_up.into_body().collect().await.unwrap().to_bytes();
+    let why = "The file took longer to make than the help desk waits for one: try again, with a shorter \
+               period or a filter.";
+    let answer: Value = serde_json::from_slice(&answer).unwrap();
+    assert_eq!(answer, json!({"error": why}));
+    // By the database, before the core stopped waiting for it.
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(&desk.db)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0);
+    holder.rollback().await.unwrap();
+    // The limit was of that transaction alone.
+    let limits: Vec<String> = sqlx::query_scalar("SHOW statement_timeout")
+        .fetch_all(&desk.db)
+        .await
+        .unwrap();
+    assert_eq!(limits, ["0"]);
+    desk.exports_before_long().await;
+}
+
+/// A reader who goes away while the file is being made leaves its turn taken until the database has
+/// answered, or the reads nobody waits for would add up; one who goes away while waiting for a turn
+/// leaves nothing behind.
+#[sqlx::test]
+async fn a_turn_lasts_as_long_as_the_read(db: PgPool) {
+    let long = Duration::from_secs(600);
+    let limits = |wait| Limits {
+        at_once: 1,
+        wait,
+        made: long,
+        stalled: long,
+        whole: long,
+    };
+    let mut desk = desk_with(db, limits(Duration::ZERO)).await;
+    let mut holder = desk.db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ticket_deadlines IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let the_read_waits = async || {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(&desk.db)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = desk.starts_an_export() => panic!("nothing can be read yet"),
+        () = the_read_waits() => {}
+    }
+    // Were it given a turn, it would wait for the lock.
+    let refused = tokio::time::timeout(Duration::from_secs(10), desk.starts_an_export()).await;
+    let refused = refused.expect("no turn is free").status();
+    assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
+    holder.rollback().await.unwrap();
+    desk.exports_before_long().await;
+
+    desk.state.exports = Exports::with(limits(long));
+    let read = desk.starts_an_export().await;
+    let waits = tokio::time::timeout(Duration::from_millis(200), desk.starts_an_export()).await;
+    assert!(waits.is_err());
+    drop(read);
+    assert_eq!(desk.starts_an_export().await.status(), StatusCode::OK);
 }

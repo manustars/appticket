@@ -70,16 +70,15 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   const agents = useLoad<StatisticsAgent[]>(loadAgents, onSignedOut)
   // The file is of the period and the filters of the address, as the figures will be once they are read.
   const exporting = useAction(onSignedOut)
-  const [exported, setExported] = useState(filters)
-  const exportFile = () => {
-    setExported(filters)
-    void exporting.run(async () => {
-      const file = await statisticsExport(statisticsQuery(filters), locale)
-      download(file.name, file.content)
-    })
-  }
-  // Where the figures fail for the same reason, the page says it under the filters.
-  const alreadySaid = answer.error !== null && errorText(answer.error) === errorText(exporting.error)
+  const asked = JSON.stringify(statisticsQuery(filters))
+  // A failure is told whatever the page shows when it comes, and goes once the agent then asks for
+  // something else; another tab asks for the same.
+  const [failure, setFailure] = useState<{ error: unknown; asked: string } | null>(null)
+  if (exporting.error !== (failure?.error ?? null)) setFailure(exporting.error === null ? null : { error: exporting.error, asked })
+  const exportFile = () => void exporting.run(async () => {
+    const file = await statisticsExport(statisticsQuery(filters), locale)
+    download(file.name, file.content)
+  })
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const notFound = t('filters.notFound')
@@ -106,8 +105,9 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
           <WaitingButton busy={exporting.busy} disabled={cannotAsk} onClick={exportFile}>{t('statistics.exportCsv')}</WaitingButton>
         } />
       <p className="visually-hidden" role="status">{exporting.busy ? t('statistics.exporting') : ''}</p>
-      {/* A refusal is of what was asked for, and goes once that changes. */}
-      {exported === filters && !alreadySaid && <Problem error={exporting.error} />}
+      {failure?.asked === asked && (
+        <p className="error" role="alert">{t('statistics.exportFailed', { reason: errorText(failure.error) })}</p>
+      )}
       <Tabs label={t('statistics.title')} tabs={statisticsTabs.map(({ id, label }) => (
         { href: statisticsHref(id, filters), label: t(label), current: id === tab.id }))} />
       <div className="filter-row" role="group" aria-label={t('statistics.filters')}>

@@ -8269,7 +8269,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed. Only while figures\nper agent are on, and for an agent who may see those of others, a last column, `assignee`, names who\neach ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an\napostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another\ncustomer finds none, as one on a customer that does not exist.",
+        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each\nsign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another\ncustomer finds none, as one on a customer that does not exist.",
         "operationId": "statistics_export",
         "parameters": [
           {
@@ -8396,7 +8396,15 @@
         ],
         "responses": {
           "200": {
-            "description": "The file, whose name in `content-disposition` says the period",
+            "description": "The file",
+            "headers": {
+              "content-disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment`, with the name of the file, which says the period"
+              }
+            },
             "content": {
               "text/csv": {
                 "schema": {
@@ -8434,7 +8442,27 @@
             }
           },
           "409": {
-            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes",
+            "description": "A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes, or one that takes it too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Other exports are being made, or read, and the turn of this one did not come in time",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait before trying again"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -15996,7 +16024,8 @@
           "not_from_own_pages",
           "local_sign_in_off",
           "sign_in_links_unavailable",
-          "sign_in_links_off"
+          "sign_in_links_off",
+          "too_many_exports"
         ]
       },
       "ProblemCount": {

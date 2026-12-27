@@ -33,6 +33,8 @@ export interface Messages {
   "error.shareToRespectOutOfRange": { plural: false; placeholders: never; tags: never }
   "error.atRiskOutOfRange": { plural: false; placeholders: never; tags: never }
   "error.notFromOwnPages": { plural: false; placeholders: never; tags: never }
+  "error.tooManyExports": { plural: false; placeholders: never; tags: never }
+  "error.brokenOff": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
   "signIn.password": { plural: false; placeholders: never; tags: never }
@@ -1088,6 +1090,7 @@ export interface Messages {
   "statistics.title": { plural: false; placeholders: never; tags: never }
   "statistics.exportCsv": { plural: false; placeholders: never; tags: never }
   "statistics.exporting": { plural: false; placeholders: never; tags: never }
+  "statistics.exportFailed": { plural: false; placeholders: "reason"; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
   "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }

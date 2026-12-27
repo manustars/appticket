@@ -1,7 +1,7 @@
 // A refusal the core names with a code reads in the agent's language; any other as the core sent it.
 import { describe, expect, it } from 'vitest'
 import openapi from '../../openapi.json'
-import { Refused } from '../api/client'
+import { BrokenOff, Refused } from '../api/client'
 import en from './locales/en.json'
 import it_ from './locales/it.json'
 import type { Loaded } from './locale'
@@ -37,6 +37,7 @@ describe('what a refusal says', () => {
       'Questo tempo finisce troppo lontano per essere contato: scrivine uno più breve.'],
     ['agreed_date_past', 'The date of the intervention is past: choose today or a later day.',
       "La data dell'intervento è passata: scegli oggi o un giorno successivo."],
+    ['too_many_exports', 'Other exports are being made: try again in a minute.', 'Sono in corso altre esportazioni: riprova tra un minuto.'],
   ] as const)('%s in each language', (code, english, italian) => {
     expect(said(code)).toEqual([english, italian])
   })
@@ -49,6 +50,12 @@ describe('what a refusal says', () => {
   it.each(codes.filter((code) => !asSent.includes(code)))('%s has a sentence of its own in each language', (code) => {
     const [english, italian] = said(code)
     expect(new Set([english, italian, 'What the core says.']).size).toBe(3)
+  })
+
+  it('an answer that did not come whole: not that the core is not reachable', () => {
+    const broken = new BrokenOff()
+    expect([words.en.errorText(broken), words.it.errorText(broken)]).toEqual([
+      'The download was broken off before its end: try again.', 'Il download si è interrotto prima della fine: riprova.'])
   })
 
   it.each([null, 'waiting_reason_missing'] as const)('%s: what the core sent', (code) => {

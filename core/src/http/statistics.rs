@@ -3,6 +3,7 @@
 
 use axum::{
     Json,
+    body::Body,
     extract::{Query, State},
     http::{HeaderName, header},
 };
@@ -14,8 +15,8 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
 use crate::statistics::{
-    self, Agent, Asked, CustomersFigures, Filters, Hours, Language, Overview, Reader, SlaFigures,
-    TeamFigures, TimesFigures,
+    self, Agent, Asked, CustomersFigures, Filters, Hours, Language, Making, Overview, Reader,
+    SlaFigures, TeamFigures, TimesFigures,
 };
 use crate::tickets::{Priority, TicketOrigin};
 
@@ -373,29 +374,39 @@ impl StatisticsExport {
         let Some(asked) = given(&self.language) else {
             return Ok(Language::En);
         };
-        Language::named(asked)
-            .ok_or_else(|| ApiError::BadRequest("the language must be en or it".into()))
+        Language::named(asked).ok_or_else(|| {
+            let known = Language::ALL.map(Language::tag).join(" or ");
+            ApiError::BadRequest(format!("the language must be {known}"))
+        })
     }
 }
 
 /// The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by
 /// number: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.
 /// A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
-/// deadlines are of the last of each kind that did not end as neither met nor missed. Only while figures
-/// per agent are on, and for an agent who may see those of others, a last column, `assignee`, names who
-/// each ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an
-/// apostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another
+/// deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
+/// of one from before the ticket moved to another customer the time the SLA gave is left out.
+/// Only while figures per agent are on, and for an agent who may see those of others, a last column,
+/// `assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each
+/// sign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another
 /// customer finds none, as one on a customer that does not exist.
 #[utoipa::path(get, path = "/api/statistics/export", tag = "statistics",
     params(StatisticsFilter, StatisticsExport),
     responses((status = OK, body = String, content_type = "text/csv",
-            description = "The file, whose name in `content-disposition` says the period"),
+            description = "The file",
+            headers(("content-disposition" = String,
+                description = "`attachment`, with the name of the file, which says the period"))),
+        (status = SERVICE_UNAVAILABLE, body = Problem,
+            description = "Other exports are being made, or read, and the turn of this one did not \
+                           come in time",
+            headers(("Retry-After" = u64, description = "Seconds to wait before trying again"))),
         (status = BAD_REQUEST, body = Problem),
         (status = CONFLICT, body = Problem,
             description = "A period that ends before it starts, is longer than three years or is \
                            not within the years 2000 to 2999, a time zone of the installation \
                            that the core does not know, a filter on an agent while figures \
-                           per agent are off, or a file larger than the core makes"),
+                           per agent are off, or a file larger than the core \
+                           makes, or one that takes it too long"),
         (status = FORBIDDEN, body = Problem,
             description = "A filter on another agent without the permission to see their figures"),
         (status = UNAUTHORIZED, body = Problem)))]
@@ -404,17 +415,26 @@ async fn statistics_export(
     agent: SignedIn,
     Query(filter): Query<StatisticsFilter>,
     Query(export): Query<StatisticsExport>,
-) -> Result<([(HeaderName, String); 3], Vec<u8>), ApiError> {
-    let file = statistics::tickets_file(
-        &state.db,
-        reader(&agent),
-        filter.asked()?,
-        filter.filters()?,
-        filter.hours()?,
-        export.language()?,
-        state.clock.now(),
-    )
-    .await?;
+) -> Result<([(HeaderName, String); 4], Body), ApiError> {
+    let (asked, filters) = (filter.asked()?, filter.filters()?);
+    let (hours, language) = (filter.hours()?, export.language()?);
+    // Before a connection to the database, which it would keep from the others while it waits.
+    let turn = state.exports.turn().await?;
+    // On its own, for the turn to last as long as the read: the database goes on with one whose agent has
+    // gone away, and the file nobody waits for is dropped with the turn.
+    let made = tokio::spawn(async move {
+        let now = state.clock.now();
+        let agent = reader(&agent);
+        let making = Making {
+            hours,
+            language,
+            for_the_database: turn.for_the_database(),
+        };
+        let file = statistics::tickets_file(&state.db, agent, asked, filters, making, now);
+        (turn.make(file).await, turn)
+    });
+    let (file, turn) = made.await?;
+    let file = file?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
@@ -423,7 +443,8 @@ async fn statistics_export(
                 format!("attachment; filename=\"{}\"", file.name),
             ),
             (header::CACHE_CONTROL, "no-store".to_owned()),
+            (header::CONTENT_LENGTH, file.content.len().to_string()),
         ],
-        file.content,
+        turn.hand_over(file.content),
     ))
 }

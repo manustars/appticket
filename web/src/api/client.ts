@@ -111,6 +111,9 @@ export type Topic = Schemas['Topic']
 
 export class Unauthorized extends Error {}
 
+/** An answer that started and did not come whole. */
+export class BrokenOff extends Error {}
+
 /**
  * A request the core refused; `message` is the core's own explanation when it gave one, `code`
  * what went wrong when the core names it, `retryAfter` the seconds to wait before trying again when
@@ -408,7 +411,8 @@ export function statisticsTeam(query: StatisticsQuery): Promise<StatisticsTeam> 
 export async function statisticsExport(query: StatisticsQuery, language: string): Promise<{ name: string; content: Blob }> {
   const response = await call('GET', withQuery('/api/statistics/export', { ...query, language }))
   // As it came: read as text it would lose its byte order mark.
-  return { name: nameOfFile(response.headers.get('content-disposition'), 'tickets.csv'), content: await response.blob() }
+  const content = await response.blob().catch((cause: unknown) => { throw new BrokenOff('the file did not come whole', { cause }) })
+  return { name: nameOfFile(response.headers.get('content-disposition'), 'tickets.csv'), content }
 }
 
 /** The agents the statistics can be filtered on: none while figures per agent are off. */

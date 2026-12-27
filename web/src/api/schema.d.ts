@@ -2728,10 +2728,11 @@ export interface paths {
          * The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by
          *     number: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.
          *     A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
-         *     deadlines are of the last of each kind that did not end as neither met nor missed. Only while figures
-         *     per agent are on, and for an agent who may see those of others, a last column, `assignee`, names who
-         *     each ticket is assigned to. A cell of text that a spreadsheet would take for a formula starts with an
-         *     apostrophe. Only tickets of customers within the agent's customer access are in it: a filter on another
+         *     deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
+         *     of one from before the ticket moved to another customer the time the SLA gave is left out.
+         *     Only while figures per agent are on, and for an agent who may see those of others, a last column,
+         *     `assignee`, names who each ticket is assigned to. In a cell of text an apostrophe stands before each
+         *     sign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another
          *     customer finds none, as one on a customer that does not exist.
          */
         get: operations["statistics_export"];
@@ -5381,7 +5382,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -14035,9 +14036,11 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file, whose name in `content-disposition` says the period */
+            /** @description The file */
             200: {
                 headers: {
+                    /** @description `attachment`, with the name of the file, which says the period */
+                    "content-disposition"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14069,9 +14072,20 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes */
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, a time zone of the installation that the core does not know, a filter on an agent while figures per agent are off, or a file larger than the core makes, or one that takes it too long */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Other exports are being made, or read, and the turn of this one did not come in time */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before trying again */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
