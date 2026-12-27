@@ -1520,6 +1520,46 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .data.slas td:first-child { min-width: 9rem; }
 .data.slas .coverage { min-width: 13rem; }
 .data.slas .times { width: 29rem; min-width: 17rem; }
+.data.slas .sla-name { font-weight: 700; }
+/* An SLA opened there (SlaEditor.tsx): its cards, and beside them, where there is room, the one that
+   says when the time stops. A line of the form has its name at the side, or above it in a narrow
+   window; the times are in columns, a line for each priority, and there one under the other. */
+.sla-editor { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0.9rem; }
+.sla-editor > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.sla-editor p { margin: 0; }
+.sla-editor :is(input, select) { width: auto; margin: 0; }
+.sla-editor :is(input:not([type='checkbox']), select) { height: 2.4rem; }
+.sla-editor [aria-invalid='true'] { border-color: var(--danger); }
+.sla-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.3rem 1rem; padding: 0.35rem 0; }
+.sla-row > :first-child { padding-top: 0.45rem; color: var(--muted); font-size: 0.8667rem; }
+.sla-row > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.sla-row .sla-name-field { width: 100%; max-width: 24rem; }
+.sla-days, .sla-hours, .sla-new-day { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.sla-hours { gap: 0.5rem 1rem; }
+.sla-hours label { display: flex; align-items: center; gap: 0.4rem; }
+.sla-own-day { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: 0.3rem 0.6rem; }
+.sla-own-day > span::first-letter { text-transform: uppercase; }
+.sla-own-day > .error { grid-column: 1 / -1; }
+.sla-check { display: flex; align-items: center; gap: 0.5rem; min-height: 1.9rem; cursor: pointer; }
+.sla-priority > .sla-check { min-height: 2.4rem; }
+.sla-priorities { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; column-gap: 1rem; }
+.sla-priority { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: start; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.sla-priority.heads { color: var(--muted); font-size: 0.8667rem; }
+.sla-priority > strong { line-height: 2.4rem; }
+.sla-time { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sla-time > input { width: 4.5rem; }
+.sla-time > .error { flex-basis: 100%; }
+.sla-time-name { display: none; }
+@media (width >= 1100px) {
+  .sla-editor { grid-template-columns: minmax(0, 1fr) 21rem; }
+}
+@media (width < 700px) {
+  .sla-row, .sla-own-day, .sla-priorities { grid-template-columns: minmax(0, 1fr); }
+  .sla-row > :first-child { padding-top: 0; }
+  .sla-priority { row-gap: 0.4rem; }
+  .sla-priority.heads { display: none; }
+  .sla-time-name { display: block; flex-basis: 100%; color: var(--muted); font-size: 0.8667rem; }
+}
 .country-time-zone > label > :is(input, select) { width: 100%; max-width: 20rem; }
 /* A mail domain, an address, or a filter of the queue, as a removable pill: the cross that removes
    it is a round button at the pill's end, quiet until the pointer or the keyboard is on it, then in

@@ -62,7 +62,8 @@ pub struct NewSla {
 
 /// Makes an SLA. The first one made becomes the default. What the calculator of working time
 /// cannot count is refused with a sentence: hours that do not close after they open, a day given
-/// twice, a time in a coverage with no hours on any day, a time that reaches too far.
+/// twice, a time in a coverage with no hours on any day, a time that reaches too far. Every refusal
+/// of a name or a content has a `code`, and `field` says which part of the SLA it is about.
 #[utoipa::path(post, path = "/api/slas", tag = "slas", request_body = NewSla,
     responses((status = CREATED, body = Created), (status = CONFLICT, body = Problem),
         (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]

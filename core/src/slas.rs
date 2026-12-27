@@ -26,8 +26,11 @@ use crate::customer_access::CustomerAccess;
 use crate::customers::is_sla_of_customer;
 use crate::error::{Error, Result, rule};
 use crate::sentences::breaks_the_line;
+use crate::ticket_deadlines::Kind;
 use crate::tickets::Priority;
-use crate::working_time::{Calculator, Counting, Country, Coverage, DayHours, NoAnswer, TimeZone};
+use crate::working_time::{
+    Calculator, Counting, Country, Coverage, DayHours, InvalidCoverage, NoAnswer, TimeZone,
+};
 
 /// The longest name of an SLA, in characters.
 const MAX_NAME: usize = 100;
@@ -38,9 +41,34 @@ const MAX_CLOSED_DAYS: usize = 1000;
 
 /// Why an SLA, one of the settings that go with the SLAs or a customer's own value in place of a
 /// standard one does not change as asked: each has a code of its own in the API, for the UI to say
-/// it in the agent's language.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// it in the agent's language, and the API says too which part of an SLA it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlaRefused {
+    /// The SLA has no name.
+    NameMissing,
+    NameTooLong,
+    NameNotOnOneLine,
+    /// Another SLA that is not retired has the name.
+    NameTaken(String),
+    /// The SLA to rename is retired.
+    RetiredRenamed,
+    /// The SLA to edit is retired.
+    RetiredEdited,
+    /// The hours of the day are not hours and minutes.
+    HoursNotWritten(Day),
+    /// The hours of the day do not close after they open.
+    ClosesBeforeItOpens(Day),
+    /// The day is given twice.
+    TwoIntervals(Day),
+    /// A closed day is not written as one, or is no day of the calendar.
+    NoClosedDay,
+    TooManyClosedDays,
+    /// The time is less than 1.
+    TimeUnderOne(PriorityTime),
+    /// The time has no end that can be counted under the SLA.
+    TimeNotCounted(PriorityTime, NoAnswer),
+    /// The installation's time zone, of this name, is not one the core knows.
+    InstallationTimeZone(String),
     /// The SLA to make the default is retired.
     RetiredAsDefault,
     /// The SLA to retire is retired already.
@@ -57,7 +85,52 @@ pub enum SlaRefused {
 
 impl fmt::Display for SlaRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        let sentence = match self {
+            SlaRefused::NameMissing => "the name of an SLA cannot be empty",
+            SlaRefused::NameTooLong => {
+                return write!(
+                    f,
+                    "the name of an SLA is at most {MAX_NAME} characters long"
+                );
+            }
+            SlaRefused::NameNotOnOneLine => "the name of an SLA is on one line",
+            SlaRefused::NameTaken(name) => {
+                return write!(f, "there is already an SLA called {name}");
+            }
+            SlaRefused::RetiredRenamed => "a retired SLA is not renamed",
+            SlaRefused::RetiredEdited => "a retired SLA is not edited",
+            SlaRefused::HoursNotWritten(_) => {
+                "the hours of a day are written as hours and minutes, such as 08:30"
+            }
+            SlaRefused::ClosesBeforeItOpens(_) => {
+                return InvalidCoverage::ClosesBeforeItOpens.fmt(f);
+            }
+            SlaRefused::TwoIntervals(day) => {
+                return InvalidCoverage::TwoIntervals(day.weekday()).fmt(f);
+            }
+            SlaRefused::NoClosedDay => {
+                "a closed day is written as year, month and day, such as 2027-06-29, and is a day \
+                 of the calendar"
+            }
+            SlaRefused::TooManyClosedDays => {
+                return write!(f, "an SLA lists at most {MAX_CLOSED_DAYS} closed days");
+            }
+            SlaRefused::TimeUnderOne(time) => {
+                return write!(
+                    f,
+                    "the {time} must be at least 1: leave it out for no deadline"
+                );
+            }
+            SlaRefused::TimeNotCounted(time, no_answer) => {
+                return write!(f, "the {time} cannot be counted: {no_answer}");
+            }
+            SlaRefused::InstallationTimeZone(name) => {
+                return write!(
+                    f,
+                    "the help desk's time zone, {name}, is not one the core knows, so it cannot \
+                     tell what day it is: someone who manages SLAs has to set it again"
+                );
+            }
             SlaRefused::RetiredAsDefault => "a retired SLA cannot be the default",
             SlaRefused::AlreadyRetired => "the SLA is already retired",
             SlaRefused::RetiringDefault => {
@@ -73,7 +146,26 @@ impl fmt::Display for SlaRefused {
             SlaRefused::ThresholdOutOfRange => {
                 "the threshold for at risk goes from 0 to 100 percent"
             }
-        })
+        };
+        f.write_str(sentence)
+    }
+}
+
+/// Which of an SLA's times it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PriorityTime {
+    /// The priority as the API names it.
+    pub priority: &'static str,
+    pub kind: Kind,
+}
+
+impl fmt::Display for PriorityTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match self.kind {
+            Kind::FirstResponse => "first response",
+            Kind::Solution => "solution",
+        };
+        write!(f, "{kind} time of {} tickets", self.priority)
     }
 }
 
@@ -142,12 +234,7 @@ pub(crate) async fn installation_time_zone(db: impl PgExecutor<'_>) -> Result<Ti
 /// The installation's time zone by the name it is kept with. One the core does not know, as after
 /// its database of time zones changed, is refused with what to do.
 fn known_time_zone(name: &str) -> Result<TimeZone> {
-    TimeZone::named(name).ok_or_else(|| {
-        Error::Rule(format!(
-            "the help desk's time zone, {name}, is not one the core knows, so it cannot tell what \
-             day it is: someone who manages SLAs has to set it again"
-        ))
-    })
+    TimeZone::named(name).ok_or_else(|| SlaRefused::InstallationTimeZone(name.to_owned()).into())
 }
 
 /// Which day it is at `now` by the installation's time zone.
@@ -225,6 +312,19 @@ impl Day {
         Day::Saturday,
         Day::Sunday,
     ];
+
+    /// Its name in the API.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Day::Monday => "monday",
+            Day::Tuesday => "tuesday",
+            Day::Wednesday => "wednesday",
+            Day::Thursday => "thursday",
+            Day::Friday => "friday",
+            Day::Saturday => "saturday",
+            Day::Sunday => "sunday",
+        }
+    }
 
     fn weekday(self) -> Weekday {
         match self {
@@ -411,8 +511,8 @@ impl Content {
         for day in &self.coverage {
             hours.push((
                 day.day,
-                hour_and_minute(&day.opens)?,
-                hour_and_minute(&day.closes)?,
+                hour_and_minute(day.day, &day.opens)?,
+                hour_and_minute(day.day, &day.closes)?,
             ));
         }
         hours.sort_by_key(|(day, ..)| *day);
@@ -422,12 +522,22 @@ impl Content {
     /// The coverage as the calculator reads it: what the calculator refuses of the hours is
     /// refused with its own sentence.
     pub fn coverage(&self) -> Result<Coverage> {
-        let mut days = Vec::new();
+        let mut coverage = Coverage::default();
+        let mut days: Vec<(Weekday, DayHours)> = Vec::new();
         for (day, opens, closes) in self.hours()? {
-            let hours = DayHours::new(opens, closes).or_else(|e| rule(e.to_string()))?;
-            days.push((day.weekday(), hours));
+            // Which day it is about is said here, as the calculator reads a day's hours alone.
+            let refused = |why| match why {
+                InvalidCoverage::ClosesBeforeItOpens => SlaRefused::ClosesBeforeItOpens(day),
+                InvalidCoverage::TwoIntervals(_) => SlaRefused::TwoIntervals(day),
+            };
+            days.push((
+                day.weekday(),
+                DayHours::new(opens, closes).map_err(refused)?,
+            ));
+            // One more day at a time, so that the day refused is the last one.
+            coverage = Coverage::new(days.iter().copied()).map_err(refused)?;
         }
-        Coverage::new(days).or_else(|e| rule(e.to_string()))
+        Ok(coverage)
     }
 
     /// What working time is counted by under this content, in the installation's country and time
@@ -453,27 +563,24 @@ impl Content {
         let hours = self.hours()?;
         let calculator = self.calculator(settings)?;
         if calculator.closed_days.len() > MAX_CLOSED_DAYS {
-            return rule(format!(
-                "an SLA lists at most {MAX_CLOSED_DAYS} closed days"
-            ));
+            return Err(SlaRefused::TooManyClosedDays.into());
         }
         for (priority, name) in PRIORITIES {
             let times = self.times.of(priority);
-            for (which, time) in [
-                ("first response", times.first_response),
-                ("solution", times.solution),
+            for (kind, time) in [
+                (Kind::FirstResponse, times.first_response),
+                (Kind::Solution, times.solution),
             ] {
                 let Some(time) = time else { continue };
+                let which = PriorityTime {
+                    priority: name,
+                    kind,
+                };
                 if time.amount < 1 {
-                    return rule(format!(
-                        "the {which} time of {name} tickets must be at least 1: leave it out for \
-                         no deadline"
-                    ));
+                    return Err(SlaRefused::TimeUnderOne(which).into());
                 }
                 if let Err(no_answer) = time.counted_from(&calculator, times.counting(), now) {
-                    return rule(format!(
-                        "the {which} time of {name} tickets cannot be counted: {no_answer}"
-                    ));
+                    return Err(SlaRefused::TimeNotCounted(which, no_answer).into());
                 }
             }
         }
@@ -491,16 +598,12 @@ fn digits<T: std::str::FromStr>(part: &str, count: usize) -> Option<T> {
         .flatten()
 }
 
-/// The time written as hours and minutes, `08:30`.
-fn hour_and_minute(written: &str) -> Result<Time> {
+/// The time written as hours and minutes, `08:30`, when `day` opens or closes.
+fn hour_and_minute(day: Day, written: &str) -> Result<Time> {
     written
         .split_once(':')
         .and_then(|(hour, minute)| Time::from_hms(digits(hour, 2)?, digits(minute, 2)?, 0).ok())
-        .ok_or_else(|| {
-            Error::Rule(
-                "the hours of a day are written as hours and minutes, such as 08:30".to_owned(),
-            )
-        })
+        .ok_or_else(|| SlaRefused::HoursNotWritten(day).into())
 }
 
 /// The day written as year, month and day, `2027-06-29`; none for what is no day written so.
@@ -513,13 +616,7 @@ pub(crate) fn year_month_day(written: &str) -> Option<Date> {
 
 /// A closed day an SLA lists by hand, as [`year_month_day`] reads it.
 fn closed_day(written: &str) -> Result<Date> {
-    year_month_day(written).ok_or_else(|| {
-        Error::Rule(
-            "a closed day is written as year, month and day, such as 2027-06-29, and is a day \
-             of the calendar"
-                .to_owned(),
-        )
-    })
+    year_month_day(written).ok_or_else(|| SlaRefused::NoClosedDay.into())
 }
 
 /// The day as [`year_month_day`] reads it.
@@ -745,15 +842,13 @@ pub async fn of_tickets(db: &PgPool, tickets: &[Uuid]) -> Result<HashMap<Uuid, T
 fn clean_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        return rule("the name of an SLA cannot be empty");
+        return Err(SlaRefused::NameMissing.into());
     }
     if name.chars().count() > MAX_NAME {
-        return rule(format!(
-            "the name of an SLA is at most {MAX_NAME} characters long"
-        ));
+        return Err(SlaRefused::NameTooLong.into());
     }
     if name.chars().any(breaks_the_line) {
-        return rule("the name of an SLA is on one line");
+        return Err(SlaRefused::NameNotOnOneLine.into());
     }
     Ok(name.to_owned())
 }
@@ -770,7 +865,7 @@ async fn name_is_free(tx: &mut PgConnection, name: &str, except: Option<Uuid>) -
     .fetch_one(tx)
     .await?;
     if taken {
-        return rule(format!("there is already an SLA called {name}"));
+        return Err(SlaRefused::NameTaken(name.to_owned()).into());
     }
     Ok(())
 }
@@ -923,7 +1018,7 @@ pub async fn rename(db: &PgPool, id: Uuid, name: &str) -> Result<()> {
     // The SLA before the name, as for an edit: one that does not exist is not found whatever
     // the name, and a retired one is not renamed.
     if take(&mut tx, id).await?.retired {
-        return rule("a retired SLA is not renamed");
+        return Err(SlaRefused::RetiredRenamed.into());
     }
     let name = clean_name(name)?;
     name_is_free(&mut tx, &name, Some(id)).await?;
@@ -945,7 +1040,7 @@ pub async fn edit(db: &PgPool, id: Uuid, content: &Content, now: OffsetDateTime)
     // The SLA before what is asked of it: one that does not exist is not found whatever the
     // content, and a retired one is not edited.
     if take(&mut tx, id).await?.retired {
-        return rule("a retired SLA is not edited");
+        return Err(SlaRefused::RetiredEdited.into());
     }
     let counted = content.counted(&settings, now)?;
     let version = write_version(&mut tx, id, content, counted, now).await?;

@@ -97,8 +97,11 @@ export type Route =
   | { view: 'service'; id: string }
   /** `tab`: the word in the address, null without one; the page knows its tabs (statisticsTabs.tsx). */
   | { view: 'statistics'; tab: string | null; filters: StatisticsFilters }
-  /** `tab`: the word in the address, null without one; the page knows its tabs (adminTabs.ts). */
-  | { view: 'admin'; tab: string | null }
+  /**
+   * `tab`: the word in the address, null without one; the page knows its tabs (adminTabs.ts). `item`:
+   * what of the tab is open, in the SLA tab alone: an SLA's id, or `new` for one to make.
+   */
+  | { view: 'admin'; tab: string | null; item?: string }
   | { view: 'account' }
 
 /** The tabs of a customer's page, in the order they are shown. */
@@ -130,6 +133,9 @@ const assetListHref = '#/assets'
 export const servicesHref = '#/services'
 export const serviceHref = (id: string) => `#/services/${encodeURIComponent(id)}`
 export const adminHref = (tab?: AdminTab) => (tab ? `#/admin/${tab}` : '#/admin')
+/** An SLA in the administration, where it is read and edited. */
+export const slaHref = (id: string) => `${adminHref('sla')}/${id}`
+export const newSlaHref = slaHref('new')
 export const accountHref = '#/account'
 
 const sameStates = (a: TicketState[], b: TicketState[]) =>
@@ -289,6 +295,8 @@ export function parseRoute(hash: string): Route {
   // Whatever tab it names, however spelled, it is the administration; a slash after changes nothing.
   const admin = /^#\/admin(?:\/([^/?#]*)\/?)?$/.exec(hash)
   if (admin) return { view: 'admin', tab: admin[1] || null }
+  const sla = /^#\/admin\/sla\/([^/?#]+)\/?$/.exec(hash)
+  if (sla) return { view: 'admin', tab: 'sla', item: sla[1] }
   // Likewise the statistics, with what they are narrowed to after it.
   const statistics = /^#\/statistics(?:\/([^/?#]*)\/?)?(?:\?(.*))?$/.exec(hash)
   if (statistics) {

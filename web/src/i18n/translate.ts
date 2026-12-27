@@ -29,6 +29,22 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   // Any screen that registers an address can be refused so: the customer's and the requester's
   // pages, a new ticket and the inbox.
   address_outside_domains: 'error.addressOutsideDomains',
+  // An SLA as it is made, renamed and edited.
+  sla_name_missing: 'error.slaNameMissing',
+  sla_name_too_long: 'error.slaNameTooLong',
+  sla_name_not_on_one_line: 'error.slaNameNotOnOneLine',
+  sla_name_taken: 'error.slaNameTaken',
+  retired_sla_changed: 'error.retiredSlaChanged',
+  day_hours_not_written: 'error.dayHoursNotWritten',
+  day_closes_before_it_opens: 'error.dayClosesBeforeItOpens',
+  day_with_two_intervals: 'error.dayWithTwoIntervals',
+  closed_day_not_a_day: 'error.closedDayNotADay',
+  too_many_closed_days: 'error.tooManyClosedDays',
+  sla_time_under_one: 'error.slaTimeUnderOne',
+  sla_time_without_coverage: 'error.slaTimeWithoutCoverage',
+  sla_time_too_far: 'error.slaTimeTooFar',
+  // What counts by the day of the help desk's time zone: an SLA's times, a date agreed, the statistics.
+  installation_time_zone_unknown: 'error.installationTimeZoneUnknown',
   // The administration's SLA tab, and the last two a customer's page too.
   retired_sla_as_default: 'error.retiredSlaAsDefault',
   sla_already_retired: 'error.slaAlreadyRetired',

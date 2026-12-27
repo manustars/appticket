@@ -27,6 +27,13 @@ describe('what a refusal says', () => {
     ['share_to_respect_out_of_range', 'The share of deadlines to respect goes from 1 to 100 percent.',
       'La quota di scadenze da rispettare va da 1 a 100 per cento.'],
     ['at_risk_out_of_range', 'The threshold for at risk goes from 0 to 100 percent.', 'La soglia di rischio va da 0 a 100 per cento.'],
+    ['sla_name_taken', 'Another SLA has this name: choose a different one.', 'Un altro SLA ha questo nome: scegline uno diverso.'],
+    ['retired_sla_changed', 'The SLA is retired: it can no longer be changed.', 'Lo SLA è dismesso: non si può più modificare.'],
+    ['sla_time_without_coverage',
+      'This time never passes, as no day has hours: choose the days, count the priority at all hours, or leave the time empty.',
+      'Questo tempo non passa mai, perché nessun giorno ha un orario: scegli i giorni, conta la priorità a tutte le ore o lascia vuoto il tempo.'],
+    ['sla_time_too_far', 'This time ends too far ahead to be counted: write a smaller one.',
+      'Questo tempo finisce troppo lontano per essere contato: scrivine uno più breve.'],
     ['agreed_date_past', 'The date of the intervention is past: choose today or a later day.',
       "La data dell'intervento è passata: scegli oggi o un giorno successivo."],
   ] as const)('%s in each language', (code, english, italian) => {
