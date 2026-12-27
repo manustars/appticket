@@ -166,7 +166,8 @@ async fn sla_settings(
 /// Changes the installation's country, time zone and standard values, all four together. A change
 /// applies to what is worked out afterwards: nothing is counted again. What the product cannot work
 /// with is refused with the `code` `unknown_time_zone`, `share_to_respect_out_of_range` or
-/// `at_risk_out_of_range`.
+/// `at_risk_out_of_range`; the time zone there is passes unchanged also when the core no longer
+/// knows it.
 #[utoipa::path(put, path = "/api/sla-settings", tag = "slas", request_body = Settings,
     responses((status = NO_CONTENT), (status = CONFLICT, body = Problem),
         (status = FORBIDDEN, body = Problem), (status = UNAUTHORIZED, body = Problem)))]
