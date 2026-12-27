@@ -1154,62 +1154,42 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 /* A breadcrumb above a page's title, such as Assets / the customer on an asset's page. */
 .trail a { text-decoration: none; }
 
-/* The asset list: its numbers and filters keep to the page's width, and its table scrolls on its
-   own when wider, what it places out of sight (.visually-hidden) staying inside it. */
+/* The asset list: its count boxes and filters keep to the page's width, and its table scrolls on
+   its own when wider, what it places out of sight (.visually-hidden) staying inside it. */
 .asset-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; align-content: start; }
 .table-scroll { position: relative; overflow-x: auto; }
-.asset-list > :is(.filters, .empty, p) { margin: 0; }
+.asset-list > :is(.empty, p) { margin: 0; }
 /* The loading line stays in the page while empty, so that its words are heard when they come: out
    of the flow then, taking no gap. */
 .loading-line:empty { position: absolute; }
-/* The four numbers on top, one per group, each a card to press: pressed, it shows its group alone,
-   and has the accent's outline, twice as thick, and the raised surface. */
-.tally { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-.tally button {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 10rem;
-  padding: 0.6rem 0.9rem;
-  border-radius: var(--radius-card);
-  box-shadow: var(--card-shadow);
-  text-align: left;
-}
-.tally button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--card-shadow); background: var(--raised); }
-.tally-number { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
-/* A number is in its state's colour while its group has assets with a problem or a warning; a
-   group without assets asks for no attention, and its words and shape are muted too. */
-.tally-number { color: var(--state-colour, var(--text)); }
-.tally .asset-state { font-size: 0.8667rem; font-weight: 600; }
-/* The fourth number's words: the dot of ok in the accent, the words in the secondary colour, since
-   what is fine needs no attention. */
-.tally-fine .asset-state { color: var(--muted); }
-.tally-fine .asset-state::before { background: var(--state-colour); }
-.tally button.none .asset-state { color: var(--muted); }
-/* Fine's dot muted too; the other shapes are muted already, the no-answer ring staying a ring. */
-.tally button.none .asset-state.state-ok::before { background: currentColor; }
-/* Forced colours drop the shadow: the pressed number's outline is twice as thick instead. */
-@media (forced-colors: active) {
-  .tally button[aria-pressed='true'] { border: 2px solid Highlight; }
-  .tally-fine .asset-state::before { background: CanvasText; }
-}
-.asset-table td { white-space: normal; vertical-align: top; }
+.asset-table td { white-space: normal; vertical-align: middle; }
 .asset-table td:nth-child(3) { min-width: 14rem; }
+/* The same column headings in a card and on a customer's page, where the list is deeper in its card. */
+.asset-table thead th { font-size: 0.8333rem; font-weight: 700; }
 /* Each group under its heading with its count, across the table. */
-.asset-table .group-row th { background: var(--sunk); color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
-/* A row with a problem or a warning has a bar in its colour on its left; the state beside it says
+.asset-table .group-row th { padding-top: 1rem; border-bottom-color: var(--field-line); font-size: 0.8333rem; font-weight: 700; }
+/* A card's last row has no line under it: here that is the last group's alone. */
+.asset-table tbody:not(:last-child) > tr:last-child > td { border-bottom: 1px solid var(--line); }
+/* A row with a problem or a warning has an edge in its colour on its left; the state beside it says
    which in words. */
-.asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 4px 0 0 var(--state-colour); }
-/* Forced colours drop the shadow: the bar is a border in the system's text colour instead. */
+.asset-table tr:is(.state-problem, .state-warning) > td:first-child { box-shadow: inset 3px 0 0 var(--state-colour); }
+/* Forced colours drop the shadow: the edge is a border in the system's text colour instead. */
 @media (forced-colors: active) {
-  .asset-table tr:is(.state-problem, .state-warning) > td:first-child { border-left: 4px solid CanvasText; }
+  .asset-table tr:is(.state-problem, .state-warning) > td:first-child { border-left: 3px solid CanvasText; }
 }
 .asset-name { display: flex; align-items: flex-start; gap: 0.5rem; }
 .asset-name .kind-icon { color: var(--muted); }
 @media (forced-colors: active) {
   .asset-name .kind-icon { color: CanvasText; }
 }
-/* Names and the views stay whole: in a narrow window the table scrolls rather than breaking them. */
+/* Names and the views stay whole: the table scrolls rather than breaking them. */
 .asset-name a { font-weight: 600; white-space: nowrap; }
+/* A narrow window keeps the asset and its state, whose name wraps instead; the rest is on the
+   asset's page. */
+@media (width < 560px) {
+  .asset-table :is(thead th, tr:not(.group-row, .more-row) > td):nth-child(n+3) { display: none; }
+  .asset-name a { white-space: normal; overflow-wrap: anywhere; }
+}
 .asset-kind, .asset-site { display: block; color: var(--muted); font-size: 0.8667rem; }
 /* What each add-on says, a line each: its name, then its state's shape (as an asset state's) before
    its summary, in the text's colour; the state's word is there for screen readers. */
@@ -1228,9 +1208,6 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .row-remote-access button { padding: 0.15rem 0.55rem; font-size: 0.8667rem; }
 .row-remote-access .muted { font-size: 0.8667rem; }
 .asset-table .more-row td { text-align: center; }
-.filters label.check { display: flex; align-items: center; gap: 0.4rem; align-self: center; color: var(--text); font-size: 0.8667rem; }
-.filters label.check input { width: auto; margin: 0; }
-.filters > .error { flex-basis: 100%; margin: 0; }
 
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
 .inline-form label { display: grid; gap: 0.2rem; color: var(--muted); font-size: 0.8667rem; }
@@ -1649,11 +1626,12 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 .remote-session-record .outcome { min-width: 13rem; white-space: normal; }
 .remote-session-record .outcome.refused { color: var(--danger); font-weight: 600; }
 .remote-session-record .identifier { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
-/* While the sessions of other filters load, those there were are dimmed, under words that stand
+/* While the sessions, or the assets, of other filters load, those there were are dimmed, under words that stand
    over the table's first rows and so take no room of their own. */
-[aria-busy='true'] > .remote-session-record :is(td, a, .outcome.refused) { color: var(--muted); }
-.card > .loading-over { position: relative; z-index: 1; height: 0; text-align: center; }
+[aria-busy='true'] > :is(.remote-session-record, .asset-table) :is(td, a, .outcome.refused) { color: var(--muted); }
+:is(.card, .asset-list) > .loading-over { position: relative; z-index: 1; height: 0; text-align: center; }
 .card > .loading-over + .table-scroll { margin-top: -0.6rem; }
+.asset-list > .loading-over + .table-scroll { margin-top: -0.8rem; }
 .loading-over > span { display: inline-block; margin-top: 2rem; padding: 0.4rem 0.9rem; border: 1px solid var(--field-line); border-radius: 999px; background: var(--raised); color: var(--text); font-weight: 700; box-shadow: var(--card-shadow); }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the card. */
@@ -1706,10 +1684,7 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
    come the screens drawn with the look: the agent's account and the bench. */
 
 /* Count boxes (CountBox.tsx), side by side while there is room: what is counted, then its number.
-   A tone tints the box and colours its number; a box that counts nothing is quiet. The numbers
-   above the asset list (`.tally button`) are the count box's twin from before it was a piece, with
-   the pressed state and its forced colours written there a second time, until that screen is
-   redrawn with <CountBox>. */
+   A tone tints the box and colours its number; a box that counts nothing is quiet. */
 .count-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.8rem; }
 .count-box { display: grid; align-content: start; gap: 0.1rem; min-width: 0; padding: 0.8rem 1rem; font-weight: 400; text-align: left; }
 .count-label { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
@@ -1775,6 +1750,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 /* A row of them above a list or figures, that wraps, with what is wrong with them under it. */
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
 .filter-row > .error { flex-basis: 100%; margin: 0; }
+.filter-row > input[type='search'] { flex: 1 1 18rem; width: auto; margin: 0; }
+.filter-row > label.check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8667rem; }
+.filter-row > label.check input { width: auto; margin: 0; }
 
 /* The avatar of initials (Avatar.tsx): a circle in the tint of its name, 34 px across, or 48 px
    where it stands for the person the page is about. Forced colours drop the fill: its line shows

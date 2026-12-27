@@ -291,7 +291,7 @@ export function CustomerAssets({ customer: c, readOnly, onSignedOut }: Props) {
   return (
     <section className="card" aria-labelledby={`${id}-title`}>
       {/* A card written by hand: its title shares a row with the count of assets, which the list
-          knows. Above the list's numbers: the card's title, its hint, what the card could not
+          knows. Above the list's count boxes: the card's title, its hint, what the card could not
           load, and the link proposals. */}
       <CustomerAssetList ref={list} customer={c} onSignedOut={onSignedOut} above={(assets) => (
         <>
