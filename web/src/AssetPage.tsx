@@ -106,7 +106,8 @@ export function AssetPage({ id, onOpenTicket, cameBack, onSignedOut }: {
     if (document.activeElement === document.body) afterRetiring.current?.focus()
     afterRetiring.current = null
   }, [retired])
-  // Its details are being edited: it is not retired meanwhile, which would lose what was typed.
+  // Its details are being edited: it is not retired meanwhile, nor left for the panel of a new ticket,
+  // which would lose what was typed.
   const [editing, setEditing] = useState(false)
   const manages = can('catalog.manage')
   const opensTickets = can('tickets.open')
@@ -194,7 +195,7 @@ export function AssetPage({ id, onOpenTicket, cameBack, onSignedOut }: {
   // offboarded, as the core asks: known once its customer has been read.
   const c = customer.data
   const changeable = active && c !== null && !c.offboarded_at
-  const opensTicket = opensTickets && changeable
+  const opensTicket = opensTickets && changeable && !editing
 
   return (
     <>
@@ -280,9 +281,13 @@ function StateBand({ asset: a, notAsked, onOpenTicket, cameBack, ref }: {
   const { t, rich, formatTime } = useI18n()
   const openTicket = useRef<HTMLButtonElement>(null)
   const offered = onOpenTicket !== null
+  // Once, when the asset is read: not each time the button comes back, as after an edit.
+  const returning = useRef(cameBack)
   useEffect(() => {
-    if (cameBack && offered && document.activeElement === document.body) openTicket.current?.focus()
-  }, [cameBack, offered])
+    if (!returning.current || !offered) return
+    returning.current = false
+    if (document.activeElement === document.body) openTicket.current?.focus()
+  }, [offered])
   if (a.retired_at) {
     const into = a.linked_into
     return (

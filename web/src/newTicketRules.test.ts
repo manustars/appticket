@@ -104,33 +104,44 @@ describe('another customer chosen in the panel', () => {
 
 describe('the filters of the queue once a ticket is opened', () => {
   const opened = { customer: brightfield.id, topic: 't-vpn', assets: ['a-laptop'] }
+  const topics = [
+    { id: 't-network', names: { en: 'Network' }, children: [{ id: 't-vpn', names: { en: 'VPN' }, children: [] }] },
+    { id: 't-hardware', names: { en: 'Hardware' }, children: [] },
+  ]
 
   it('stay where they show it: it is open, and assigned to nobody', () => {
     for (const filters of [
       defaultFilters,
       { ...defaultFilters, assignee: 'none', customer: brightfield.id, topic: 't-vpn', asset: 'a-laptop' },
+      { ...defaultFilters, topic: 't-network' },
       { ...defaultFilters, states: allStates },
-    ]) expect(queueShowing(filters, opened)).toBe(filters)
+    ]) expect(queueShowing(filters, opened, topics)).toBe(filters)
   })
 
   it.each([
     ['tickets of the agent\'s', { assignee: 'me' }],
     ['another customer\'s', { customer: oakmont.id }],
     ['those of another asset', { asset: 'a-printer' }],
-    ['those of another topic, which may be one above', { topic: 't-network' }],
+    ['those of another topic', { topic: 't-hardware' }],
     ['those at a site, which the ticket may not be at', { site: 's-harbour' }],
     ['those with some words, which the ticket may not have', { q: 'printer' }],
   ])('drop %s', (_, filter) => {
-    expect(queueShowing({ ...defaultFilters, ...filter }, opened)).toEqual(defaultFilters)
+    expect(queueShowing({ ...defaultFilters, ...filter }, opened, topics)).toEqual(defaultFilters)
+  })
+
+  it('drop a topic that is not the ticket\'s own while the topics are not read', () => {
+    expect(queueShowing({ ...defaultFilters, topic: 't-network' }, opened, null)).toEqual(defaultFilters)
+    const own = { ...defaultFilters, topic: 't-vpn' }
+    expect(queueShowing(own, opened, null)).toBe(own)
   })
 
   it('drop only those: the others stay', () => {
-    expect(queueShowing({ ...defaultFilters, assignee: 'me', customer: brightfield.id }, opened))
+    expect(queueShowing({ ...defaultFilters, assignee: 'me', customer: brightfield.id }, opened, topics))
       .toEqual({ ...defaultFilters, customer: brightfield.id })
   })
 
   it('with the open ones too, where the queue is of other states', () => {
-    expect(queueShowing({ ...defaultFilters, states: ['waiting', 'closed'] }, opened).states)
+    expect(queueShowing({ ...defaultFilters, states: ['waiting', 'closed'] }, opened, topics).states)
       .toEqual(['open', 'waiting', 'closed'])
   })
 })

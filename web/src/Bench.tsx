@@ -13,10 +13,10 @@ import {
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { useNarrow } from './narrow'
-import { NewTicketPanel, type OpenedTicket } from './NewTicket'
+import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
 import { PageHeadSlot } from './pageHeadSlot'
-import { go, inboxHref, ticketHref, ticketName, ticketsHref, type TicketFilters } from './route'
+import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { Tag } from './Tag'
@@ -80,6 +80,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   const filtersButton = useRef<HTMLButtonElement>(null)
   const newTicketButton = useRef<HTMLButtonElement>(null)
   const toast = useToast()
+  const address = useHash()
   const filtersId = useId()
   const closeOnEscape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !filtersOpen || e.nativeEvent.isComposing) return
@@ -110,10 +111,10 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   // The queue lists the ticket just opened, whatever it was narrowed to. It waits the least, so its row
   // is the last of its group: the group is read on until the row is there, which is then shown.
   const justOpened = useRef<{ number: number; error: unknown } | null>(null)
-  const openedTicket = (ticket: OpenedTicket) => {
+  const openedTicket = (ticket: JustOpened) => {
     justOpened.current = { number: ticket.number, error: queue.error }
-    const showing = queueShowing(filters, ticket)
-    if (ticketsHref(showing) !== ticketsHref(filters)) {
+    const showing = queueShowing(filters, ticket, choices.topics)
+    if (showing !== filters) {
       onFilters(showing)
       toast({ message: t('newTicket.filtersDropped', { number: ticket.number }) })
     }
@@ -270,7 +271,8 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         </PageHeadSlot>
       </div>
       {newTicket && (
-        <NewTicketPanel key={`${newTicket.asset} ${newTicket.customer}`} {...newTicket}
+        // Anew at another address of its own, to which the agent agreed to lose what was typed.
+        <NewTicketPanel key={address} asset={newTicket.asset} customer={newTicket.customer}
           fallback={canOpen ? newTicketButton : filtersButton} onClose={onCloseNewTicket} onOpened={openedTicket}
           onSignedOut={onSignedOut} />
       )}

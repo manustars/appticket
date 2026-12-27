@@ -26,7 +26,7 @@ const loadCustomers = () => listCustomers()
 const mostAssets = 100
 
 /** The ticket the panel opened. */
-export interface OpenedTicket {
+export interface JustOpened {
   number: number
   title: string
   customer: string
@@ -43,7 +43,7 @@ interface Props {
   /** Asked to close, with nothing in it that would be lost. */
   onClose: () => void
   /** The ticket is opened and the panel is gone. */
-  onOpened: (ticket: OpenedTicket) => void
+  onOpened: (ticket: JustOpened) => void
   onSignedOut: () => void
 }
 
@@ -58,25 +58,23 @@ export function NewTicketPanel({ asset, customer, fallback, onClose, onOpened, o
   const [sending, setSending] = useState(false)
   // The panel goes before its address does, so that the keyboard can go to the ticket.
   const [done, setDone] = useState(false)
-  // Asked once: its address goes only a moment after it agreed to.
+  // Asked once: it goes only a moment after it closed.
   const leaving = useRef(false)
 
-  const mayLeave = useCallback(() => {
-    if (leaving.current) return true
-    if (sending) return false
-    leaving.current = !typed || window.confirm(t('newTicket.confirmClose'))
-    return leaving.current
-  }, [sending, typed, t])
+  const mayLeave = useCallback(
+    () => leaving.current || (!sending && (!typed || window.confirm(t('newTicket.confirmClose')))),
+    [sending, typed, t])
   useEffect(() => (typed || sending ? holdAddress(mayLeave) : undefined), [typed, sending, mayLeave])
 
   const close = useCallback(() => {
     if (leaving.current) return true
     if (!mayLeave()) return false
+    leaving.current = true
     onClose()
     return true
   }, [mayLeave, onClose])
 
-  function opened(ticket: OpenedTicket) {
+  function opened(ticket: JustOpened) {
     leaving.current = true
     flushSync(() => setDone(true))
     onOpened(ticket)
@@ -105,7 +103,7 @@ interface FormProps {
   /** Whether the ticket is on its way (keep it stable). */
   onSending: (sending: boolean) => void
   onCancel: () => void
-  onOpened: (ticket: OpenedTicket) => void
+  onOpened: (ticket: JustOpened) => void
   onSignedOut: () => void
 }
 
@@ -156,12 +154,13 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
 }) {
   const { t } = useI18n()
   const { allCustomers, can } = useSession()
-  // Setting a priority is working on tickets, also as one is opened; without it, it is normal.
-  const setsPriority = can('tickets.work')
   const action = useAction(onSignedOut)
   const [start] = useState(startNow)
   const [fields, setFields] = useState(start)
   const { customer, requester, title, topic, priority, note, assets } = fields
+  // Setting a priority is working on tickets, also as one is opened; without it, it is normal. One
+  // chosen before the agent's role changed stays in its field, for the core to refuse it in words.
+  const setsPriority = can('tickets.work') || priority !== 'normal'
   const [takenOff, setTakenOff] = useState<string[]>([])
   // Counts the refusals, so that the topics and the assets offered are read again after one: what
   // was chosen may have been retired since.
@@ -194,7 +193,7 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
         requester_email: requester.trim() || null,
         note: note.trim() || null,
         topic_id: topic,
-        priority: setsPriority ? priority : null,
+        priority: priority === 'normal' ? null : priority,
         asset_ids,
       })
     }).then((ok) => {
@@ -209,7 +208,7 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
         {said}
         <label>
           {t('newTicket.customer')}
-          <select required value={customer} disabled={!customers} onChange={(e) => choose(e.target.value)}>
+          <select required value={customer} disabled={!customers || busy} onChange={(e) => choose(e.target.value)}>
             <option value="">{customers ? t('customer.choose') : t('customer.loading')}</option>
             {customers?.map((c) => (
               <option key={c.id} value={c.id}>{c.is_help_desk ? t('customer.helpDesk', { name: c.name }) : c.name}</option>
@@ -217,16 +216,16 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
           </select>
         </label>
         <p className="taken-off" role="status">
-          {takenOff.length > 0 && t('newTicket.takenOff', { names: takenOff.join(', ') })}
+          {takenOff.length > 0 && t('newTicket.takenOff', { count: takenOff.length, names: takenOff.join(', ') })}
         </p>
         <label>
           {t('newTicket.title')}
-          <input required value={title} ref={titleField} onChange={(e) => set({ title: e.target.value })} />
+          <input required readOnly={busy} value={title} ref={titleField} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <div>
           <label>
             {t('newTicket.requester')}
-            <input type="email" value={requester} aria-describedby={`${id}-requester`}
+            <input type="email" readOnly={busy} value={requester} aria-describedby={`${id}-requester`}
               onChange={(e) => set({ requester: e.target.value })} />
           </label>
           <p className="hint" id={`${id}-requester`}>
@@ -235,7 +234,7 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
           </p>
         </div>
         <div className="side-by-side">
-          <div className="topic-field">
+          <div className="choice">
             <label htmlFor={`${id}-topic`}>{t('newTicket.topic')}</label>
             <TopicPicker key={refusals} id={`${id}-topic`} topic={topic ? { id: topic } : null} busy={busy}
               onChoose={(chosen) => {
@@ -246,7 +245,7 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
           {setsPriority && (
             <label>
               {t('ticket.priority')}
-              <select value={priority}
+              <select value={priority} disabled={busy}
                 onChange={(e) => set({ priority: priorities.find((p) => p === e.target.value) ?? 'normal' })}>
                 {priorities.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}
               </select>
@@ -256,12 +255,12 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
         <div>
           <label>
             {t('newTicket.note')}
-            <textarea rows={4} value={note} placeholder={t('newTicket.notePlaceholder')} aria-describedby={`${id}-note`}
+            <textarea rows={4} readOnly={busy} value={note} placeholder={t('newTicket.notePlaceholder')} aria-describedby={`${id}-note`}
               onChange={(e) => set({ note: e.target.value })} />
           </label>
           <p className="hint" id={`${id}-note`}>{t('newTicket.noteHint')}</p>
         </div>
-        <AssetFields key={`${customer} ${refusals}`} customer={customer} chosen={assets}
+        <AssetFields key={`${customer} ${refusals}`} customer={customer} chosen={assets} busy={busy}
           onChange={(chosen) => set({ assets: chosen })} onSignedOut={onSignedOut} />
       </div>
       <footer>
@@ -277,10 +276,12 @@ function Form({ start: startNow, customers, said, onTyped, onSending, onCancel, 
  * The assets the ticket is about, among the customer's active ones: a field for each, and an empty
  * one after them for another. A field put back to none takes its asset off.
  */
-function AssetFields({ customer, chosen, onChange, onSignedOut }: {
+function AssetFields({ customer, chosen, busy, onChange, onSignedOut }: {
   /** '' while none is chosen, when there is nothing to choose from. */
   customer: string
   chosen: readonly AssetChoice[]
+  /** While the ticket is on its way. */
+  busy: boolean
   onChange: (chosen: AssetChoice[]) => void
   onSignedOut: () => void
 }) {
@@ -306,11 +307,11 @@ function AssetFields({ customer, chosen, onChange, onSignedOut }: {
   }
 
   return (
-    <div className="topic-field">
+    <div className="choice">
       <label htmlFor={`${id}-0`}>{t('newTicket.assets')}</label>
       {[...chosen, ...(more ? [null] : [])].map((asset, at) => (
-        <select key={at} id={`${id}-${at}`} aria-label={at > 0 ? t('newTicket.anotherAsset') : undefined}
-          value={asset?.id ?? ''} disabled={!asset && left.length === 0} onChange={(e) => change(at, e.target.value)}>
+        <select key={at} id={`${id}-${at}`} aria-label={at > 0 ? t('newTicket.assetNumber', { number: at + 1 }) : undefined}
+          value={asset?.id ?? ''} disabled={busy || (!asset && left.length === 0)} onChange={(e) => change(at, e.target.value)}>
           <option value="">{asset ? t('newTicket.noAsset') : none}</option>
           {[...(asset ? [asset] : []), ...left].map((a) => <option key={a.id} value={a.id}>{a.name} ({a.kind})</option>)}
         </select>

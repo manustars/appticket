@@ -343,10 +343,10 @@ export interface Messages {
   "newTicket.noteHint": { plural: false; placeholders: never; tags: never }
   "newTicket.submit": { plural: false; placeholders: never; tags: never }
   "newTicket.assets": { plural: false; placeholders: never; tags: never }
-  "newTicket.anotherAsset": { plural: false; placeholders: never; tags: never }
+  "newTicket.assetNumber": { plural: false; placeholders: "number"; tags: never }
   "newTicket.noAsset": { plural: false; placeholders: never; tags: never }
   "newTicket.assetsNoCustomer": { plural: false; placeholders: never; tags: never }
-  "newTicket.takenOff": { plural: false; placeholders: "names"; tags: never }
+  "newTicket.takenOff": { plural: true; placeholders: "count" | "names"; tags: never }
   "newTicket.confirmClose": { plural: false; placeholders: never; tags: never }
   "newTicket.notAllowed": { plural: false; placeholders: never; tags: never }
   "newTicket.filtersDropped": { plural: false; placeholders: "number"; tags: never }
