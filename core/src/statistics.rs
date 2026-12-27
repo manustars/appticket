@@ -342,7 +342,7 @@ pub use agents::{Agent, agents_to_filter_on};
 pub use changed_tickets::ChangedTickets;
 pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
-pub use export::{Language, tickets_file};
+pub use export::{Language, Making, tickets_file, took_too_long};
 pub use sorted_messages::SortedFigure;
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};

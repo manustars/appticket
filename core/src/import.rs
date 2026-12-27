@@ -13,6 +13,7 @@ use crate::customers::CustomerDetails;
 use crate::error::{Error, Result, crossed_another_change, rule};
 use crate::requesters::RequesterDetails;
 use crate::roles::{Grant, Permission};
+use crate::spreadsheet::{BYTE_ORDER_MARK, as_text};
 
 /// What a file of an import holds, one kind per file. Files are taken in this order, so that a
 /// row can refer to something an earlier file creates.
@@ -192,7 +193,11 @@ impl Table {
             header.push(ERROR_COLUMN.to_owned());
             header.len() - 1
         });
-        let mut out = if self.bom { BOM.to_vec() } else { Vec::new() };
+        let mut out = if self.bom {
+            BYTE_ORDER_MARK.to_vec()
+        } else {
+            Vec::new()
+        };
         {
             let mut writer = csv::WriterBuilder::new()
                 .delimiter(self.separator)
@@ -202,13 +207,8 @@ impl Table {
             for (row, why) in rows {
                 let mut cells = row.cells.clone();
                 cells.resize(header.len(), String::new());
-                // A reason starts with a word; should one start with data such as a name like
-                // =1+1, a spreadsheet would take it for a formula.
-                cells[error_at] = if why.starts_with(['=', '+', '-', '@']) {
-                    format!("'{why}")
-                } else {
-                    (*why).to_owned()
-                };
+                // A reason can hold data, such as a name like =1+1.
+                cells[error_at] = as_text(why);
                 writer.write_record(&cells)?;
             }
             writer.flush()?;
@@ -289,9 +289,6 @@ fn phone_numbers_in(cell: Option<&str>) -> Vec<&str> {
 /// and a preview of this many rows can take tens of seconds, close to what proxies wait for.
 pub const MAX_ROWS: usize = 5_000;
 
-/// The byte order mark Excel puts at the start of a "CSV UTF-8" file.
-const BOM: &[u8] = b"\xEF\xBB\xBF";
-
 /// The separator of a file, a semicolon or a comma: whichever its header line has more of,
 /// outside quotes. The column names contain neither.
 fn separator(content: &[u8]) -> u8 {
@@ -315,8 +312,8 @@ fn read(kind: Kind, content: &[u8]) -> Result<Table> {
         Kind::Requesters => (REQUESTER_COLUMNS, &["email_addresses"]),
         Kind::Assets => (ASSET_COLUMNS, &["name", "kind"]),
     };
-    let bom = content.starts_with(BOM);
-    let content = content.strip_prefix(BOM).unwrap_or(content);
+    let bom = content.starts_with(BYTE_ORDER_MARK);
+    let content = content.strip_prefix(BYTE_ORDER_MARK).unwrap_or(content);
     if std::str::from_utf8(content).is_err() {
         return rule(format!(
             "the {} file is not in UTF-8: save it as \"CSV UTF-8\"",

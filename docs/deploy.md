@@ -373,6 +373,30 @@ responses and their solutions took, and the deadlines met and missed. The CSV fi
 the statistics export names who each is assigned to only while they are on, and only to who has the
 permission; for anyone else it has no such column.
 
+That file has a row for each ticket opened in the period, for the filters of the page, with what became
+of the ticket since:
+
+- Its columns and its fixed words are those of the API in every language; its decimals and its topics
+  are in the agent's. Times are in hours, counted as the page is set to count them; those an SLA gave
+  are in the hours of that SLA, also in a file whose name ends in `_clock-hours`.
+- Of several deadlines of a kind, as after a change of priority, it tells the last one, and one that
+  ended as neither met nor missed only where there is no other. The SLA tab counts them all, so a count
+  made on the file can find fewer missed. Of a deadline from before the ticket moved to another customer
+  it says only what the ticket does: when it was due and whether it was met or missed, not the time the
+  other customer's SLA gave.
+- A ticket opened before the help desk kept changes of state has no times, and says whether it was
+  reopened, or its priority changed, only where that is known. The replies of a resolved ticket are
+  those until its solution.
+- An apostrophe stands before each `=`, `+`, `-` or `@` that would start a cell in a title or a name,
+  so that a spreadsheet reads a text and not a formula.
+
+The core makes each file in memory: at most 32 MB, over a hundred thousand tickets with titles of usual
+length, beyond which it asks for a shorter period or a filter; and at most two at a time, counting those
+still being downloaded. Another export waits up to 30 seconds for its turn and is then asked to try again
+in a minute. So that none keeps the others waiting, a file that takes over three minutes to make, also
+because the database no longer answers, is given up, and a download that takes nothing for 30 seconds, or
+lasts over five minutes, is broken off.
+
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access
 ([ADR 0014](adr/0014-remote-access-by-short-lived-links-an-add-on-makes-for-one-device.md)). Only

@@ -57,6 +57,7 @@ mod sentences;
 mod sign_in_limits;
 mod sites;
 mod slas;
+mod spreadsheet;
 mod statistics;
 mod supplied_assets;
 #[cfg(test)]
@@ -380,6 +381,7 @@ async fn main() -> anyhow::Result<()> {
                 asset_states: asset_states::Cache::default(),
                 portal_links,
                 after_answer: tokio_util::task::TaskTracker::new(),
+                exports: Default::default(),
             };
             http::serve(state, listen, web_dir, frame_ancestors).await
         }

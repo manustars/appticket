@@ -17,6 +17,7 @@ use super::times::{Change, Counters, Hours, TicketRow, counting_in, to_solution}
 use super::{Asked, CountedFrom, Filters, Reader, begin_read};
 use crate::error::{Result, rule};
 use crate::migrations;
+use crate::spreadsheet::{BYTE_ORDER_MARK, as_text};
 use crate::tickets::{Priority, TicketState, is_a_reply};
 // `ticket_counts!` expands to the last.
 use crate::topics::{self, TicketTopic, topic_or_under};
@@ -27,8 +28,8 @@ use crate::working_time::TimeZone;
 /// connection to the database goes back before the agent's browser reads any of it, however slowly.
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
-/// What Excel tells a file in UTF-8 by.
-const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+/// How the database says that it gave up a query over its time limit.
+const GIVEN_UP: &str = "57014";
 
 /// The columns, the assignee's apart. They are named, as the values with a name of their own are, with
 /// the words of the API whatever the agent's language, as the columns of an import are, so that what is
@@ -72,15 +73,15 @@ pub enum Language {
 }
 
 impl Language {
+    pub const ALL: [Language; 2] = [Language::En, Language::It];
+
     pub fn named(tag: &str) -> Option<Language> {
-        match tag {
-            "en" => Some(Language::En),
-            "it" => Some(Language::It),
-            _ => None,
-        }
+        Language::ALL
+            .into_iter()
+            .find(|language| language.tag() == tag)
     }
 
-    fn tag(self) -> &'static str {
+    pub fn tag(self) -> &'static str {
         match self {
             Language::En => "en",
             Language::It => "it",
@@ -113,7 +114,6 @@ struct Row {
     customer: String,
     topic_id: Option<Uuid>,
     priority: Priority,
-    priority_word: String,
     origin: String,
     asset: Option<String>,
     state: String,
@@ -143,45 +143,76 @@ struct ChangeRow {
     new_waiting_reason: Option<WaitingReason>,
 }
 
-/// The SQL of the last deadline of `$kind` of the ticket `t` that did not end as neither met nor missed,
-/// `$9` being now: the time it was given, its due instant and how it ended, one past due and not ended
-/// counting as missed. Expands to a literal, to put into `concat!`.
+/// The SQL of the deadline of `$kind` that the ticket `t` is told with, `$9` being now: the last that did
+/// not end as neither met nor missed, or else the last. It gives its time, its due instant and how it
+/// ended, one past due and not ended counting as missed. Of one that had ended when the ticket last moved
+/// to another customer it says what the ticket itself tells the agents of the customer it has now
+/// ([`crate::ticket_deadlines::of_tickets`]): not the time, which the other customer's SLA gave, and
+/// nothing at all when it ended as neither. Expands to a literal, to put into `concat!`.
 macro_rules! last_deadline {
     ($kind:literal) => {
         concat!(
-            "SELECT d.working_seconds, d.due_at,
+            "SELECT CASE WHEN since_the_move.it_ran THEN d.working_seconds END AS working_seconds,
+                    d.due_at,
                     coalesce(d.outcome, CASE WHEN d.due_at < $9 THEN 'missed' END) AS outcome
              FROM ticket_deadlines d
-             WHERE d.ticket_id = t.id AND d.kind = '",
+             CROSS JOIN LATERAL (
+                 SELECT d.ended_at IS NULL OR NOT EXISTS (
+                     SELECT 1 FROM ticket_history h
+                     WHERE h.ticket_id = t.id AND h.new_customer_id IS NOT NULL
+                       AND h.changed_at >= d.ended_at) AS it_ran) since_the_move
+             WHERE d.ticket_id = t.id
+               AND (since_the_move.it_ran OR d.outcome IS DISTINCT FROM 'neither')
+               AND d.kind = '",
             $kind,
-            "' AND d.outcome IS DISTINCT FROM 'neither'
-             ORDER BY d.id DESC LIMIT 1"
+            "' ORDER BY d.outcome IS NOT DISTINCT FROM 'neither', d.id DESC LIMIT 1"
         )
     };
 }
 
-/// The file of the tickets opened in the period that the customer access and the filters leave, their
-/// times counted in `hours`, for a reader of `language`.
+/// How a file is made.
+pub struct Making {
+    /// The hours its times are counted in.
+    pub hours: Hours,
+    /// The language of who reads it.
+    pub language: Language,
+    /// How long the database may take over the tickets before it gives the query up.
+    pub for_the_database: std::time::Duration,
+}
+
+/// The refusal of a file that is given up as it takes too long.
+pub fn took_too_long<T>() -> Result<T> {
+    rule(
+        "the file took longer to make than the help desk waits for one: try again, with a shorter \
+         period or a filter",
+    )
+}
+
+/// The file of the tickets opened in the period that the customer access and the filters leave.
 pub async fn tickets_file(
     db: &PgPool,
     reader: Reader<'_>,
     asked: Asked,
     filters: Filters,
-    hours: Hours,
-    language: Language,
+    making: Making,
     now: OffsetDateTime,
 ) -> Result<TicketsFile> {
     let (mut tx, span) =
         begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
     let with_assignee = span.covered.figures_per_agent.on && reader.sees_others();
+    // As SET LOCAL, which takes no parameter.
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(making.for_the_database.as_millis().to_string())
+        .execute(&mut *tx)
+        .await?;
     // A ticket of the period can be replied to and resolved after it.
-    let (hours, counters) = counting_in(&mut tx, hours, span.end.max(now)).await?;
+    let (hours, counters) = counting_in(&mut tx, making.hours, span.end.max(now)).await?;
     let mut file = File {
         topics: topics::by_id(&mut *tx).await?,
         states_since: migrations::state_changes_kept_since(&mut *tx).await?,
         priorities_since: migrations::priority_changes_kept_since(&mut *tx).await?,
         zone: span.zone,
-        language,
+        language: making.language,
         counters,
         with_assignee,
         csv: csv::WriterBuilder::new()
@@ -195,7 +226,7 @@ pub async fn tickets_file(
         "SELECT s.*, e.changed_at, e.new_state, e.new_waiting_reason
          FROM (
              SELECT t.id, t.number, t.title, t.created_at, t.customer_id, c.name AS customer,
-                    t.topic_id, t.priority, t.priority AS priority_word, t.origin, t.state,
+                    t.topic_id, t.priority, t.origin, t.state,
                     t.sla_version_id AS version,
                     -- The first as the ticket lists them.
                     (SELECT a.name FROM ticket_assets l JOIN assets a ON a.id = l.asset_id
@@ -249,7 +280,15 @@ pub async fn tickets_file(
         .bind(with_assignee)
         .fetch(&mut *tx);
     let mut ticket: Option<(Row, Vec<Change>)> = None;
-    while let Some(row) = rows.try_next().await? {
+    loop {
+        let row = match rows.try_next().await {
+            Ok(Some(row)) => row,
+            Ok(None) => break,
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some(GIVEN_UP) => {
+                return took_too_long();
+            }
+            Err(e) => return Err(e.into()),
+        };
         // Rows that are there already do not make the task wait: it lets others run every so many.
         consume_budget().await;
         let row: ChangeRow = row;
@@ -332,7 +371,7 @@ impl File {
             instant(Some(ticket.created_at))?,
             as_text(&ticket.customer),
             as_text(topic.map_or("", String::as_str)),
-            ticket.priority_word,
+            word_of(ticket.priority).to_owned(),
             ticket.origin,
             as_text(ticket.asset.as_deref().unwrap_or("")),
             ticket.state,
@@ -398,6 +437,16 @@ impl File {
     }
 }
 
+/// The API's word for `priority`.
+fn word_of(priority: Priority) -> &'static str {
+    match priority {
+        Priority::Low => "low",
+        Priority::Normal => "normal",
+        Priority::High => "high",
+        Priority::Urgent => "urgent",
+    }
+}
+
 /// `yes`, or `no`, or nothing where a ticket is older than the record of such changes and has none in it:
 /// it may have had one.
 fn happened(recorded: bool, older_than_the_record: bool) -> String {
@@ -407,26 +456,6 @@ fn happened(recorded: bool, older_than_the_record: bool) -> String {
         (false, true) => "",
     }
     .into()
-}
-
-/// A text that comes from outside as the cell that holds it. A spreadsheet runs one that starts as a
-/// formula does, after white space too, or takes it for a number: an apostrophe before it makes it a
-/// text. The wide forms of the signs, which some spreadsheets take for the signs, count as them.
-fn as_text(text: &str) -> String {
-    let starts_unseen = text.starts_with(char::is_control);
-    let unseen = |c: char| {
-        c.is_whitespace()
-            || c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}')
-    };
-    let formula = text.trim_start_matches(unseen).starts_with([
-        '=', '+', '-', '@', '\u{FF1D}', '\u{FF0B}', '\u{FF0D}', '\u{FF20}',
-    ]);
-    if formula || starts_unseen {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    }
 }
 
 #[cfg(test)]
@@ -442,36 +471,5 @@ mod tests {
             assert_eq!(Language::named(tag).unwrap().tag(), *tag);
         }
         assert_eq!(Language::named("xx"), None);
-    }
-
-    #[test]
-    fn what_a_spreadsheet_would_take_for_a_formula_is_written_as_text() {
-        for formula in [
-            "=1+1",
-            "+1",
-            "-1",
-            "@SUM(A1)",
-            "\t=1",
-            "\rtext",
-            "\ntext",
-            " =1",
-            "\u{A0}+1",
-            "\u{FEFF}=1",
-            "\u{200B}=1",
-            "\u{FF1D}1",
-        ] {
-            assert_eq!(as_text(formula), format!("'{formula}"));
-        }
-        for text in [
-            "",
-            "Printer",
-            "a=1",
-            "'quoted'",
-            " led by a space",
-            "1-2",
-            "\"=1",
-        ] {
-            assert_eq!(as_text(text), text);
-        }
     }
 }
