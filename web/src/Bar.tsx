@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { countAssetProblems } from './api/client'
 import { Avatar } from './Avatar'
 import { Find } from './Find'
-import type { Command } from './findRules'
+import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
 import { accountHref } from './route'
@@ -27,19 +27,19 @@ interface Props {
   tickets: number | null
   /** How many messages wait in the inbox; null while not known. */
   inbox: number | null
-  /** Runs a command picked in the panel that finds things. */
-  onCommand: (command: Exclude<Command, 'shortcuts'>) => void
-  /** Goes to what was found there. */
-  onOpen: (href: string) => void
+  /** Runs an action picked in the panel that finds things. */
+  onAction: (action: Exclude<Action, 'shortcuts'>) => void
+  /** Goes to a section or to what was found there, called `name`. */
+  onOpen: (href: string, name: string) => void
   /** The agent asks to sign out. */
   onLeave: () => void
   /** The core no longer knows the session. */
   onSignedOut: () => void
 }
 
-export function Bar({ section, accountCurrent, listHref, tickets, inbox, onCommand, onOpen, onLeave, onSignedOut }: Props) {
+export function Bar({ section, accountCurrent, listHref, tickets, inbox, onAction, onOpen, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
-  const sections = allowedSections(useSession())
+  const sections = allowedSections(useSession(), listHref)
   const current = (s: Section) => (section === s ? 'page' : undefined)
   // The count of the tickets is of the list as filtered, as the list itself shows it.
   const counts: Partial<Record<Section, number | null>> = { tickets, inbox }
@@ -56,13 +56,13 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, onComma
         {sections.map(({ section: s, label, href }) => (s === 'assets' ? (
           <AssetsSection key={s} label={t(label)} href={href} current={current(s)} onSignedOut={onSignedOut} />
         ) : (
-          <a key={s} href={s === 'tickets' ? listHref : href} aria-current={current(s)}>
+          <a key={s} href={href} aria-current={current(s)}>
             {t(label)}
             {counts[s] != null && <> <span className="section-count">{formatNumber(counts[s])}</span></>}
           </a>
         )))}
       </nav>
-      <Find onCommand={onCommand} onOpen={onOpen} onSignedOut={onSignedOut} />
+      <Find sections={sections} onAction={onAction} onOpen={onOpen} onSignedOut={onSignedOut} />
       <ThemeSwitcher />
       <AgentMenu accountCurrent={accountCurrent} onLeave={onLeave} />
     </header>

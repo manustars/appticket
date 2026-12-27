@@ -27,9 +27,12 @@ function watch(onChange: () => void) {
 /** The theme chosen now, following what changes it. */
 export const useTheme = (): Theme => useSyncExternalStore(watch, currentTheme)
 
-/** Which of the two the page is in: the choice, else the system's. */
-export const shownTheme = (theme: Theme): 'light' | 'dark' =>
-  theme !== 'system' ? theme : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+/** Of the two the page can be in, the one it is not in now, by the choice or else by the system. */
+export function otherTheme(): 'light' | 'dark' {
+  const theme = currentTheme()
+  const dark = theme === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : theme === 'dark'
+  return dark ? 'light' : 'dark'
+}
 
 /** Shows the theme at once and remembers it in this browser; System forgets the choice. */
 export function chooseTheme(theme: Theme) {

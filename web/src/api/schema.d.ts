@@ -4543,6 +4543,7 @@ export interface components {
              */
             address?: string | null;
             customer_name: string;
+            customer_offboarded: boolean;
             /** @description Whether they left their customer. */
             departed: boolean;
             /** Format: uuid */
@@ -11951,7 +11952,7 @@ export interface operations {
     find_requesters: {
         parameters: {
             query: {
-                /** @description Text found in the requester's name or in any of their addresses. */
+                /** @description Text found in the requester's name or in any of their addresses, at most 200 characters. */
                 q: string;
             };
             header?: never;

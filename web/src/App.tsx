@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Account } from './Account'
 import { Admin } from './Admin'
 import {
@@ -23,7 +24,7 @@ import { AssetPage } from './AssetPage'
 import { Bar } from './Bar'
 import { Bench } from './Bench'
 import { CustomerPage, Customers } from './Customers'
-import type { Command } from './findRules'
+import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
 import { Import } from './Import'
@@ -39,13 +40,13 @@ import {
   useRoute,
   type TicketFilters,
 } from './route'
-import { allowedSections, sectionOf } from './sections'
+import { sectionOf } from './sections'
 import { ServicePage, Services } from './Services'
 import { SessionContext, type Session } from './session'
 import { useSessionEnd, type Deadlines, type EndReason } from './sessionEnd'
 import { SessionWarnings } from './SessionWarnings'
 import { Statistics } from './Statistics'
-import { chooseTheme, currentTheme, shownTheme } from './theme'
+import { chooseTheme, otherTheme } from './theme'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { RequesterPage } from './Requester'
 import { usePoll } from './usePoll'
@@ -295,36 +296,33 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const [newTicket, setNewTicket] = useState(0)
   if (newTicket > 0 && !onList && route.view !== 'ticket') setNewTicket(0)
   const askNewTicket = useCallback((open: boolean) => setNewTicket((asked) => (open ? asked + 1 : 0)), [])
-  const pageStart = useRef<HTMLDivElement>(null)
-  // Where a result or a command leads: the page takes the keyboard, as the control that had it may
-  // be gone with the page before.
-  const open = (href: string) => {
+  // Where the panel that finds things leads: the page's start says its name and takes the keyboard,
+  // as the control that had it may be gone with the page before.
+  const [ledTo, setLedTo] = useState('')
+  const pageStart = useRef<HTMLParagraphElement>(null)
+  const open = (href: string, name: string) => {
+    flushSync(() => setLedTo(name))
     go(href)
     pageStart.current?.focus({ preventScroll: true })
   }
-  const runCommand = (command: Exclude<Command, 'shortcuts'>) => {
-    switch (command) {
-      case 'newTicket':
-        // Beside the open ticket where both show. The address is changed first: the form closes on
-        // the pages that are not the bench.
-        if (!onList && (route.view !== 'ticket' || isNarrow())) go(listHref)
-        askNewTicket(true)
-        break
-      case 'mine': case 'unassigned': case 'everyones': {
-        // As the bench's switch does, with the other filters as they are.
-        const next = { ...filters, assignee: ({ mine: 'me', unassigned: 'none', everyones: '' } as const)[command] }
-        if (onList) replace(ticketsHref(next))
-        else go(ticketsHref(next))
-        pageStart.current?.focus({ preventScroll: true })
-        break
-      }
-      case 'theme':
-        chooseTheme(shownTheme(currentTheme()) === 'dark' ? 'light' : 'dark')
-        break
-      default:
-        open(command === 'tickets' ? listHref
-          : allowedSections(session).find(({ section }) => section === command)?.href ?? listHref)
-    }
+  // As the bench's switch does: the other filters stay, and so does the ticket open beside it. From
+  // where the queue does not show, it leads there.
+  const showQueueOf = (assignee: string) => {
+    const next = { ...filters, assignee }
+    if (onList || (route.view === 'ticket' && !isNarrow())) changeFilters(next)
+    else open(ticketsHref(next), t('desk.tickets'))
+  }
+  const actions: Record<Exclude<Action, 'shortcuts'>, () => void> = {
+    newTicket: () => {
+      // Beside the open ticket where both show. The address is changed first: the form closes on
+      // the pages that are not the bench.
+      if (!onList && (route.view !== 'ticket' || isNarrow())) go(listHref)
+      askNewTicket(true)
+    },
+    mine: () => showQueueOf('me'),
+    unassigned: () => showQueueOf('none'),
+    everyones: () => showQueueOf(''),
+    theme: () => chooseTheme(otherTheme()),
   }
   // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
   // The bench reads its queue by itself, in pages (useQueue.ts).
@@ -384,11 +382,11 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
         <>
           <Bar section={sectionOf(route)} accountCurrent={route.view === 'account'} listHref={listHref}
             tickets={tickets?.length ?? null} inbox={inbox?.length ?? null}
-            onCommand={runCommand} onOpen={open} onLeave={leave} onSignedOut={onSignedOut} />
+            onAction={(action) => actions[action]()} onOpen={open} onLeave={leave} onSignedOut={onSignedOut} />
           <main>
-            {/* Takes the keyboard when a command leads to a page, for Tab to go on from its start.
-                Empty and not the page itself, which a press on any of its words would then focus. */}
-            <div className="page-start" ref={pageStart} tabIndex={-1} />
+            {/* Not the page itself, which a press on any of its words would then focus; empty again
+                once the keyboard goes on, as the page has its own heading. */}
+            <p className="page-start visually-hidden" ref={pageStart} tabIndex={-1} onBlur={() => setLedTo('')}>{ledTo}</p>
             {/* What the page declares with <PageHead> is drawn here. */}
             <div className="page-head" ref={setHeadSlot} />
             <div className="page-body">

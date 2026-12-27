@@ -1,6 +1,10 @@
 // What opens over the whole page and holds the keyboard until it is closed (.dialog in index.css):
 // the panel that finds things and the list of the shortcuts.
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { setDialogSlot } from './dialogSlot'
+
+/** What takes the keyboard. */
+const control = ':is(a[href], input, button, select, textarea, [tabindex]):not(:disabled, [tabindex="-1"])'
 
 interface Props {
   /** Its name, for screen readers. */
@@ -34,6 +38,7 @@ function keepCaret(): () => void {
  */
 export function Dialog({ label, className = '', onClose, fallback, children }: Props) {
   const box = useRef<HTMLDialogElement>(null)
+  const warnings = useRef<HTMLDivElement>(null)
 
   // Closed before it leaves the page, which is when the browser gives the focus back.
   useLayoutEffect(() => {
@@ -49,30 +54,64 @@ export function Dialog({ label, className = '', onClose, fallback, children }: P
     }
   }, [fallback])
 
-  // From the last control Tab would go on to the browser's own.
-  const keepInside = (e: KeyboardEvent) => {
-    if (e.key !== 'Tab') return
-    const controls = box.current?.querySelectorAll<HTMLElement>('input, button')
-    if (!controls?.length) return
-    const [first, last] = [controls[0], controls[controls.length - 1]]
-    if (document.activeElement !== (e.shiftKey ? first : last)) return
-    e.preventDefault()
-    ;(e.shiftKey ? last : first).focus()
-  }
+  // Listened to on the element, and not through React, which gives what is drawn in the dialog's slot
+  // (dialogSlot.ts) to the page that draws it.
+  useEffect(() => {
+    const dialog = box.current
+    const slot = warnings.current
+    if (!dialog || !slot) return
+    const controls = () => [...dialog.querySelectorAll<HTMLElement>(control)].filter((one) => one.getClientRects().length > 0)
+
+    // From the last control Tab would go on to the browser's own.
+    const keepInside = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Tab') return
+      const all = controls()
+      const at = all.findIndex((one) => one === document.activeElement)
+      const last = all.length - 1
+      if (at > 0 && at < last) return
+      if (at === (e.shiftKey ? last : 0) && last > 0) return
+      e.preventDefault()
+      all[e.shiftKey ? last : 0]?.focus()
+    }
+
+    const pressed = (e: globalThis.MouseEvent) => {
+      if (e.target === dialog) {
+        // On the page behind, which is the dialog's own box: its content fills the rest.
+        e.preventDefault()
+        onClose()
+      } else if (e.target instanceof Element && !e.target.closest(control)) {
+        // On words, which would take the focus from the control that has it.
+        e.preventDefault()
+      }
+    }
+
+    // A warning answered goes, with the button that had the focus.
+    const answered = new MutationObserver(() => {
+      if (document.activeElement === document.body) controls()[0]?.focus()
+    })
+    dialog.addEventListener('keydown', keepInside)
+    dialog.addEventListener('mousedown', pressed)
+    answered.observe(slot, { childList: true, subtree: true, attributes: true })
+    return () => {
+      dialog.removeEventListener('keydown', keepInside)
+      dialog.removeEventListener('mousedown', pressed)
+      answered.disconnect()
+    }
+  }, [onClose])
+
+  const slotted = useCallback((element: HTMLDivElement | null) => {
+    warnings.current = element
+    setDialogSlot(element)
+  }, [])
 
   return (
-    <dialog ref={box} className={`dialog ${className}`} aria-label={label} onKeyDown={keepInside}
+    <dialog ref={box} className={`dialog ${className}`} aria-label={label}
       // Escape: closed by the closing above, at once, where the browser would say so only later.
       onCancel={(e) => { e.preventDefault(); onClose() }}
       // A browser may close it all the same without asking; not after the closing above, when it may
       // be open again.
-      onClose={() => { if (!box.current?.open) onClose() }}
-      onMouseDown={(e) => {
-        // On the page behind, which is the dialog's own box: its content fills the rest.
-        if (e.target !== e.currentTarget) return
-        e.preventDefault()
-        onClose()
-      }}>
+      onClose={() => { if (!box.current?.open) onClose() }}>
+      <div ref={slotted} />
       <div className="dialog-content">{children}</div>
     </dialog>
   )

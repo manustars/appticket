@@ -265,7 +265,7 @@ async fn add_requester(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct RequesterSearch {
-    /// Text found in the requester's name or in any of their addresses.
+    /// Text found in the requester's name or in any of their addresses, at most 200 characters.
     // Optional only so that a request without it is refused with a Problem body.
     #[param(required, value_type = String)]
     q: Option<String>,
@@ -292,6 +292,12 @@ async fn find_requesters(
                 "q must say what to find in requesters' names and addresses".into(),
             )
         })?;
+    if text.chars().count() > requesters::LONGEST_SEARCHED {
+        return Err(ApiError::BadRequest(format!(
+            "q must be at most {} characters long",
+            requesters::LONGEST_SEARCHED
+        )));
+    }
     Ok(Json(
         requesters::find(&state.db, text, &agent.customer_access).await?,
     ))

@@ -346,7 +346,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 }
 /* The field that finds things and runs commands (Find.tsx): in the bar a button drawn as a field,
    which opens the panel. Where the bar is short of room its words are cut before a section goes out
-   of view, and in a window too narrow for every section beside it, it is its icon alone. */
+   of view, and in a window where an administrator's sections leave them no room it is its icon
+   alone. */
 .find-button {
   flex: 0 1000 20rem;
   min-width: 7rem;
@@ -360,7 +361,7 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .find-words { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .find-button kbd { flex: none; margin: 0; }
 .glass { flex: none; width: 1.1rem; height: 1.1rem; }
-@media (width < 1100px) {
+@media (width < 1200px) {
   .find-button { flex: none; min-width: 0; padding: 0.45rem; }
   .find-button :is(.find-words, kbd) { display: none; }
 }
@@ -373,9 +374,8 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
    that it stays where it is while what it holds grows. Its content fills it: a press on the element
    itself is one on the page behind. */
 .dialog {
-  width: min(40rem, 100vw - 2rem);
   max-width: none;
-  max-height: none;
+  max-height: calc(100dvh - 2 * min(6rem, 8vh));
   margin: min(6rem, 8vh) auto auto;
   padding: 0;
   border: 1px solid var(--field-line);
@@ -388,8 +388,12 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 }
 .dialog::backdrop { background: color-mix(in srgb, black 45%, transparent); }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(-0.4rem); } }
-.dialog-content { display: flex; flex-direction: column; max-height: calc(100dvh - 2 * min(6rem, 8vh)); }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* The warning before the session ends, at the top of what is open (dialogSlot.ts). */
+.dialog .warning.session-ending { margin: 0.6rem; }
 .dialog kbd { padding: 0 0.35rem; border: 1px solid var(--field-line); border-radius: 5px; background: var(--surface); font: inherit; font-size: 0.8333rem; }
+.dialog.find { width: min(40rem, 100vw - 2rem); }
 /* The panel: the field, what it finds, which scrolls, and the keys. The field is the only thing in
    it that takes the keyboard but for Close, so the line under it is its focus ring. */
 .find-field { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.6rem 0.6rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); }
