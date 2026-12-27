@@ -100,6 +100,7 @@ describe('the statistics\' address', () => {
       '#/statistics/overview?from=2026-11-27&to=2026-12-26'],
     ['every filter', { period: '7d', customer, topic, priority: 'high', origin: 'addon' },
       `#/statistics/overview?period=7d&customer=${customer}&topic=${topic}&priority=high&origin=addon`],
+    ['the hours of the clock', { hours: 'clock' }, '#/statistics/overview?hours=clock'],
   ])('keeps %s', (_, change, href) => {
     const filters = { ...defaultStatisticsFilters, ...change }
     expect(statisticsHref('overview', filters)).toBe(href)
@@ -112,6 +113,7 @@ describe('the statistics\' address', () => {
     ['one day alone', 'from=2026-11-27'],
     ['a day the calendar does not have', 'from=2026-02-30&to=2026-03-05'],
     ['days written in another way', 'from=27/11/2026&to=26/12/2026'],
+    ['hours there are not', 'hours=office'],
     ['ids that are none, a priority and an origin there are not', 'customer=c1&topic=%22&priority=blocking&origin=phone'],
   ])('drops what it cannot be: %s', (_, query) => {
     expect(filtersOf(query)).toEqual(defaultStatisticsFilters)
@@ -123,8 +125,8 @@ describe('the statistics\' address', () => {
   })
 
   it('asks the core for a ready-made period by its name and for two days as they are', () => {
-    expect(statisticsQuery({ ...defaultStatisticsFilters, customer })).toEqual({ period: '30d', customer })
+    expect(statisticsQuery({ ...defaultStatisticsFilters, customer })).toEqual({ period: '30d', customer, hours: 'sla' })
     expect(statisticsQuery({ ...defaultStatisticsFilters, period: 'dates', from: '2026-11-27', to: '2026-12-26' }))
-      .toEqual({ from: '2026-11-27', to: '2026-12-26' })
+      .toEqual({ from: '2026-11-27', to: '2026-12-26', hours: 'sla' })
   })
 })

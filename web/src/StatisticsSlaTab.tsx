@@ -1,6 +1,6 @@
 // The SLA tab of the statistics: the shares of first response and of solution deadlines met against
 // the share to respect, over the period and through it, by priority and by customer.
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SlaPriorityTimes, StatisticsShare, StatisticsShareFigure, StatisticsSla } from './api/client'
 import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
@@ -15,9 +15,7 @@ import {
   bucketSlot, deadlinesChangeWords, metWords, overTimeWords, percentWords, periodKey, shareChangeWords, shareWords,
 } from './statisticsWords'
 import { Tag } from './Tag'
-
-/** The customers shown at first, those with the most missed deadlines. */
-const FIRST_CUSTOMERS = 10
+import { useFirstRows } from './useFirstRows'
 
 export function StatisticsSlaTab({ answer }: { answer: StatisticsSla }) {
   const i18n = useI18n()
@@ -142,8 +140,8 @@ function GivenTime({ time, atAllHours = false }: { time: SlaPriorityTimes['solut
 /** The customers with a deadline that ended, each against its own share to respect. */
 function ByCustomer({ customers }: { customers: StatisticsSla['by_customer'] }) {
   const { t, formatNumber } = useI18n()
-  const [all, setAll] = useState(false)
-  const more = customers.length > FIRST_CUSTOMERS
+  // At first those with the most missed deadlines.
+  const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
   return (
     <Card title={t('statistics.sla.byCustomer')} line={t('statistics.sla.byCustomerLine')}>
       <div className="table-scroll">
@@ -155,7 +153,7 @@ function ByCustomer({ customers }: { customers: StatisticsSla['by_customer'] }) 
             </tr>
           </thead>
           <tbody>
-            {(all ? customers : customers.slice(0, FIRST_CUSTOMERS)).map((customer) => {
+            {shown.map((customer) => {
               const { id, name, own_sla: ownSla, to_respect_percent: toRespect } = customer
               return (
                 <tr key={id}>
@@ -175,12 +173,7 @@ function ByCustomer({ customers }: { customers: StatisticsSla['by_customer'] }) 
           </tbody>
         </table>
       </div>
-      {more && (
-        <button type="button" className="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? t('statistics.sla.firstCustomers', { count: FIRST_CUSTOMERS })
-            : t('statistics.sla.allCustomers', { count: customers.length })}
-        </button>
-      )}
+      {more}
     </Card>
   )
 }

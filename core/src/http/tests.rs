@@ -66,6 +66,7 @@ mod statistics;
 mod statistics_overview;
 mod statistics_sla;
 mod statistics_team;
+mod statistics_times;
 mod supervisor_role;
 mod ticket_actions_within_access;
 mod ticket_deadlines;

@@ -1,5 +1,5 @@
 // The Overview of the statistics: how many tickets come in and how many are solved, over the period
-// and through it; how many are left open, how old those open now are and how many are at risk; and
+// and through it, and how long that takes; how many are left open, how old those open now are and how many are at risk; and
 // when the tickets arrive, where from and with which priority.
 import type { StatisticsOverview } from './api/client'
 import { BarCard } from './BarCard'
@@ -11,6 +11,7 @@ import { FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { OpenNowBox } from './OpenNowBox'
+import { TimeBox } from './TimeBox'
 import { dayName, week } from './slaWords'
 import {
   ageSlot, bucketSlot, hourWords, noneOpened, noneOverTime, noneStillOpen, overTimeWords, periodKey, stillOpenSlot,
@@ -32,6 +33,8 @@ export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }
       <div className="count-boxes">
         <FigureBox label={t('statistics.opened')} figure={answer.opened} />
         <FigureBox label={t('statistics.resolved')} figure={answer.resolved} />
+        <TimeBox of="firstResponse" told="median" figure={answer.first_response} hours={answer.hours} />
+        <TimeBox of="solution" told="median" figure={answer.solution} hours={answer.hours} />
         <OpenNowBox openNow={answer.open_now} />
         <AtRiskNowBox atRisk={answer.at_risk_now} />
       </div>

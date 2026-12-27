@@ -2,7 +2,7 @@
 // cut where it takes more than half the chart, and its value after it (.chart in index.css). A slot has its tooltip as in the charts along time,
 // and the up and down arrows go from one to the next.
 import { useId } from 'react'
-import { barPath, barsIn, columnHeight, cutName, type Series, type Slot } from './chart'
+import { barPath, barsIn, columnHeight, cutName, valueWords, type Series, type Slot } from './chart'
 import { ChartTooltip } from './ChartTooltip'
 import { useI18n } from './i18n/context'
 import { useChartSlots, useWidth } from './useChartSlots'
@@ -16,7 +16,7 @@ export function BarChart({ name, slots, series }: { name: string; slots: Slot[];
   const [box, width] = useWidth()
   const keys = useId()
   const { shown, leave, slot: slotProps } = useChartSlots(slots.length, { back: 'ArrowUp', on: 'ArrowDown', first: 0 })
-  const words = series.values.map(formatNumber)
+  const words = series.values.map((_, i) => valueWords(series, i, formatNumber))
   const { left, room, letters } = barsIn(width, slots.map(({ label }) => label), words)
   // Where nothing is counted there is no bar at all.
   const most = Math.max(1, ...series.values)

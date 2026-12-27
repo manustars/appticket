@@ -96,6 +96,18 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     .execute(&db)
     .await
     .unwrap();
+    // And a first response.
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, author_id, from_address, to_address, subject,
+                               body_text, created_at)
+         SELECT gen_random_uuid(), t.id, 'outbound', a.id, 'helpdesk@helpdesk.test',
+                r.address, 'Jams', 'Restart it.', t.created_at
+         FROM tickets t JOIN requester_addresses r USING (requester_id)
+         CROSS JOIN (SELECT id FROM agents LIMIT 1) a",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
     for agent in [&t.limited_agent, &t.all_customers_agent] {
         sqlx::query("UPDATE tickets SET assignee_id = $1")
             .bind(agent.agent)
@@ -140,6 +152,12 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
             let customers = sla["by_customer"].as_array().unwrap();
             assert_eq!(customers.len(), tickets.len(), "{filter}");
+            let times = agent.get(&format!("/api/statistics/times?{filter}")).await;
+            assert_eq!(
+                times["first_response"]["tickets"],
+                tickets.len(),
+                "{filter}"
+            );
             let team = agent.get(&format!("/api/statistics/team?{filter}")).await;
             assert_eq!(team["open_now"]["tickets"], tickets.len(), "{filter}");
         }

@@ -1,18 +1,23 @@
 // The tabs of the statistics, one entry each: its address, its name, the read of the core that
 // answers it and how the answer is drawn. A new tab is one entry here; the page (Statistics.tsx)
-// owns what all of them share: the period and the filters, the words that say them, the wait for the
-// answer and the day from which the figures are complete.
+// owns what all of them share: the period, the filters and the hours, the words that say them, the
+// wait for the answer and the day from which the figures are complete.
 import type { ReactNode } from 'react'
 import {
-  statisticsOverview, statisticsSla, statisticsTeam, type StatisticsOverview, type StatisticsQuery,
+  statisticsOverview, statisticsSla, statisticsTeam, statisticsTimes, type StatisticsHours, type StatisticsOverview,
+  type StatisticsQuery,
 } from './api/client'
 import type { PlainKey } from './i18n/catalog'
 import { StatisticsOverviewTab } from './StatisticsOverviewTab'
 import { StatisticsSlaTab } from './StatisticsSlaTab'
 import { StatisticsTeamTab } from './StatisticsTeamTab'
+import { StatisticsTimesTab } from './StatisticsTimesTab'
 
 /** What the read of every tab says beside its figures. */
-type Common = Pick<StatisticsOverview, 'period' | 'complete_from'>
+interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from'> {
+  /** The hours its times are counted in, of a tab that tells how long tickets take. */
+  hours?: StatisticsHours
+}
 
 interface Entry<Answer extends Common> {
   /** Its word in the address, `#/statistics/<id>`: links to it are written down, so it does not change. */
@@ -27,6 +32,8 @@ interface Entry<Answer extends Common> {
 export interface TabAnswer {
   period: Common['period']
   completeFrom: string | null
+  /** Null for a tab without times, which goes by no choice of hours. */
+  hours: StatisticsHours | null
   figures: () => ReactNode
 }
 
@@ -45,6 +52,7 @@ const tab = <Answer extends Common>({ id, label, read, draw }: Entry<Answer>): S
     return {
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
+      hours: answer.hours ?? null,
       figures: () => draw(answer, query),
     }
   },
@@ -63,6 +71,12 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     label: 'statistics.sla',
     read: statisticsSla,
     draw: (answer) => <StatisticsSlaTab answer={answer} />,
+  }),
+  tab({
+    id: 'times',
+    label: 'statistics.times',
+    read: statisticsTimes,
+    draw: (answer) => <StatisticsTimesTab answer={answer} />,
   }),
   tab({
     id: 'team',

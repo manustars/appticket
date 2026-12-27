@@ -1,0 +1,163 @@
+// The Times tab of the statistics: how long the first response and the solution take, as the time in
+// the middle and the one nine tickets in ten stay within, by bands of duration, by priority and by
+// topic; where the time to the solution goes; and the tickets resolved with a single reply.
+import type { ReactNode } from 'react'
+import type { StatisticsTicketsInBand, StatisticsTime, StatisticsTimes } from './api/client'
+import { BarCard } from './BarCard'
+import { Card } from './Card'
+import type { Series } from './chart'
+import { ChartCard } from './ChartCard'
+import { ColumnChart } from './ColumnChart'
+import { CountBox } from './CountBox'
+import { bandSlot, durationWords, hoursWords, partWords } from './durationWords'
+import { Change } from './FigureBox'
+import { useI18n } from './i18n/context'
+import { MeasureBar } from './MeasureBar'
+import { percentWords, shareChangeWords } from './statisticsWords'
+import { TimeBox } from './TimeBox'
+import { TopicPath } from './TopicPicker'
+import { useFirstRows } from './useFirstRows'
+
+export function StatisticsTimesTab({ answer }: { answer: StatisticsTimes }) {
+  const { t } = useI18n()
+  const { first_response: first, solution, hours } = answer
+  const day = hours.day_seconds ?? null
+  return (
+    <>
+      <div className="count-boxes">
+        <TimeBox of="firstResponse" told="median" figure={first} hours={hours} />
+        <TimeBox of="firstResponse" told="nine" figure={first} hours={hours} />
+        <TimeBox of="solution" told="median" figure={solution} hours={hours} />
+        <TimeBox of="solution" told="nine" figure={solution} hours={hours} />
+        <SingleReplyBox figure={answer.single_reply} />
+      </div>
+      <p className="muted">{t('statistics.times.line')}</p>
+      <div className="share-cards">
+        <Bands title={t('statistics.times.wait')} line={t('statistics.times.waitLine')} bands={answer.first_response_bands}
+          none={first.tickets > 0 ? undefined : t('statistics.times.waitNone')} />
+        <Bands title={t('statistics.times.solution')} line={t('statistics.times.solutionLine')} bands={answer.solution_bands}
+          none={solution.tickets > 0 ? undefined : t('statistics.times.solutionNone')} />
+      </div>
+      <TimeSpent spent={answer.time_spent} />
+      <TimesTable title={t('statistics.times.byPriority')} line={t('statistics.times.byPriorityLine')} heading={t('ticket.priority')}
+        day={day} rows={answer.by_priority.map((row) => ({ ...row, key: row.priority, name: t(`priority.${row.priority}`) }))} />
+      <TimesTable title={t('statistics.times.byTopic')} line={t('statistics.times.byTopicLine')} heading={t('filters.topic')}
+        day={day} rows={answer.by_topic.map((row) => ({
+          ...row, key: row.topic?.id ?? '', name: row.topic ? <TopicPath topic={row.topic} /> : t('statistics.times.noTopic'),
+        }))} />
+    </>
+  )
+}
+
+/** The tickets resolved with one reply alone, of those resolved with any. */
+function SingleReplyBox({ figure }: { figure: StatisticsTimes['single_reply'] }) {
+  const i18n = useI18n()
+  const { t, formatNumber } = i18n
+  const share = ({ tickets, of, percent }: Pick<typeof figure, 'tickets' | 'of' | 'percent'>) => ({ met: tickets, of, percent })
+  const change = figure.before
+    ? shareChangeWords({ ...share(figure), before: share(figure.before) }, i18n, 'statistics.times.singleReplyNoneBefore')
+    : { arrow: null, words: t('statistics.change.unknown') }
+  return (
+    <CountBox label={t('statistics.times.singleReply')} value={percentWords(share(figure), i18n)} empty={figure.of === 0} line={(
+      <>
+        {figure.of === 0 ? t('statistics.times.singleReplyNone')
+          : t('statistics.times.singleReplyOf', { tickets: formatNumber(figure.tickets), of: formatNumber(figure.of) })}
+        <br />
+        <Change {...change} />
+      </>
+    )} />
+  )
+}
+
+/** The tickets of the period by how long they took. */
+function Bands({ title, line, none, bands }: {
+  title: string
+  line: string
+  none: string | undefined
+  bands: StatisticsTicketsInBand[]
+}) {
+  const i18n = useI18n()
+  const { t } = i18n
+  const slots = bands.map((band) => bandSlot(band, i18n))
+  const series: Series<number>[] = [
+    { name: t('statistics.times.tickets'), colour: 1, values: bands.map(({ tickets }) => tickets) },
+  ]
+  return (
+    <ChartCard title={title} line={line} none={none} slotHeading={t('statistics.times.time')} slots={slots} series={series}
+      chart={<ColumnChart name={title} series={series} slots={slots} allLabels />} />
+  )
+}
+
+/** The time to the solution, split into what the tickets were worked on and what they waited for. */
+function TimeSpent({ spent: { whole_seconds: whole, parts } }: { spent: StatisticsTimes['time_spent'] }) {
+  const i18n = useI18n()
+  const { t } = i18n
+  return (
+    <BarCard title={t('statistics.times.spent')} line={t('statistics.times.spentLine', { time: hoursWords(whole, i18n) })}
+      none={whole > 0 ? undefined : t('statistics.times.spentNone')}
+      slotHeading={t('statistics.times.spent')} counted={t('statistics.times.time')}
+      rows={parts.map((part) => ({
+        name: t(part.spent === 'worked_on' ? 'statistics.times.spent.worked_on' : `waitingReason.${part.spent}`),
+        value: part.seconds,
+        words: partWords(part, i18n),
+      }))} />
+  )
+}
+
+interface TimesRow {
+  key: string
+  name: ReactNode
+  first_response: StatisticsTime
+  solution: StatisticsTime
+}
+
+/** The times of some tickets a row, each beside a bar against the longest of its column. */
+function TimesTable({ title, line, heading, day, rows }: {
+  title: string
+  line: string
+  heading: string
+  day: number | null
+  rows: TimesRow[]
+}) {
+  const i18n = useI18n()
+  const { t } = i18n
+  const { shown, more } = useFirstRows(rows, 'statistics.times.allTopics')
+  if (rows.length === 0) return <Card title={title}><p className="empty">{t('statistics.times.byTopicNone')}</p></Card>
+  const longest = (of: 'first_response' | 'solution') => Math.max(...rows.map((row) => row[of].median_seconds ?? 0))
+  const cell = (time: StatisticsTime, most: number) => (
+    <td>
+      <span className="share">
+        <MeasureBar fill={most > 0 ? (time.median_seconds ?? 0) / most : 0} />
+        <strong>{durationWords(time.median_seconds, day, i18n)}</strong>
+      </span>
+      <span className="chart-note">{t('statistics.times.ofTickets', { count: time.tickets })}</span>
+    </td>
+  )
+  return (
+    <Card title={title} line={line}>
+      <div className="table-scroll">
+        <table className="share-table">
+          <thead>
+            <tr>
+              <th scope="col">{heading}</th>
+              <th scope="col">{t('statistics.times.firstResponseMedian')}</th>
+              <th scope="col">{t('statistics.times.solutionMedian')}</th>
+              <th scope="col" className="figure">{t('statistics.times.solutionNine')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => (
+              <tr key={row.key}>
+                <th scope="row">{row.name}</th>
+                {cell(row.first_response, longest('first_response'))}
+                {cell(row.solution, longest('solution'))}
+                <td className="figure">{durationWords(row.solution.nine_in_ten_seconds, day, i18n)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {more}
+    </Card>
+  )
+}

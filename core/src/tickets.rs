@@ -218,6 +218,21 @@ pub async fn emit_opened(tx: &mut Transaction<'_, Postgres>, number: i64) -> Res
     .await
 }
 
+/// The SQL condition that the message `$message` (its alias in the query), if it is on a ticket, is a
+/// reply an agent sent on it: all that agents send there but announcements (see [`send`]). Expands to
+/// a literal, to put into `concat!`.
+macro_rules! is_a_reply {
+    ($message:literal) => {
+        concat!(
+            $message,
+            ".direction = 'outbound' AND ",
+            $message,
+            ".announcement_id IS NULL"
+        )
+    };
+}
+pub(crate) use is_a_reply;
+
 /// The SQL condition that the message `m`, on a ticket within an agent's access, is shown to them.
 /// `$narrowing` is the narrowing to that access and `$parent` whether the ticket is a parent, which
 /// receives the answers of key requesters of every customer the failure affects. A limited agent

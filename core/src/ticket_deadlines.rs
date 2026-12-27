@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::error::Result;
 use crate::slas::{Amount, Content};
-use crate::tickets::{Priority, TicketOrigin, TicketState};
+use crate::tickets::{Priority, TicketOrigin, TicketState, is_a_reply};
 use crate::working_time::{Calculator, Counting, NoAnswer};
 
 /// What a deadline is for.
@@ -110,14 +110,13 @@ pub(crate) async fn start(
         version: Option<Uuid>,
         replied: bool,
     }
-    // What agents send on a ticket, announcements apart, are its replies (`tickets::send`).
-    let row: Row = sqlx::query_as(
+    let row: Row = sqlx::query_as(concat!(
         "SELECT t.number, t.origin, t.priority, t.state, t.sla_version_id AS version,
-                EXISTS (SELECT 1 FROM messages m
-                        WHERE m.ticket_id = t.id AND m.direction = 'outbound'
-                          AND m.announcement_id IS NULL) AS replied
-         FROM tickets t WHERE t.id = $1",
-    )
+                EXISTS (SELECT 1 FROM messages m WHERE m.ticket_id = t.id AND ",
+        is_a_reply!("m"),
+        ") AS replied
+         FROM tickets t WHERE t.id = $1"
+    ))
     .bind(ticket)
     .fetch_one(&mut **tx)
     .await?;

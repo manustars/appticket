@@ -2659,10 +2659,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Overview: the tickets opened and the tickets resolved in the period, each beside the period
-         *     before, and through the period by day, by week or by month, with how many were left open; when the
-         *     tickets opened came, from where and with which priority; and, whatever the period, how many are
-         *     open now, how old they are and how many are at risk. Only tickets of customers within the agent's
+         * The Overview: the tickets opened and the tickets resolved in the period, and how long the first
+         *     response and the solution took, each beside the period before; the tickets through the period by
+         *     day, by week or by month, with how many were left open; when the tickets opened came, from where
+         *     and with which priority; and, whatever the period, how many are open now, how old they are and
+         *     how many are at risk. Only tickets of customers within the agent's
          *     customer access are counted: a filter on another customer counts none, as one on a customer that
          *     does not exist.
          */
@@ -2712,6 +2713,29 @@ export interface paths {
          *     ticket is not counted while a topic, a priority or an origin is filtered on.
          */
         get: operations["statistics_team"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/statistics/times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Times tab, how long things take: the wait for the first response and the time to the solution,
+         *     each as a median and as the time nine tickets in ten stay within, beside the period before, by bands
+         *     of duration, by priority and by topic; where the time to the solution went; and the tickets
+         *     resolved with a single reply. Only tickets of customers within the agent's customer access are
+         *     counted: a filter on another customer counts none, as one on a customer that does not exist.
+         */
+        get: operations["statistics_times"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5866,6 +5890,11 @@ export interface components {
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
         };
+        /** @description The default SLA, for the hours it counts in. */
+        StatisticsDefaultHours: {
+            content: components["schemas"]["SlaContent"];
+            name: string;
+        };
         /** @description The default SLA, for the times it gives each priority. */
         StatisticsDefaultSla: {
             name: string;
@@ -5891,6 +5920,24 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        /** @description How the times of the tickets are counted. */
+        StatisticsHours: {
+            /** @description The hours asked for; while the help desk has no SLA, the clock's. */
+            counted: components["schemas"]["StatisticsHoursChoice"];
+            /**
+             * Format: int64
+             * @description What a day is worth in these times, in seconds: the hours of the longest day of the default
+             *     SLA's coverage, whichever SLA a ticket has, and 24 hours by the clock. Null when that coverage
+             *     has no hours on any day.
+             */
+            day_seconds?: number | null;
+            default_sla?: components["schemas"]["StatisticsDefaultHours"] | null;
+        };
+        /**
+         * @description The hours that the times of the tickets are counted in.
+         * @enum {string}
+         */
+        StatisticsHoursChoice: "sla" | "clock";
         /**
          * @description The tickets open or waiting when the figures are read, whatever the period: they are compared
          *     with nothing.
@@ -5957,6 +6004,10 @@ export interface components {
              *     ticket, or the one the figures are filtered on.
              */
             by_priority: components["schemas"]["StatisticsOpenedWithPriority"][];
+            /** @description How long the first response took and how long the solution did, as on the Times tab. */
+            first_response: components["schemas"]["StatisticsTimeFigure"];
+            /** @description The hours that the two times below are counted in. */
+            hours: components["schemas"]["StatisticsHours"];
             /**
              * @description The tickets open now by how many days ago they were opened, the newest first: every band,
              *     also with no ticket.
@@ -5966,7 +6017,7 @@ export interface components {
             open_now: components["schemas"]["StatisticsOpenNow"];
             /** @description The tickets opened in the period. */
             opened: components["schemas"]["StatisticsFigure"];
-            /** @description The same tickets by when, over the period, and how many were left open. */
+            /** @description The tickets opened and resolved by when, over the period, and how many were left open. */
             over_time: components["schemas"]["StatisticsTicketsOverTime"];
             /**
              * @description The tickets whose last solution is in the period and still stands. One reopened since is
@@ -5974,6 +6025,17 @@ export interface components {
              *     closed without being resolved never is.
              */
             resolved: components["schemas"]["StatisticsFigure"];
+            solution: components["schemas"]["StatisticsTimeFigure"];
+        };
+        StatisticsPartOfTime: {
+            /**
+             * Format: int64
+             * @description The share of the whole in hundredths, rounded down. Null when no time was spent at all.
+             */
+            percent?: number | null;
+            /** Format: int64 */
+            seconds: number;
+            spent: components["schemas"]["StatisticsSpent"];
         };
         /**
          * @description A period as the API says it: its first and its last day, both included, in the installation's
@@ -6082,6 +6144,25 @@ export interface components {
             /** @description All those of the period in order, those in which no deadline ended included. */
             buckets: components["schemas"]["StatisticsSharesInBucket"][];
         };
+        /** @description How many of the tickets resolved that got a reply were resolved with that one alone. */
+        StatisticsSingleReply: {
+            /**
+             * Format: int64
+             * @description The tickets resolved with a reply or more.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share of them in whole hundredths, rounded down. Null when there is none.
+             */
+            percent?: number | null;
+            /** Format: int64 */
+            tickets: number;
+        };
+        /** @description The same over the period, beside the period before. */
+        StatisticsSingleReplyFigure: components["schemas"]["StatisticsSingleReply"] & {
+            before?: components["schemas"]["StatisticsSingleReply"] | null;
+        };
         /**
          * @description The second tab of the statistics: whether the help desk keeps the times of its SLAs.
          *
@@ -6122,6 +6203,13 @@ export interface components {
             to_respect_percent: number;
         };
         /**
+         * @description Where a ticket's time goes: `worked_on` while it is open, or waiting for the `customer`, for a
+         *     supplier or another `third_party`, or for an `agreed_intervention`. A wait from before the core
+         *     asked for a reason was for the customer.
+         * @enum {string}
+         */
+        StatisticsSpent: "worked_on" | "customer" | "third_party" | "agreed_intervention";
+        /**
          * @description The last tab of the statistics: how the help desk works as a whole. It names no agent and has no
          *     figure of one (ADR 0021).
          */
@@ -6142,6 +6230,21 @@ export interface components {
             remote_sessions: components["schemas"]["StatisticsFigure"];
             /** @description The same remote sessions by view: every view, also with none opened. */
             remote_sessions_by_view: components["schemas"]["StatisticsRemoteSessionsOfView"][];
+        };
+        /** @description The tickets that took from one time to another. */
+        StatisticsTicketsInBand: {
+            /**
+             * Format: int64
+             * @description They took more than this, but for the first band, which starts at no time at all.
+             */
+            from_seconds: number;
+            /** Format: int64 */
+            tickets: number;
+            /**
+             * Format: int64
+             * @description And this at most; null for the last band, which has no end.
+             */
+            to_seconds?: number | null;
         };
         /**
          * @description The tickets counted in a day, a week or a month: those opened and those resolved are, over all
@@ -6168,6 +6271,82 @@ export interface components {
             bucket_size: components["schemas"]["StatisticsBucketSize"];
             /** @description All those of the period in order, those with no ticket included. */
             buckets: components["schemas"]["StatisticsTicketsInBucket"][];
+        };
+        /** @description How long some tickets took. */
+        StatisticsTime: {
+            /**
+             * Format: int64
+             * @description The one in the middle, or halfway between the two there; null without tickets.
+             */
+            median_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description The shortest that nine tickets in ten took no more than; null without tickets.
+             */
+            nine_in_ten_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description The tickets it is of.
+             */
+            tickets: number;
+        };
+        /** @description How long the tickets of the period took, beside those of the period before. */
+        StatisticsTimeFigure: components["schemas"]["StatisticsTime"] & {
+            before?: components["schemas"]["StatisticsTime"] | null;
+        };
+        /** @description The time to the solution of some tickets, all together, and where it went. */
+        StatisticsTimeSpent: {
+            /** @description Every one, also with no time: worked on, then waiting by each reason. */
+            parts: components["schemas"]["StatisticsPartOfTime"][];
+            /**
+             * Format: int64
+             * @description The sum of `parts`.
+             */
+            whole_seconds: number;
+        };
+        /**
+         * @description The Times tab of the statistics: how long tickets take.
+         *
+         *     A first response counts on the day of an agent's first reply, on a ticket from mail or from the
+         *     portal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.
+         *     Both times count from the ticket's opening. A ticket opened before the core kept the changes of
+         *     state counts in none, nor one whose hours cannot be counted, as in a coverage with no hours.
+         */
+        StatisticsTimes: components["schemas"]["StatisticsCovered"] & {
+            /**
+             * @description By the priority the ticket has now, the most urgent first: every one, also with no ticket, or
+             *     the one the figures are filtered on.
+             */
+            by_priority: components["schemas"]["StatisticsTimesOfPriority"][];
+            /**
+             * @description By the topic the ticket has now, those with a ticket: the one with the most solutions first.
+             *     A ticket counts under its topic and under each above it, up to the one the figures are filtered
+             *     on; those without a topic are last.
+             */
+            by_topic: components["schemas"]["StatisticsTimesOfTopic"][];
+            first_response: components["schemas"]["StatisticsTimeFigure"];
+            /** @description The first responses of the period by how long they took: every band, also with no ticket. */
+            first_response_bands: components["schemas"]["StatisticsTicketsInBand"][];
+            hours: components["schemas"]["StatisticsHours"];
+            single_reply: components["schemas"]["StatisticsSingleReplyFigure"];
+            /** @description Without the time a ticket spent resolved before it was reopened. */
+            solution: components["schemas"]["StatisticsTimeFigure"];
+            /** @description The solutions of the period, likewise. */
+            solution_bands: components["schemas"]["StatisticsTicketsInBand"][];
+            /** @description Where the time to the solutions of the period went. */
+            time_spent: components["schemas"]["StatisticsTimeSpent"];
+        };
+        /** @description The times of the tickets of a priority. */
+        StatisticsTimesOfPriority: {
+            first_response: components["schemas"]["StatisticsTime"];
+            priority: components["schemas"]["Priority"];
+            solution: components["schemas"]["StatisticsTime"];
+        };
+        /** @description The times of the tickets with a topic or one under it. */
+        StatisticsTimesOfTopic: {
+            first_response: components["schemas"]["StatisticsTime"];
+            solution: components["schemas"]["StatisticsTime"];
+            topic?: components["schemas"]["TicketTopic"] | null;
         };
         /** @description An asset as its source supplies it, known by the add-on's own reference. */
         SuppliedAsset: components["schemas"]["SuppliedDetails"] & {
@@ -13239,6 +13418,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
             };
             header?: never;
             path?: never;
@@ -13302,6 +13487,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
             };
             header?: never;
             path?: never;
@@ -13365,6 +13556,12 @@ export interface operations {
                 topic?: string;
                 priority?: "low" | "normal" | "high" | "urgent";
                 origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
             };
             header?: never;
             path?: never;
@@ -13378,6 +13575,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatisticsTeam"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A period that ends before it starts, is longer than three years or is not within the years 2000 to 2999, or a time zone of the installation that the core does not know */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statistics_times: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A ready-made period, which ends today: `7d`, `30d`, `90d` or `12m`; `30d` when no period is
+                 *     asked for. Not together with `from` and `to`.
+                 */
+                period?: "7d" | "30d" | "90d" | "12m";
+                /**
+                 * @description The first day of the period, `2026-11-27`, in the installation's time zone; together with
+                 *     `to`. A period is of at most three years, within the years 2000 to 2999.
+                 */
+                from?: string;
+                /** @description The last day of the period, included. */
+                to?: string;
+                /** @description A customer's id. */
+                customer?: string;
+                /** @description A topic's id, retired ones included: the tickets that have that topic or any topic under it. */
+                topic?: string;
+                priority?: "low" | "normal" | "high" | "urgent";
+                origin?: "mail" | "portal" | "addon" | "agent";
+                /**
+                 * @description The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+                 *     left out. Only the reads that say how long tickets take go by it: a deadline is always
+                 *     counted as its SLA says.
+                 */
+                hours?: "sla" | "clock";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsTimes"];
                 };
             };
             400: {

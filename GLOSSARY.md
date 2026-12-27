@@ -271,6 +271,11 @@ than the share of it set as the threshold. As a figure, the tickets at risk now 
 a deadline missed and not ended yet.
 _Avoid_: Expiring, warning, due soon
 
+**Wait for the first response** / **Time to the solution**:
+How long a ticket took, from its opening, until an agent's first reply and until it was resolved,
+as the statistics count them; the First response time and the Solution time are what an SLA gives.
+_Avoid_: Reaction time, handling time, lead time
+
 **Statistics**:
 The figures the product draws from tickets, from the inbox, from the add-ons' proposals and from
 remote sessions, such as volumes, times and deadlines met; each agent reads them for the customers

@@ -72,6 +72,12 @@ export type StatisticsTicketsInBucket = Schemas['StatisticsTicketsInBucket']
 export type StatisticsFigure = Schemas['StatisticsFigure']
 export type StatisticsTicketsOverTime = Schemas['StatisticsTicketsOverTime']
 export type StatisticsOverview = Schemas['StatisticsOverview']
+export type StatisticsTimes = Schemas['StatisticsTimes']
+export type StatisticsHours = Schemas['StatisticsHours']
+export type StatisticsTime = Schemas['StatisticsTime']
+export type StatisticsTimeFigure = Schemas['StatisticsTimeFigure']
+export type StatisticsTicketsInBand = Schemas['StatisticsTicketsInBand']
+export type StatisticsPartOfTime = Schemas['StatisticsPartOfTime']
 export type StatisticsOpenNow = Schemas['StatisticsOpenNow']
 export type StatisticsOpenOfAge = Schemas['StatisticsOpenOfAge']
 export type FiguresPerAgentRecordEntry = Schemas['FiguresPerAgentRecordEntry']
@@ -327,7 +333,7 @@ export async function switchFiguresPerAgent(on: boolean): Promise<void> {
   await call('PUT', '/api/figures-per-agent', request)
 }
 
-/** The period and the filters of the statistics; one left out does not narrow. */
+/** The period, the filters and the hours of the statistics; a filter left out does not narrow. */
 export type StatisticsQuery = {
   /** `7d`, `30d`, `90d` or `12m`, which end today; or else both `from` and `to`. */
   period?: string
@@ -337,6 +343,8 @@ export type StatisticsQuery = {
   topic?: string
   priority?: string
   origin?: string
+  /** The hours the tickets' times are counted in: `sla` when left out, or `clock`. */
+  hours?: string
 }
 
 /** The Overview of the statistics: the tickets opened and resolved in the period. */
@@ -347,6 +355,11 @@ export function statisticsOverview(query: StatisticsQuery): Promise<StatisticsOv
 /** The SLA tab of the statistics: the shares of deadlines met in the period. */
 export function statisticsSla(query: StatisticsQuery): Promise<StatisticsSla> {
   return json('GET', withQuery('/api/statistics/sla', query))
+}
+
+/** The Times tab of the statistics: how long first responses and solutions took. */
+export function statisticsTimes(query: StatisticsQuery): Promise<StatisticsTimes> {
+  return json('GET', withQuery('/api/statistics/times', query))
 }
 
 /** The Team tab of the statistics: the tickets open now, the proposals accepted and the remote sessions. */

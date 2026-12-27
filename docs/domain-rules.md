@@ -643,8 +643,31 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   compared with, starts before the first whole day on which they were kept, and a ticket counted
   is older than that, the page says from which day the figures are complete, and what cannot be
   compared is not.
+- A ticket's times are two, both from its opening: the wait for the first response, until the first
+  reply an agent sent on it, and the time to the solution, until its last one. They never start
+  again, on a change of priority or a move either, unlike the deadlines. An automatic message, an
+  announcement and a note are no first response, as said under SLAs. Only a ticket that came by mail
+  or from the portal has a wait for one: nobody awaits a first response on the others.
 - A ticket's times are counted in the coverage of its SLA, and of the default SLA for a ticket
-  without one; they can be read in clock hours instead.
+  without one; they can be read in clock hours instead, and are while there is no SLA. A priority
+  its SLA counts at all hours goes by the clock. Where the coverage has no hours the ticket's times
+  are left out, except by the clock.
+- The time to the solution leaves out the time a ticket reopened since was resolved. The rest was
+  spent worked on or waiting, by waiting reason; a wait from before reasons were kept was for the
+  customer.
+- A time counts in the period in which it ended: a first response on the day of the first reply, a
+  solution on the day the ticket counts as resolved. The times of a ticket opened before the core kept
+  changes of state are left out, whenever it was replied to or resolved.
+- Times are told by their median, the one in the middle or halfway between the two there are, and by
+  the time that nine tickets in ten took no longer than. A figure over fewer than 5 tickets says how
+  many it counts.
+- The page says which hours it counts. From two days on a time is told in days, each worth the
+  longest day of the default SLA's coverage whichever SLA a ticket has, and 24 hours by the clock;
+  where that coverage has no hours, times are told in hours.
+- The tickets resolved with a single reply are, of those resolved in the period with at least one
+  reply until the solution, those with exactly one. A reply sent to several people is one.
+- By topic, a ticket's times count under its topic and under each one above it, once for each; the
+  tickets without a topic have a line of their own.
 - A deadline counts on the day it ended, as met or as missed. One past its due instant that has not
   ended counts as missed today, however long ago it was due, so in a period that reaches today and in
   no other, until it ends. One that ended as neither met nor missed counts nowhere, nor does one that

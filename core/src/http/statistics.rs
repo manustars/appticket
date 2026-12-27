@@ -12,13 +12,16 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use super::{ApiError, AppState, Problem, optional_id};
 use crate::auth::SignedIn;
 use crate::slas::year_month_day;
-use crate::statistics::{self, Asked, Filters, Overview, SlaFigures, TeamFigures};
+use crate::statistics::{
+    self, Asked, Filters, Hours, Overview, SlaFigures, TeamFigures, TimesFigures,
+};
 use crate::tickets::{Priority, TicketOrigin};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(statistics_overview))
         .routes(routes!(statistics_sla))
+        .routes(routes!(statistics_times))
         .routes(routes!(statistics_team))
 }
 
@@ -39,8 +42,8 @@ enum ReadyMadePeriod {
     TwelveMonths,
 }
 
-/// The period and the filters of the statistics, the same for every tab. Every filter is
-/// optional; together they all apply, each to the ticket as it is now.
+/// The period, the filters and the choice of hours of the statistics, the same for every tab. Every
+/// filter is optional; together they all apply, each to the ticket as it is now.
 // Strings parsed by the handler, so that a bad value is refused with a Problem body.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -64,6 +67,11 @@ pub struct StatisticsFilter {
     priority: Option<String>,
     #[param(inline, value_type = Option<TicketOrigin>)]
     origin: Option<String>,
+    /// The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
+    /// left out. Only the reads that say how long tickets take go by it: a deadline is always
+    /// counted as its SLA says.
+    #[param(inline, value_type = Option<Hours>)]
+    hours: Option<String>,
 }
 
 impl StatisticsFilter {
@@ -122,6 +130,16 @@ impl StatisticsFilter {
             },
         })
     }
+
+    fn hours(&self) -> Result<Hours, ApiError> {
+        match given(&self.hours) {
+            None | Some("sla") => Ok(Hours::Sla),
+            Some("clock") => Ok(Hours::Clock),
+            Some(_) => Err(ApiError::BadRequest(
+                "the hours must be sla or clock".into(),
+            )),
+        }
+    }
 }
 
 /// A parameter's value; none for an empty one.
@@ -129,10 +147,11 @@ fn given(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
-/// The Overview: the tickets opened and the tickets resolved in the period, each beside the period
-/// before, and through the period by day, by week or by month, with how many were left open; when the
-/// tickets opened came, from where and with which priority; and, whatever the period, how many are
-/// open now, how old they are and how many are at risk. Only tickets of customers within the agent's
+/// The Overview: the tickets opened and the tickets resolved in the period, and how long the first
+/// response and the solution took, each beside the period before; the tickets through the period by
+/// day, by week or by month, with how many were left open; when the tickets opened came, from where
+/// and with which priority; and, whatever the period, how many are open now, how old they are and
+/// how many are at risk. Only tickets of customers within the agent's
 /// customer access are counted: a filter on another customer counts none, as one on a customer that
 /// does not exist.
 #[utoipa::path(get, path = "/api/statistics/overview", tag = "statistics",
@@ -154,6 +173,7 @@ async fn statistics_overview(
             &agent.customer_access,
             filter.asked()?,
             filter.filters()?,
+            filter.hours()?,
             state.clock.now(),
         )
         .await?,
@@ -183,6 +203,37 @@ async fn statistics_sla(
             &agent.customer_access,
             filter.asked()?,
             filter.filters()?,
+            state.clock.now(),
+        )
+        .await?,
+    ))
+}
+
+/// The Times tab, how long things take: the wait for the first response and the time to the solution,
+/// each as a median and as the time nine tickets in ten stay within, beside the period before, by bands
+/// of duration, by priority and by topic; where the time to the solution went; and the tickets
+/// resolved with a single reply. Only tickets of customers within the agent's customer access are
+/// counted: a filter on another customer counts none, as one on a customer that does not exist.
+#[utoipa::path(get, path = "/api/statistics/times", tag = "statistics",
+    params(StatisticsFilter),
+    responses((status = OK, body = TimesFigures), (status = BAD_REQUEST, body = Problem),
+        (status = CONFLICT, body = Problem,
+            description = "A period that ends before it starts, is longer than three years or is \
+                           not within the years 2000 to 2999, or a time zone of the \
+                           installation that the core does not know"),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn statistics_times(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Query(filter): Query<StatisticsFilter>,
+) -> Result<Json<TimesFigures>, ApiError> {
+    Ok(Json(
+        statistics::times(
+            &state.db,
+            &agent.customer_access,
+            filter.asked()?,
+            filter.filters()?,
+            filter.hours()?,
             state.clock.now(),
         )
         .await?,
