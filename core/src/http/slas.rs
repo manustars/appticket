@@ -135,7 +135,7 @@ async fn make_sla_default(
 }
 
 /// Retires an SLA: nothing is deleted. The default is not retired until another SLA is made the
-/// default: until then it is refused with the `code` `default_sla_retired`. One retired already is
+/// default: until then it is refused with the `code` `retiring_default_sla`. One retired already is
 /// refused with `sla_already_retired`.
 #[utoipa::path(post, path = "/api/slas/{id}/retire", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")),

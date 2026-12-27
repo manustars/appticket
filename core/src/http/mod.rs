@@ -546,7 +546,8 @@ pub enum ApiError {
     /// A ticket is not put in Waiting without a reason, or an agreed intervention without its date
     /// or for a day that is past.
     Waiting(WaitingRefused),
-    /// An SLA, or a value of the settings that go with the SLAs, does not change as asked.
+    /// An SLA, a value of the settings that go with the SLAs or a customer's own value does not
+    /// change as asked.
     Sla(SlaRefused),
     /// A change with a session that the browser says another site started.
     NotFromOwnPages,
@@ -604,7 +605,7 @@ impl IntoResponse for ApiError {
                 code = Some(match why {
                     SlaRefused::RetiredAsDefault => ProblemCode::RetiredSlaAsDefault,
                     SlaRefused::AlreadyRetired => ProblemCode::SlaAlreadyRetired,
-                    SlaRefused::DefaultRetired => ProblemCode::DefaultSlaRetired,
+                    SlaRefused::RetiringDefault => ProblemCode::RetiringDefaultSla,
                     SlaRefused::UnknownTimeZone => ProblemCode::UnknownTimeZone,
                     SlaRefused::ShareOutOfRange => ProblemCode::ShareToRespectOutOfRange,
                     SlaRefused::ThresholdOutOfRange => ProblemCode::AtRiskOutOfRange,
@@ -746,7 +747,7 @@ pub enum ProblemCode {
     /// An SLA retired that is retired already.
     SlaAlreadyRetired,
     /// The default SLA retired before another is made the default.
-    DefaultSlaRetired,
+    RetiringDefaultSla,
     /// A time zone for the installation that the core's time-zone database does not have by that
     /// name.
     UnknownTimeZone,

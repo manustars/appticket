@@ -1333,11 +1333,11 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
    rule says again since a part's own display would otherwise undo `hidden`. */
 .customer-part { display: grid; gap: 0.9rem; min-width: 0; }
 .customer-part[hidden] { display: none; }
-/* A customer's page, the Details tab: two columns of cards, the details and offboarding in one,
-   the mail domains and the external references in the other, each card as tall as what it holds;
-   one column where two would be narrower than a card reads well. */
-.customer-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
-.customer-details > div { display: grid; gap: 0.9rem; min-width: 0; }
+/* Two columns of cards, each card as tall as what it holds; one column where two would be narrower
+   than a card reads well. A customer's page, the Details tab, with more cards in a column, and the
+   SLA tab; the installation's settings under the SLAs. */
+.card-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
+.card-columns > div { display: grid; gap: 0.9rem; min-width: 0; }
 /* A choice with its Save beside it: a customer's SLA, the customer access new agents get. */
 .saved-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 /* A customer's page, the SLA tab, under the choice of the SLA: the times one
@@ -1348,17 +1348,12 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .sla-values > div { display: grid; gap: 0.3rem; }
 .sla-values p { margin: 0; }
 .sla-values input { width: 5rem; margin: 0 0.15rem; }
-/* The administration's SLA tab: the SLAs, whose words wrap to a width that
-   reads; then the installation's settings, two cards beside each other while there is room. */
+/* The administration's SLA tab: the words of the SLAs wrap to a width that reads. */
 .data.slas td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 .data.slas td:first-child { min-width: 9rem; }
 .data.slas .coverage { min-width: 13rem; }
 .data.slas .times { width: 29rem; min-width: 17rem; }
-/* What can be done with an SLA, under its name. */
-.under-name-actions { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
-.under-name-actions button { white-space: nowrap; }
-.sla-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 0.9rem; }
-.sla-calendar > label > :is(input, select) { width: 100%; max-width: 20rem; }
+.country-time-zone > label > :is(input, select) { width: 100%; max-width: 20rem; }
 /* A mail domain as a removable pill: the cross that removes it is a round button at the pill's
    end, quiet until the pointer or the keyboard is on it, then in the danger colour; it is named
    by its label, so the cross is not what says it. */
@@ -1456,7 +1451,7 @@ code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
 }
 td.figure.error { color: var(--danger); font-weight: 600; }
 /* What went wrong with a row, under it in the danger's tint: why an add-on's latest delivery failed,
-   or a change to an agent refused. */
+   or a change to an agent or to an SLA refused. */
 tr.row-error td { padding-top: 0; white-space: normal; }
 tr.row-error .error {
   padding: 0.4rem 0.7rem;
@@ -1552,9 +1547,9 @@ tr.addon-state td { padding-top: 0; white-space: normal; }
 
 /* Agents: long names, addresses and translated actions wrap instead of widening the card. */
 .data.agents td { white-space: normal; overflow-wrap: anywhere; }
-.data.agents :is(.row-actions, .sign-in-actions) button { white-space: nowrap; }
-/* What can be done about how an agent signs in, under the words that say how. */
-.sign-in-actions { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
+.cell-actions button, .data.agents .row-actions button { white-space: nowrap; }
+/* What can be done about what a cell says, under its words: how an agent signs in, an SLA by its name. */
+.cell-actions { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
 /* The address under the name breaks before its @, never letter by letter. */
 .data.agents .address { display: block; color: var(--muted); font-size: 0.8667rem; overflow-wrap: break-word; }
 /* An agent's customer access, changed below their row: all customers, or a list of them. It is no

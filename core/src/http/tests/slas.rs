@@ -250,7 +250,7 @@ async fn an_sla_is_retired_but_the_default_is_not(db: PgPool) {
         conflict("The default SLA cannot be retired: make another SLA the default first.");
     assert_eq!(
         code(&admin, "POST", &retire(&standard), None).await,
-        "default_sla_retired"
+        "retiring_default_sla"
     );
     assert_eq!(
         answer(&admin, "POST", &retire(&standard), None).await,
@@ -962,6 +962,35 @@ async fn settings_the_product_cannot_work_with_are_refused(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{json}");
     assert_eq!(admin.get("/api/sla-settings").await, before);
+}
+
+/// A time zone the core no longer knows, as after its database of time zones changed, does not keep
+/// the other settings from changing: sent back as it is, it stays. Another one it does not know is
+/// refused, and nothing changes.
+#[sqlx::test]
+async fn a_time_zone_no_longer_known_does_not_keep_the_other_settings(db: PgPool) {
+    let admin = Client::new(&db).await;
+    sqlx::query("UPDATE installation_settings SET time_zone = 'Europe/Atlantis'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut settings = admin.get("/api/sla-settings").await;
+    settings["deadlines_to_respect_percent"] = json!(95);
+    let put = |settings: &Value| Some(settings.clone());
+    let (status, json) = admin.call("PUT", "/api/sla-settings", put(&settings)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    assert_eq!(admin.get("/api/sla-settings").await, settings);
+
+    let mut unknown = settings.clone();
+    unknown["time_zone"] = json!("Europe/Lemuria");
+    assert_eq!(
+        code(&admin, "PUT", "/api/sla-settings", put(&unknown)).await,
+        "unknown_time_zone"
+    );
+    assert_eq!(admin.get("/api/sla-settings").await, settings);
+    settings["time_zone"] = json!("Europe/Rome");
+    let (status, json) = admin.call("PUT", "/api/sla-settings", put(&settings)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 }
 
 /// The calls that change the SLAs or the settings, on the SLA `id`.

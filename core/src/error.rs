@@ -23,8 +23,8 @@ pub enum Error {
     AddressOutsideDomains,
     /// The ticket is not put in Waiting as asked: a rule as `Rule`, with a code in the API.
     Waiting(WaitingRefused),
-    /// The SLA, or the installation's settings that go with the SLAs, do not change as asked: a rule
-    /// as `Rule`, with a code in the API.
+    /// The SLA, the installation's settings that go with the SLAs or a customer's own values do not
+    /// change as asked: a rule as `Rule`, with a code in the API.
     Sla(SlaRefused),
     /// The session the agent asked from has ended since: they are no longer signed in.
     SessionEnded,

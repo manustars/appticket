@@ -10,8 +10,9 @@ import { Card } from './Card'
 import { countryName } from './countries'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
-import { useSession } from './session'
-import { SlaClosedDays, SlaTimes } from './SlaSays'
+import { RowProblem } from './RowProblem'
+import { canInstallationWide, useSession } from './session'
+import { SlaClosedDays, SlaTimes } from './SlaParts'
 import { coverageWords } from './slaWords'
 import { Tag } from './Tag'
 import { useToast } from './toastContext'
@@ -30,8 +31,7 @@ interface PartProps {
 
 export function AdminSla({ onChanged, onSignedOut }: { onChanged: () => void; onSignedOut: () => void }) {
   const { t } = useI18n()
-  // The administration is only for agents with access to all customers, which managing SLAs needs too.
-  const manages = useSession().can('slas.manage')
+  const manages = canInstallationWide(useSession(), 'slas.manage')
   // Another agent may change them, and a customer's SLA, while this page is open.
   const slas = useLoad(listSlas, onSignedOut)
   const settings = useLoad(getSlaSettings, onSignedOut)
@@ -47,17 +47,14 @@ export function AdminSla({ onChanged, onSignedOut }: { onChanged: () => void; on
       {!manages && <p className="hint">{t('slas.whoChanges')}</p>}
       {slas.data && <Slas {...parts} slas={slas.data} reload={slas.reload} />}
       {settings.data && (
-        <div className="sla-settings">
+        <div className="card-columns">
           <StandardValues {...parts} settings={settings.data} reload={settings.reload} />
-          <Calendar {...parts} settings={settings.data} reload={settings.reload} />
+          <CountryAndTimeZone {...parts} settings={settings.data} reload={settings.reload} />
         </div>
       )}
     </>
   )
 }
-
-/** Brings a refusal into view as it comes, when its row is the last one in the window. */
-const showWhole = (refusal: HTMLElement | null) => refusal?.scrollIntoView({ block: 'nearest' })
 
 function Slas({ slas, manages, reload, onChanged, onSignedOut }: PartProps & { slas: Sla[] }) {
   const { t } = useI18n()
@@ -128,11 +125,7 @@ function Slas({ slas, manages, reload, onChanged, onSignedOut }: PartProps & { s
                   <Fragment key={sla.id}>
                   <SlaRow sla={sla} manages={manages} busy={action.busy}
                     onMakeDefault={() => makeDefault(sla)} onRetire={() => retire(sla)} />
-                  {changing === sla.id && action.error !== null && (
-                    <tr className="row-error">
-                      <td colSpan={4}><div ref={showWhole}><Problem error={action.error} /></div></td>
-                    </tr>
-                  )}
+                  {changing === sla.id && <RowProblem error={action.error} columns={4} />}
                   </Fragment>
                 ))}
               </tbody>
@@ -165,7 +158,7 @@ function SlaRow({ sla, manages, busy, onMakeDefault, onRetire }: {
             default is not retired, which the line under the table says, nor is a retired SLA made
             the default. */}
         {manages && !sla.is_default && !sla.retired_at && (
-          <span className="under-name-actions">
+          <span className="cell-actions">
             <button type="button" className="link" aria-disabled={busy || undefined}
               aria-label={t('slas.makeDefaultNamed', { name })} onClick={onMakeDefault}>
               {t('slas.makeDefault')}
@@ -189,8 +182,10 @@ function SlaRow({ sla, manages, busy, onMakeDefault, onRetire }: {
   )
 }
 
-/** The settings as their fields hold them. */
-type Typed = Record<keyof SlaSettings, string>
+type Country = SlaSettings['country']
+
+/** The settings as their fields hold them: the numbers as typed. */
+type Typed = Record<keyof SlaSettings, string> & { country: Country }
 
 /**
  * A form for some of the installation's settings. The core takes them all together: those not edited
@@ -210,9 +205,12 @@ function useSettingsForm({ settings, reload, onChanged, onSignedOut }: PartProps
   }
   const changed = (Object.keys(draft) as (keyof Typed)[]).some((field) => draft[field] !== held[field])
 
-  function edit(field: keyof Typed, value: string) {
+  function edit<Field extends keyof Typed>(field: Field, value: Typed[Field]) {
     action.clear()
-    setDraft({ ...draft, [field]: value })
+    const edited = { ...draft, [field]: value }
+    // One put back to what is set is no longer edited.
+    if (value === held[field]) delete edited[field]
+    setDraft(edited)
   }
 
   function save(event: FormEvent) {
@@ -223,7 +221,7 @@ function useSettingsForm({ settings, reload, onChanged, onSignedOut }: PartProps
       const { country, time_zone: zone, deadlines_to_respect_percent: share, at_risk_below_percent: atRisk } = draft
       try {
         await changeSlaSettings({
-          country: (country ?? now.country) as SlaSettings['country'],
+          country: country ?? now.country,
           time_zone: zone?.trim() ?? now.time_zone,
           deadlines_to_respect_percent: share === undefined ? now.deadlines_to_respect_percent : Number(share),
           at_risk_below_percent: atRisk === undefined ? now.at_risk_below_percent : Number(atRisk),
@@ -275,23 +273,29 @@ function StandardValues(props: PartProps & { settings: SlaSettings }) {
   )
 }
 
-/** The countries whose national holidays the product knows, which the core lists. */
-const countriesKnown: SlaSettings['country'][] = ['IT']
+/**
+ * The countries whose national holidays the product knows. Written as the set of them all, so that
+ * one the core adds fails type-checking here until it is listed.
+ */
+const countriesKnown = Object.keys({ IT: true } satisfies Record<Country, true>) as Country[]
 
-function Calendar(props: PartProps & { settings: SlaSettings }) {
+function CountryAndTimeZone(props: PartProps & { settings: SlaSettings }) {
   const { t, locale } = useI18n()
-  const { form, typed, changed, edit, save, busy, error } = useSettingsForm(props, t('slas.calendarSaved'))
+  const { form, typed, changed, edit, save, busy, error } = useSettingsForm(props, t('slas.countryAndTimeZoneSaved'))
   const id = useId()
   // Suggestions: the time zones the browser knows, if it lists them. Which there are is the core's to
   // say.
   const [timeZones] = useState<string[]>(() => Intl.supportedValuesOf?.('timeZone') ?? [])
   return (
-    <Card title={t('slas.calendar')}>
+    <Card title={t('slas.countryAndTimeZone')}>
       {props.manages ? (
-        <form ref={form} className="stacked sla-calendar" onSubmit={save}>
+        <form ref={form} className="stacked country-time-zone" onSubmit={save}>
           <label>
             {t('slas.country')}
-            <select value={typed.country} onChange={(e) => { if (!busy) edit('country', e.target.value) }}>
+            <select value={typed.country} onChange={(e) => {
+              const country = countriesKnown.find((code) => code === e.target.value)
+              if (country && !busy) edit('country', country)
+            }}>
               {countriesKnown.map((code) => <option key={code} value={code}>{countryName(locale, code)}</option>)}
             </select>
           </label>
@@ -313,7 +317,7 @@ function Calendar(props: PartProps & { settings: SlaSettings }) {
         </dl>
       )}
       <Problem error={error} />
-      <p className="hint">{t('slas.calendarHint')}</p>
+      <p className="hint">{t('slas.countryAndTimeZoneHint')}</p>
     </Card>
   )
 }

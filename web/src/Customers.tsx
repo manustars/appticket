@@ -235,7 +235,7 @@ export function CustomerPage({ id, tab: named, onChanged, onSignedOut }: PagePro
           typed in a form, or the details being edited, is still there after a look at another
           tab. Those not shown are hidden, out of sight and of the keyboard's way. */}
       <div className="customer-part" hidden={shown !== 'details'}>
-        <div className="customer-details">
+        <div className="card-columns">
           <div>
             <CustomerDetails {...partProps} />
             {!offboarded && offboards && <Offboard customer={c} onChanged={changed} onSignedOut={onSignedOut} />}

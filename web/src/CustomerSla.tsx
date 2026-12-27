@@ -10,7 +10,7 @@ import { CompactSelect } from './CompactSelect'
 import type { PartProps } from './Customers'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
-import { SlaClosedDays, SlaTimes } from './SlaSays'
+import { SlaClosedDays, SlaTimes } from './SlaParts'
 import { coverageWords } from './slaWords'
 import { useToast } from './toastContext'
 import { useAction, useLoad } from './useAction'
@@ -27,7 +27,7 @@ export function CustomerSla({ customer, readOnly, onChanged, onSignedOut }: Part
   return (
     <>
       <Problem error={slas.error ?? settings.error} />
-      <div className="customer-details">
+      <div className="card-columns">
         <div>{slas.data && <Choice {...parts} slas={slas.data} />}</div>
         <div>{settings.data && <Values {...parts} settings={settings.data} />}</div>
       </div>

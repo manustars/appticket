@@ -14,7 +14,7 @@ export interface Messages {
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
   "error.retiredSlaAsDefault": { plural: false; placeholders: never; tags: never }
   "error.slaAlreadyRetired": { plural: false; placeholders: never; tags: never }
-  "error.defaultSlaRetired": { plural: false; placeholders: never; tags: never }
+  "error.retiringDefaultSla": { plural: false; placeholders: never; tags: never }
   "error.unknownTimeZone": { plural: false; placeholders: never; tags: never }
   "error.shareToRespectOutOfRange": { plural: false; placeholders: never; tags: never }
   "error.atRiskOutOfRange": { plural: false; placeholders: never; tags: never }
@@ -662,12 +662,12 @@ export interface Messages {
   "slas.values": { plural: false; placeholders: never; tags: never }
   "slas.valuesHint": { plural: false; placeholders: never; tags: never }
   "slas.valuesSaved": { plural: false; placeholders: never; tags: never }
-  "slas.calendar": { plural: false; placeholders: never; tags: never }
+  "slas.countryAndTimeZone": { plural: false; placeholders: never; tags: never }
   "slas.country": { plural: false; placeholders: never; tags: never }
   "slas.timeZone": { plural: false; placeholders: never; tags: never }
   "slas.timeZoneHint": { plural: false; placeholders: never; tags: never }
-  "slas.calendarHint": { plural: false; placeholders: never; tags: never }
-  "slas.calendarSaved": { plural: false; placeholders: never; tags: never }
+  "slas.countryAndTimeZoneHint": { plural: false; placeholders: never; tags: never }
+  "slas.countryAndTimeZoneSaved": { plural: false; placeholders: never; tags: never }
   "sla.everyDay": { plural: false; placeholders: never; tags: never }
   "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }
   "sla.hours": { plural: false; placeholders: "closes" | "days" | "opens"; tags: never }
