@@ -235,9 +235,10 @@ retire SLAs and change these four values in the UI, under Administration, SLA, w
 access to all customers reads. While there is no SLA the page proposes the first with example values,
 Monday to Friday from 08:30 to 18:00, and saves nothing until the agent does. Every agent reads the
 SLAs and the four values through the API (`/api/slas` and `/api/sla-settings`). An edit of an SLA
-holds for the tickets opened from then on. Changing one of the four values counts no due instant
-again, while a new threshold for at risk holds at once for the tickets already open. Only the
-Administrator manages SLAs until a role is given the permission.
+holds for the tickets opened from then on and, apart from a change of priority and a move, for none
+of those opened before; one of the default holds at once for the inbox time limit too. Changing one
+of the four values counts no due instant again, while a new threshold for at risk holds at once for
+the tickets already open. Only the Administrator manages SLAs until a role is given the permission.
 
 Messages that wait in the inbox can have a time limit of their own, the [inbox time
 limit](../GLOSSARY.md#work), which is not set until the help desk sets it. Agents who manage SLAs

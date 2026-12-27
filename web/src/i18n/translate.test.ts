@@ -1,5 +1,6 @@
 // A refusal the core names with a code reads in the agent's language; any other as the core sent it.
 import { describe, expect, it } from 'vitest'
+import openapi from '../../openapi.json'
 import { Refused } from '../api/client'
 import en from './locales/en.json'
 import it_ from './locales/it.json'
@@ -38,6 +39,16 @@ describe('what a refusal says', () => {
       "La data dell'intervento è passata: scegli oggi o un giorno successivo."],
   ] as const)('%s in each language', (code, english, italian) => {
     expect(said(code)).toEqual([english, italian])
+  })
+
+  // Those no form of the UI can be refused with, or whose screen has words of its own.
+  const asSent: Refused['code'][] = [
+    'waiting_reason_missing', 'agreed_date_missing', 'local_sign_in_off', 'sign_in_links_unavailable', 'sign_in_links_off',
+  ]
+  const codes = openapi.components.schemas.ProblemCode.enum as NonNullable<Refused['code']>[]
+  it.each(codes.filter((code) => !asSent.includes(code)))('%s has a sentence of its own in each language', (code) => {
+    const [english, italian] = said(code)
+    expect(new Set([english, italian, 'What the core says.']).size).toBe(3)
   })
 
   it.each([null, 'waiting_reason_missing'] as const)('%s: what the core sent', (code) => {

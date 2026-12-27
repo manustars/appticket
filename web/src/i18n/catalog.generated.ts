@@ -793,6 +793,9 @@ export interface Messages {
   "slaEditor.line": { plural: false; placeholders: never; tags: never }
   "slaEditor.newLine": { plural: false; placeholders: never; tags: never }
   "slaEditor.firstLine": { plural: false; placeholders: never; tags: never }
+  "slaEditor.default": { plural: false; placeholders: never; tags: never }
+  "slaEditor.notFirst": { plural: false; placeholders: never; tags: never }
+  "slaEditor.madeFirst": { plural: false; placeholders: "name"; tags: never }
   "slaEditor.notFound": { plural: false; placeholders: never; tags: never }
   "slaEditor.retired": { plural: false; placeholders: never; tags: never }
   "slaEditor.discard": { plural: false; placeholders: never; tags: never }

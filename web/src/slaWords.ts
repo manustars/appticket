@@ -6,7 +6,7 @@ import type { I18n } from './i18n/translate'
 
 // The API's description lets a request leave out what the core then takes as nothing; it answers
 // with all of it.
-const timesOf = ({ times }: SlaContent, priority: Priority) => times?.[priority] ?? {}
+export const timesOf = ({ times }: SlaContent, priority: Priority) => times?.[priority] ?? {}
 
 type Words = Pick<I18n, 't' | 'locale'>
 

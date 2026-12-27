@@ -1,9 +1,9 @@
 // The help desk's SLAs and what the installation says for all of them (ADR 0019): the list of the
 // SLAs, where the default is chosen, an SLA is retired and each opens on its own (SlaEditor.tsx), the
 // two standard values, and the country and the time zone. Every agent who opens the administration reads it; who manages SLAs changes it.
-import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  changeSlaSettings, getSlaSettings, listSlas, makeSlaDefault, Refused, retireSla,
+  changeSlaSettings, getSlaSettings, makeSlaDefault, Refused, retireSla,
   type Sla, type SlaSettings,
 } from './api/client'
 import { Card } from './Card'
@@ -17,8 +17,8 @@ import { SlaClosedDays, SlaTimes } from './SlaParts'
 import { coverageWords } from './slaWords'
 import { Tag } from './Tag'
 import { useToast } from './toastContext'
-import { useAction, useLoad } from './useAction'
-import { usePoll } from './usePoll'
+import { useAction } from './useAction'
+import { useSlas } from './useSlas'
 
 interface PartProps {
   /** Whether the agent manages SLAs; else they only read. */
@@ -33,11 +33,7 @@ interface PartProps {
 export function AdminSla({ onChanged, onSignedOut }: { onChanged: () => void; onSignedOut: () => void }) {
   const { t } = useI18n()
   const manages = canInstallationWide(useSession(), 'slas.manage')
-  // Another agent may change them, and a customer's SLA, while this page is open.
-  const slas = useLoad(listSlas, onSignedOut)
-  const settings = useLoad(getSlaSettings, onSignedOut)
-  usePoll((ownRefresh) => Promise.all([slas.reload(ownRefresh), settings.reload(ownRefresh)]))
-  const error = slas.error ?? settings.error
+  const { slas, settings, error } = useSlas(onSignedOut)
   const parts = { manages, onChanged, onSignedOut }
   return (
     <>
@@ -65,6 +61,15 @@ function Slas({ slas, manages, reload, onChanged, onSignedOut }: PartProps & { s
   const [changing, setChanging] = useState<string | null>(null)
   const toast = useToast()
   const table = useRef<HTMLTableElement>(null)
+  // Back from making an SLA (SlaEditor.tsx), the keyboard goes to its name, unless it went elsewhere.
+  useEffect(() => {
+    const made: unknown = window.history.state?.madeSla
+    if (typeof made !== 'string') return
+    window.history.replaceState(null, '')
+    if (document.activeElement === document.body) {
+      table.current?.querySelector<HTMLElement>(`[data-sla="${CSS.escape(made)}"] .sla-name`)?.focus()
+    }
+  }, [])
 
   /** After a change, or a refusal, the row's buttons may go: the keyboard, if on one, goes to its name. */
   function leaveButtons(id: string) {
