@@ -433,9 +433,22 @@ export interface Messages {
   "entry.writer.addon": { plural: false; placeholders: never; tags: never }
   "entry.writer.requester": { plural: false; placeholders: never; tags: never }
   "entry.writer.sender": { plural: false; placeholders: never; tags: never }
-  "entry.stateChanged": { plural: false; placeholders: "state"; tags: never }
-  "entry.customerChanged": { plural: false; placeholders: "customer"; tags: never }
-  "entry.customerChangedOutsideAccess": { plural: false; placeholders: never; tags: never }
+  "entry.stateChanged": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.stateChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.stateChanged.addon": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.stateChanged.requester": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.stateChanged.sender": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.stateChanged.message": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.priorityChanged": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.priorityChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.customerChanged": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.customerChanged.toOutside": { plural: false; placeholders: "old"; tags: never }
+  "entry.customerChanged.fromOutside": { plural: false; placeholders: "new"; tags: never }
+  "entry.customerChanged.bothOutside": { plural: false; placeholders: never; tags: never }
+  "entry.customerChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.customerChanged.agent.toOutside": { plural: false; placeholders: "name" | "old"; tags: never }
+  "entry.customerChanged.agent.fromOutside": { plural: false; placeholders: "name" | "new"; tags: never }
+  "entry.customerChanged.agent.bothOutside": { plural: false; placeholders: "name"; tags: never }
   "entry.changesNotRead": { plural: false; placeholders: "error"; tags: never }
   "entry.writtenInPortal": { plural: false; placeholders: never; tags: never }
   "entry.automatic": { plural: false; placeholders: never; tags: never }
