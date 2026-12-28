@@ -229,6 +229,7 @@ async fn a_limited_agent_is_refused_on_every_installation_wide_function(db: PgPo
             "POST /api/slas/{id}/default",
             "POST /api/slas/{id}/retire",
             "POST /api/slas/{id}/versions",
+            "POST /api/slas/{id}/what-if",
             "POST /api/tickets/{number}/announcements",
             "POST /api/tickets/{number}/resolve-children",
             "POST /api/topics",

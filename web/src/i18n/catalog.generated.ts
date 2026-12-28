@@ -865,6 +865,26 @@ export interface Messages {
   "slaEditor.stopsResolved": { plural: false; placeholders: never; tags: never }
   "slaEditor.stopsPriority": { plural: false; placeholders: never; tags: never }
   "slaEditor.stopsFirst": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.title": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.line": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.unsaved": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.ofNew": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.none": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.notReady": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.asking": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.again": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.was": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.wouldBe": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.same": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.better": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.worse": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.sentence": { plural: false; placeholders: "name" | "was" | "wouldBe"; tags: never }
+  "slaWhatIf.byPriority": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.cell": { plural: false; placeholders: "was" | "wouldBe"; tags: never }
+  "slaWhatIf.noDeadline": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.priorityHint": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.otherCount": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.earlier": { plural: true; placeholders: "count"; tags: never }
   "sla.everyDay": { plural: false; placeholders: never; tags: never }
   "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }
   "sla.hours": { plural: false; placeholders: "closes" | "days" | "opens"; tags: never }

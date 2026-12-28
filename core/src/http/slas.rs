@@ -17,12 +17,14 @@ use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::roles::Permission;
 use crate::slas::{self, Content, Settings, Sla};
+use crate::statistics::{self, WhatIf};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_slas, create_sla))
         .routes(routes!(rename_sla))
         .routes(routes!(edit_sla))
+        .routes(routes!(sla_what_if))
         .routes(routes!(make_sla_default))
         .routes(routes!(retire_sla))
         .routes(routes!(sla_settings, change_sla_settings))
@@ -116,6 +118,25 @@ async fn edit_sla(
     require_managing(&agent)?;
     let version = slas::edit(&state.db, id, &content, state.clock.now()).await?;
     Ok((StatusCode::CREATED, Json(Created { id: version })))
+}
+
+/// How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they
+/// would have gone had it said what is given: for who edits it to see before saving. Nothing is
+/// kept. Refused as the edit would be.
+#[utoipa::path(post, path = "/api/slas/{id}/what-if", tag = "slas",
+    params(("id" = Uuid, Path, description = "The SLA")), request_body = Content,
+    responses((status = OK, body = WhatIf), (status = NOT_FOUND, body = Problem),
+        (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
+        (status = UNAUTHORIZED, body = Problem)))]
+async fn sla_what_if(
+    State(state): State<AppState>,
+    agent: SignedIn,
+    Path(id): Path<Uuid>,
+    Json(draft): Json<Content>,
+) -> Result<Json<WhatIf>, ApiError> {
+    require_managing(&agent)?;
+    let what_if = statistics::what_if(&state.db, id, &draft, state.clock.now()).await?;
+    Ok(Json(what_if))
 }
 
 /// Makes an SLA that is not retired the default, taking it from the one before; a retired one is

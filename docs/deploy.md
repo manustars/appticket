@@ -233,7 +233,9 @@ database, so the host's time zone and its `TZ` change nothing. Agents who manage
 (`slas.manage`) and have access to all customers make, rename and edit SLAs, choose the default,
 retire SLAs and change these four values in the UI, under Administration, SLA, which every agent with
 access to all customers reads. While there is no SLA the page proposes the first with example values,
-Monday to Friday from 08:30 to 18:00, and saves nothing until the agent does. Every agent reads the
+Monday to Friday from 08:30 to 18:00, and saves nothing until the agent does. While an SLA is
+edited, a card beside the form shows how the deadlines it gave in the last 90 days would have gone
+with the values typed. Every agent reads the
 SLAs and the four values through the API (`/api/slas` and `/api/sla-settings`). An edit of an SLA
 holds for the tickets opened from then on and, apart from a change of priority and a move, for none
 of those opened before; one of the default holds at once for the inbox time limit too. Changing one

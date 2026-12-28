@@ -21,6 +21,7 @@ import {
 } from './slaDraft'
 import { closedDates, closedDaysWords, coverageWords, dayName, priorities, week } from './slaWords'
 import { SlaTimes } from './SlaParts'
+import { SlaWhatIfCard, WhatIfOfNew } from './SlaWhatIf'
 import { dayWords } from './statisticsWords'
 import { Tag } from './Tag'
 import { useToast } from './toastContext'
@@ -200,6 +201,8 @@ function Form({ given, first, settings, back, unreadable, reload, onChanged, onS
   const name = typedName ?? heldName
   const base: Base = sla?.version ?? start.base
   const { draft, changed: contentChanged, overtaken } = followSla(edits, base)
+  // What the form says as it stands, which a name to put right does not keep from being counted.
+  const contentProblems = Object.entries(problemsOf(name, draft)).some(([field]) => field !== 'name')
   const nameChanged = name.trim() !== heldName
   const changed = nameChanged || contentChanged || newDay !== ''
 
@@ -480,8 +483,12 @@ function Form({ given, first, settings, back, unreadable, reload, onChanged, onS
             <p className="hint" id={`${id}-times`}>{t('slaEditor.timesHint')}</p>
             <p className="hint">{t('slaEditor.whoHasThem')}</p>
           </Card>
+          <WhenItStops />
         </div>
-        <WhenItStops />
+        {sla ? (
+          <SlaWhatIfCard id={sla.id} version={sla.version.id} content={contentProblems ? null : contentOf(draft)}
+            changed={contentChanged} onSignedOut={onSignedOut} />
+        ) : <WhatIfOfNew />}
       </form>
     </>
   )
