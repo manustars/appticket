@@ -206,9 +206,10 @@ async fn statistics_overview(
 /// The SLA tab: the shares of first response and of solution deadlines met in the period against the
 /// share to respect, each beside the period before, and through the period, by priority and by
 /// customer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the
-/// inbox messages sorted within the inbox time limit; and, whatever the period, the tickets open now by
-/// their nearest deadline. Only what is of customers within the agent's customer access is counted, and
-/// of the inbox the messages it showed them: a filter on another customer counts none, as one on a
+/// inbox messages sorted within the inbox time limit, of those sorted and, when today is in the period,
+/// those that still wait past it; and, whatever the period, the tickets open now by their nearest
+/// deadline. Only what is of customers within the agent's customer access is counted, and of the inbox
+/// the messages it showed them, or shows them now: a filter on another customer counts none, as one on a
 /// customer that does not exist.
 #[utoipa::path(get, path = "/api/statistics/sla", tag = "statistics",
     params(StatisticsFilter),

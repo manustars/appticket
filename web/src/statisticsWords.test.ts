@@ -1,6 +1,6 @@
 // What the statistics page says in words, in English and in Italian.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StatisticsFigure, StatisticsShare, StatisticsSortedMessages } from './api/client'
+import type { StatisticsFigure, StatisticsInboxMessages, StatisticsInboxMessagesFigure, StatisticsShare } from './api/client'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
@@ -132,45 +132,44 @@ describe('how the deadlines met or missed changed', () => {
 })
 
 describe('the inbox messages sorted in time', () => {
-  const messages = (within: number, of: number, percent: number | null, stillWaiting: number | null): StatisticsSortedMessages =>
-    ({ within, of, percent, still_waiting: stillWaiting })
+  const messages = (within: number, of: number, percent: number | null): StatisticsInboxMessages => ({ within, of, percent })
+  const none = messages(0, 0, null)
+  const figure = (now: StatisticsInboxMessages, waiting: number | null, before = none): StatisticsInboxMessagesFigure =>
+    ({ ...now, still_waiting: waiting, before })
 
-  it.each<[string, StatisticsSortedMessages, string, string, string]>([
-    ['all sorted', messages(9, 10, 90, 0), '90%', '9 of 10 that had a time limit', '9 su 10 che avevano un tempo limite'],
-    ['of a period in the past', messages(9, 10, 90, null), '90%', '9 of 10 that had a time limit', '9 su 10 che avevano un tempo limite'],
-    ['late ones still waiting', messages(1200, 1500, 80, 2), '80%',
-      '1,200 of 1,500 sorted or past the time limit. Late and still waiting: 2',
-      '1200 su 1500 smistati o oltre il tempo limite. In ritardo e ancora da smistare: 2'],
-    ['none sorted and one waiting', messages(0, 1, 0, 1), '0%',
-      '0 of 1 sorted or past the time limit. Late and still waiting: 1',
-      '0 su 1 smistati o oltre il tempo limite. In ritardo e ancora da smistare: 1'],
-    ['none, nor any waiting', messages(0, 0, null, 0), '–',
-      'No message sorted in this period had a time limit, and none waits past one',
-      'Nessun messaggio smistato in questo periodo aveva un tempo limite, e nessuno in attesa ne ha superato uno'],
-    ['none, of a period in the past', messages(0, 0, null, null), '–',
+  it.each<[string, StatisticsInboxMessagesFigure, string, string, string]>([
+    ['all sorted', figure(messages(9, 10, 90), 0), '90%', '9 of 10 that had a time limit', '9 su 10 che avevano un tempo limite'],
+    ['one sorted, in the past', figure(messages(1, 1, 100), null), '100%', '1 of 1 that had a time limit', '1 su 1 che aveva un tempo limite'],
+    ['some waiting past the limit', figure(messages(1200, 1500, 80), 2), '80%',
+      '1,200 of 1,500 in time, 300 past the limit (2 still waiting)', '1200 su 1500 in tempo, 300 oltre il limite (2 ancora in attesa)'],
+    ['none sorted and one waiting', figure(messages(0, 1, 0), 1), '0%',
+      '0 of 1 in time, 1 past the limit (1 still waiting)', '0 su 1 in tempo, 1 oltre il limite (1 ancora in attesa)'],
+    ['none, nor any waiting', figure(none, 0), '–',
+      'No message sorted in this period had a time limit, and none is waiting past the limit',
+      'Nessun messaggio smistato in questo periodo aveva un tempo limite, e nessuno è in attesa oltre il limite'],
+    ['none, of a period in the past', figure(none, null), '–',
       'No message sorted in this period had a time limit', 'Nessun messaggio smistato in questo periodo aveva un tempo limite'],
-  ])('%s', (_, figure, percent, inEnglish, translated) => {
-    expect(percentWords(inboxShare(figure), english)).toBe(percent)
-    expect(inboxWords(figure, false, english)).toBe(inEnglish)
-    expect(inboxWords(figure, false, inItalian)).toBe(translated)
+  ])('%s', (_, told, percent, inEnglish, translated) => {
+    expect(percentWords(inboxShare(told), english)).toBe(percent)
+    expect(inboxWords(told, false, english)).toBe(inEnglish)
+    expect(inboxWords(told, false, inItalian)).toBe(translated)
   })
 
   it('do not say that none waits with a filter that leaves out those on no ticket', () => {
-    expect(inboxWords(messages(0, 0, null, 0), true, english)).toBe('No message sorted in this period had a time limit')
+    expect(inboxWords(figure(none, 0), true, english)).toBe('No message sorted in this period had a time limit')
   })
 
-  const sorted = messages(9, 10, 90, null)
-  const none = messages(0, 0, null, null)
-  it.each<[string, StatisticsSortedMessages, StatisticsSortedMessages, string | null, string, string]>([
-    ['with none waiting', messages(8, 10, 80, 0), sorted, '▼', 'Down from 90% in the period before', 'In calo: 90% nel periodo prima'],
-    ['with late ones waiting', messages(9, 11, 81, 1), sorted, null,
-      '90% in the period before, which counts only those sorted', '90% nel periodo prima, che conta solo quelli smistati'],
-    ['with none before', messages(0, 1, 0, 1), none, null,
+  const sorted = messages(9, 10, 90)
+  it.each<[string, StatisticsInboxMessagesFigure, string | null, string, string]>([
+    ['with none waiting', figure(messages(8, 10, 80), 0, sorted), '▼', 'Down from 90% in the period before', 'In calo: 90% nel periodo prima'],
+    ['with some waiting past the limit', figure(messages(9, 11, 81), 1, sorted), null,
+      '90% in the period before, not counting those waiting then', '90% nel periodo prima, senza contare quelli allora in attesa'],
+    ['with none before', figure(messages(0, 1, 0), 1), null,
       'None sorted with a time limit in the period before', 'Nessuno smistato con un tempo limite nel periodo prima'],
-    ['with none now', messages(0, 0, null, 0), sorted, null, '90% in the period before', '90% nel periodo prima'],
-  ])('against the period before, %s', (_, now, before, arrow, inEnglish, translated) => {
-    expect(inboxChangeWords({ ...now, before }, english)).toEqual({ arrow, words: inEnglish })
-    expect(inboxChangeWords({ ...now, before }, inItalian)).toEqual({ arrow, words: translated })
+    ['with none now', figure(none, 0, sorted), null, '90% in the period before', '90% nel periodo prima'],
+  ])('against the period before, %s', (_, told, arrow, inEnglish, translated) => {
+    expect(inboxChangeWords(told, english)).toEqual({ arrow, words: inEnglish })
+    expect(inboxChangeWords(told, inItalian)).toEqual({ arrow, words: translated })
   })
 })
 

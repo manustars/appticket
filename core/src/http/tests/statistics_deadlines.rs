@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::inbox_time_limit::{count, listed, waits_in_the_inbox};
+use super::inbox_time_limit::{count, listed, waits_answering, waits_in_the_inbox};
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla::{at_all_hours, desk};
@@ -89,19 +89,17 @@ fn with_before(figure: &Value) -> (i64, Option<i64>) {
     (figure["value"].as_i64().unwrap(), figure["before"].as_i64())
 }
 
-/// The messages sorted in time of how many, in the period and in the one before: `1/2, 0/1`. Of the late
-/// ones, those that still wait are told by [`still_waiting`].
+/// The messages sorted in time of how many, in the period and in the one before: `1/2, 0/1`. Of those
+/// not in time, the ones that still wait are told by [`still_waiting`].
 fn sorted_in_time(sla: &Value) -> String {
     let inbox = &sla["inbox_sorted"];
     let of = |figure: &Value| format!("{}/{}", figure["within"], figure["of"]);
     format!("{}, {}", of(inbox), of(&inbox["before"]))
 }
 
-/// How many of the late messages still wait, in the period and in the one before: none of one that today is
-/// not in.
-fn still_waiting(sla: &Value) -> [Option<i64>; 2] {
-    let inbox = &sla["inbox_sorted"];
-    [inbox, &inbox["before"]].map(|figure| figure["still_waiting"].as_i64())
+/// How many of those not sorted in time still wait past the limit: none told of a period that today is not in.
+fn still_waiting(sla: &Value) -> Option<i64> {
+    sla["inbox_sorted"]["still_waiting"].as_i64()
 }
 
 /// The tickets open now are listed by their nearest deadline, the one due first and past due
@@ -535,7 +533,7 @@ async fn a_message_counts_by_the_limit_there_was_as_it_was_sorted(db: PgPool) {
 
 /// A message that still waits counts as not sorted in time as soon as it is past the limit, the instant it
 /// should have been sorted by not included, on the day the figures are read: in a period that day is in,
-/// and in the one before when it is in that one. Once sorted it counts on the day it was, and no more
+/// and never in the one before, also when that day is in it. Once sorted it counts on the day it was, and no more
 /// on another.
 #[sqlx::test]
 async fn a_message_past_the_limit_counts_today_while_it_waits(db: PgPool) {
@@ -555,17 +553,17 @@ async fn a_message_past_the_limit_counts_today_while_it_waits(db: PgPool) {
         desk.at(instant);
         let sla = desk.sla(the_3rd).await;
         assert_eq!(sorted_in_time(&sla), sorted, "{instant}");
-        assert_eq!(still_waiting(&sla), [Some(waiting), None], "{instant}");
+        assert_eq!(still_waiting(&sla), Some(waiting), "{instant}");
     }
 
     desk.at("2026-03-04T12:00:00Z");
     let the_4th = "from=2026-03-04&to=2026-03-04";
     let the_5th = "from=2026-03-05&to=2026-03-05";
     for (period, sorted, waiting) in [
-        (the_3rd, "1/1, 0/0", [None, None]),
-        (the_4th, "0/1, 1/1", [Some(1), None]),
-        (the_5th, "0/0, 0/1", [None, Some(1)]),
-        ("period=7d", "1/2, 0/0", [Some(1), None]),
+        (the_3rd, "1/1, 0/0", None),
+        (the_4th, "0/1, 1/1", Some(1)),
+        (the_5th, "0/0, 0/0", None),
+        ("period=7d", "1/2, 0/0", Some(1)),
     ] {
         let sla = desk.sla(period).await;
         assert_eq!(sorted_in_time(&sla), sorted, "{period}");
@@ -578,9 +576,9 @@ async fn a_message_past_the_limit_counts_today_while_it_waits(db: PgPool) {
     let (status, answer) = desk.admin().await.call("POST", &uri, Some(json!({}))).await;
     assert!(status.is_success(), "{status} {answer}");
     for (period, sorted, waiting) in [
-        (the_4th, "0/0, 1/1", [None, None]),
-        (the_5th, "0/1, 0/0", [Some(0), None]),
-        ("period=7d", "1/2, 0/0", [Some(0), None]),
+        (the_4th, "0/0, 1/1", None),
+        (the_5th, "0/1, 0/0", Some(0)),
+        ("period=7d", "1/2, 0/0", Some(0)),
     ] {
         let sla = desk.sla(period).await;
         assert_eq!(sorted_in_time(&sla), sorted, "{period}");
@@ -600,7 +598,7 @@ async fn a_message_that_waits_counts_by_the_limit_there_is_now(db: PgPool) {
     desk.at("2026-03-08T12:00:00Z");
     let figures = async || {
         let sla = desk.sla("period=7d").await;
-        (sorted_in_time(&sla), still_waiting(&sla)[0])
+        (sorted_in_time(&sla), still_waiting(&sla))
     };
     let none = ("0/0, 0/0".to_owned(), Some(0));
     let late = ("0/1, 0/0".to_owned(), Some(1));
@@ -665,16 +663,7 @@ async fn the_late_messages_that_wait_are_those_the_inbox_shows(db: PgPool) {
     .await
     .unwrap();
     desk.at("2026-03-03T08:00:00Z");
-    let raw = format!(
-        "From: {ADA}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
-         In-Reply-To: <{first}>\r\nSubject: Printer\r\n\r\nIt jams again.\r\n",
-        Uuid::new_v4()
-    );
-    let answer = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
-    let mut tx = desk.db.begin().await.unwrap();
-    let routed = crate::mail::route(&mut tx, &desk.state.clock, &answer).await;
-    assert_eq!(routed.unwrap(), crate::mail::Routed::Inbox);
-    tx.commit().await.unwrap();
+    waits_answering(&desk.state.clock, &desk.db, ADA, Some(&first)).await;
     desk.receives("guest@elsewhere.test", "2026-03-03T08:00:00Z")
         .await;
     let otto_s = desk.receives(OTTO, "2026-03-03T08:00:00Z").await;
@@ -707,7 +696,7 @@ async fn the_late_messages_that_wait_are_those_the_inbox_shows(db: PgPool) {
         let client = desk.signed_in(agent).await;
         let sla = desk.sla_as(agent, "period=7d").await;
         assert_eq!(sorted_in_time(&sla), format!("0/{late}, 0/0"), "{agent}");
-        assert_eq!(still_waiting(&sla)[0], Some(late as i64), "{agent}");
+        assert_eq!(still_waiting(&sla), Some(late as i64), "{agent}");
         assert_eq!(count(&client).await[2], late, "{agent}");
         assert_eq!(listed(&client).await[2], late, "{agent}");
     };
@@ -717,7 +706,7 @@ async fn the_late_messages_that_wait_are_those_the_inbox_shows(db: PgPool) {
 
     let of = async |agent: &str, filter: &str| {
         let sla = desk.sla_as(agent, &format!("period=7d&{filter}")).await;
-        (sorted_in_time(&sla), still_waiting(&sla)[0])
+        (sorted_in_time(&sla), still_waiting(&sla))
     };
     let late = |n: i64| (format!("0/{n}, 0/0"), Some(n));
     let of_brightfield = format!("customer={}", desk.brightfield);
@@ -752,7 +741,7 @@ async fn the_late_messages_beyond_those_the_inbox_lists_count_too(db: PgPool) {
     assert_eq!(count(&desk.admin().await).await, [200, 0, 200]);
     let sla = desk.sla("period=7d").await;
     assert_eq!(sorted_in_time(&sla), "0/201, 0/0");
-    assert_eq!(still_waiting(&sla)[0], Some(201));
+    assert_eq!(still_waiting(&sla), Some(201));
 }
 
 /// The limit counts in the coverage of the default SLA as the message is sorted. While it cannot be

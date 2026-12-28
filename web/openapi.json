@@ -8772,7 +8772,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The SLA tab: the shares of first response and of solution deadlines met in the period against the\nshare to respect, each beside the period before, and through the period, by priority and by\ncustomer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the\ninbox messages sorted within the inbox time limit; and, whatever the period, the tickets open now by\ntheir nearest deadline. Only what is of customers within the agent's customer access is counted, and\nof the inbox the messages it showed them: a filter on another customer counts none, as one on a\ncustomer that does not exist.",
+        "summary": "The SLA tab: the shares of first response and of solution deadlines met in the period against the\nshare to respect, each beside the period before, and through the period, by priority and by\ncustomer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the\ninbox messages sorted within the inbox time limit, of those sorted and, when today is in the period,\nthose that still wait past it; and, whatever the period, the tickets open now by their nearest\ndeadline. Only what is of customers within the agent's customer access is counted, and of the inbox\nthe messages it showed them, or shows them now: a filter on another customer counts none, as one on a\ncustomer that does not exist.",
         "operationId": "statistics_sla",
         "parameters": [
           {
@@ -18207,6 +18207,62 @@
           "clock"
         ]
       },
+      "StatisticsInboxMessages": {
+        "type": "object",
+        "description": "Some inbox messages, and how many of them were sorted within the inbox time limit.",
+        "required": [
+          "within",
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those sorted while an inbox time limit was set and could be counted. In the period asked for, those\nthat `still_waiting` counts too. One that waits within the limit is not among them."
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The share within the limit in whole hundredths, rounded down. Null when there is no such message."
+          },
+          "within": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those sorted within the limit there was as each was sorted."
+          }
+        }
+      },
+      "StatisticsInboxMessagesFigure": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatisticsInboxMessages"
+          },
+          {
+            "type": "object",
+            "required": [
+              "before"
+            ],
+            "properties": {
+              "before": {
+                "$ref": "#/components/schemas/StatisticsInboxMessages",
+                "description": "Only messages sorted, also when today is in the period before."
+              },
+              "still_waiting": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many of those not sorted in time still wait in the inbox past the limit, as the figures are\nread. They count today: null when today is not in the period."
+              }
+            }
+          }
+        ],
+        "description": "The inbox messages of the period, beside those of the period before."
+      },
       "StatisticsLeftOut": {
         "type": "object",
         "description": "The tickets whose time cannot be told, by why, so that they are in no figure of it.",
@@ -19136,7 +19192,7 @@
               "inbox_sorted": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/StatisticsSortedMessagesFigure",
+                    "$ref": "#/components/schemas/StatisticsInboxMessagesFigure",
                     "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted. As a deadline does, one past\nthe limit there is now that still waits counts today, as not sorted in time."
                   },
                   {
@@ -19225,61 +19281,6 @@
           }
         ],
         "description": "The second tab of the statistics: whether the help desk keeps the times of its SLAs.\n\nA deadline counts where it ended, as met or as missed; one past its due instant that has not ended\ncounts as missed today. One that ended as neither met nor missed is not counted, nor one still\nrunning or stopped. Every deadline counts, also when a ticket has several of a kind, under the\ncustomer, the topic and the priority its ticket has now.\n\nWhile `times_told` is false every figure of the deadlines and that of the inbox messages are null: the\nfigures told are the tickets whose priority changed and those reopened, beside the default SLA and the\nshare to respect, which are settings."
-      },
-      "StatisticsSortedMessages": {
-        "type": "object",
-        "description": "How many of the inbox messages that had a limit were sorted within it: of those sorted, and of those\nthat still wait past it.",
-        "required": [
-          "within",
-          "of"
-        ],
-        "properties": {
-          "of": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The messages sorted while an inbox time limit was set and could be counted, and those that\n`still_waiting` counts. One that waits within the limit is not among them."
-          },
-          "percent": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The share within the limit in whole hundredths, rounded down. Null when there is no such message."
-          },
-          "still_waiting": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "How many of the late ones, which are `of` less `within`, still wait in the inbox as the figures\nare read. They count today: null for a period that today is not in, and so for the period\nbefore, unless the one asked for starts after today."
-          },
-          "within": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "StatisticsSortedMessagesFigure": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/StatisticsSortedMessages"
-          },
-          {
-            "type": "object",
-            "required": [
-              "before"
-            ],
-            "properties": {
-              "before": {
-                "$ref": "#/components/schemas/StatisticsSortedMessages",
-                "description": "Late messages that wait now are told of the period that today is in alone. How many were waiting\nas an earlier period ended is not told: each counts in the one it was sorted in."
-              }
-            }
-          }
-        ],
-        "description": "The inbox messages of the period, beside those of the period before."
       },
       "StatisticsSpent": {
         "type": "string",
