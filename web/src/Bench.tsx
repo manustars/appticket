@@ -2,7 +2,7 @@
 // it, so that an agent answers one ticket after another without leaving the page (.bench in
 // index.css).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { countMyOpenTickets, Refused, type InboxCount, type TicketState, type TicketSummary } from './api/client'
+import { countMyOpenTickets, countTicketsAtRisk, Refused, type AtRiskCount, type InboxCount, type OwnRefresh, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
@@ -10,7 +10,7 @@ import {
   chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
   type FilterInForce, type FilterName, type Group, type OpenTicket, type Place,
 } from './queue'
-import { rowDeadline } from './deadlineWords'
+import { atRiskLines, rowDeadline } from './deadlineWords'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
 import { inboxLimitLines, inboxStanding } from './inboxLimitWords'
@@ -19,7 +19,7 @@ import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
 import { PageHeadSlot } from './pageHeadSlot'
 import { PriorityTag } from './PriorityTag'
-import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
+import { defaultFilters, go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
 import { StandingIcon, StandingTag } from './StandingTag'
@@ -73,7 +73,15 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   const canOpen = useSession().can('tickets.open')
   // Whatever the queue shows, how many tickets wait for the agent themself.
   const mine = useLoad(countMyOpenTickets, onSignedOut)
-  usePoll(mine.reload)
+  // And how many tickets of anyone's are at risk now.
+  const atRisk = useLoad(countTicketsAtRisk, onSignedOut)
+  const { reload: recountMine } = mine
+  const { reload: recountAtRisk } = atRisk
+  const recount = useCallback((ownRefresh: OwnRefresh = false) => {
+    void recountMine(ownRefresh)
+    void recountAtRisk(ownRefresh)
+  }, [recountMine, recountAtRisk])
+  usePoll(recount)
   const queue = useQueue(filters, onSignedOut)
   const { readings, refresh, put } = queue
   // Every wait on the queue is counted from the same instant, a minute at a time.
@@ -108,10 +116,9 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
   // as a draft when it goes, and comes back with it.
   const open = number ?? (narrow ? null : chosen.ticket)
 
-  const recount = mine.reload
   const changed = useCallback(() => {
     refresh()
-    void recount()
+    recount()
     onChanged()
   }, [refresh, recount, onChanged])
   // The queue lists the ticket just opened, whatever it was narrowed to. It waits the least, so its row
@@ -134,7 +141,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
     if (undone === 0 || readFor.current === undone) return
     readFor.current = undone
     refresh()
-    void recount()
+    recount()
   }, [undone, refresh, recount])
   // Held in state, not a ref: the ticket draws its head once the element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
@@ -218,7 +225,8 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
       <section className="bench-queue" aria-label={t('bench.queue')} ref={queueBox} {...rowFocus}>
         {/* The ticket's title is the page's heading; without a ticket, the section's name is. */}
         {open === null && <h1 className="visually-hidden">{t('desk.tickets')}</h1>}
-        <BenchTop mine={mine.error === null ? mine.data : null} inbox={inbox} />
+        <BenchTop mine={mine.error === null ? mine.data : null} inbox={inbox}
+          atRisk={atRisk.data} atRiskKnown={atRisk.error === null} filters={filters} onFilters={onFilters} />
         <div className="bench-tools" onKeyDown={closeOnEscape}>
           <Segmented<string> label={t('bench.whose')} value={filters.assignee}
             segments={switchChoices.map((value) => ({ value, label: t(whoseLabel[value]) }))}
@@ -240,7 +248,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         </div>
         <FiltersInForce filters={filtersInForce(filters)} choices={choices} onFilters={onFilters}
           onNoneLeft={() => filtersButton.current?.focus()} onKeyDown={closeOnEscape} />
-        {(queue.error !== null || mine.error !== null) && (
+        {(queue.error !== null || mine.error !== null || atRisk.error !== null) && (
           <p className="error" role="alert">
             {queue.error instanceof Refused ? queue.error.message : t('error.loadFailed')}
           </p>
@@ -291,18 +299,35 @@ const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.ever
 
 /**
  * The top of the queue: the line that greets the agent and says how many Open tickets are assigned
- * to them, the box that counts them and, for who sorts the inbox, the one that counts the messages
- * waiting there and leads to it. A count is null while it is not known: the agent's own also
- * after a failure to read it again, where the inbox's keeps its last number, as the bar's does. The
- * inbox's box says in words how many messages are past the inbox time limit or near it.
+ * to them, the box that counts them, the one that counts the tickets at risk now and narrows the
+ * queue to them, and, for who sorts the inbox, the one that counts the messages waiting there and
+ * leads to it. A count is null while it is not known: the agent's own also after a failure to read
+ * it again, as `atRiskKnown` says of the tickets at risk, where the inbox's keeps its last number, as
+ * the bar's does. The last two boxes say in words how many are past their time or near it.
+ *
+ * The tickets at risk are counted among all those the agent has access to, so pressing their box asks
+ * for exactly those: the filters in force before give way, and so does whose tickets the switch
+ * shows. Pressed again, it removes that filter alone, as the filter's pill does. Without an SLA there
+ * is no such box, nor before the core says that there is one.
  */
-function BenchTop({ mine, inbox }: { mine: number | null; inbox: InboxCount | null }) {
+function BenchTop({ mine, inbox, atRisk, atRiskKnown, filters, onFilters }: {
+  mine: number | null
+  inbox: InboxCount | null
+  /** The last count read, if any; `atRiskKnown` is whether it still holds. */
+  atRisk: AtRiskCount | null
+  atRiskKnown: boolean
+  filters: TicketFilters
+  onFilters: (filters: TicketFilters) => void
+}) {
   const { t, formatNumber } = useI18n()
   const { agent, can } = useSession()
   const box = (count: number | null) => ({
     value: count === null ? '…' : formatNumber(count), tone: 'warn' as const, empty: !count,
   })
-  const limitLines = inbox ? inboxLimitLines(inbox, t) : []
+  const standings = (lines: { standing: 'near' | 'past'; words: string }[]) => lines.length > 0
+    && lines.map(({ standing, words }) => (
+      <span key={standing} className="standing"><StandingIcon standing={standing} />{words}</span>
+    ))
   return (
     <>
       <p className="bench-hello">
@@ -312,12 +337,16 @@ function BenchTop({ mine, inbox }: { mine: number | null; inbox: InboxCount | nu
       </p>
       <div className="count-boxes">
         <CountBox label={t('bench.box.mine')} {...box(mine)} />
+        {typeof atRisk?.tickets === 'number' && (
+          <CountBox label={t('bench.box.atRisk')} {...box(atRiskKnown ? atRisk.tickets : null)}
+            tone={atRisk.missed > 0 ? 'danger' : 'warn'}
+            line={atRiskKnown && standings(atRiskLines(atRisk, t))} pressed={filters.atRisk}
+            onPress={() => onFilters(filters.atRisk ? { ...filters, atRisk: false } : { ...defaultFilters, atRisk: true })} />
+        )}
         {can('inbox.triage') && (
           <CountBox label={t('bench.box.inbox')} {...box(inbox?.waiting ?? null)} href={inboxHref}
             tone={inbox && inboxStanding(inbox) === 'past' ? 'danger' : 'warn'}
-            line={limitLines.length > 0 && limitLines.map(({ standing, words }) => (
-              <span key={standing} className="standing"><StandingIcon standing={standing} />{words}</span>
-            ))} />
+            line={inbox && standings(inboxLimitLines(inbox, t))} />
         )}
       </div>
     </>
@@ -371,7 +400,7 @@ function FiltersInForce({ filters, choices, onFilters, onNoneLeft, onKeyDown }: 
 
 /** The name of each filter, as the filter bar has it. */
 const filterLabel = {
-  states: 'filters.state', assignee: 'filters.assignee', asset: 'filters.asset', customer: 'filters.customer',
+  states: 'filters.state', atRisk: 'filters.deadline', assignee: 'filters.assignee', asset: 'filters.asset', customer: 'filters.customer',
   site: 'filters.site', topic: 'filters.topic', q: 'filters.search',
 } as const
 

@@ -297,6 +297,9 @@ export interface Messages {
   "bench.yourOpen": { plural: true; placeholders: "count"; tags: never }
   "bench.noneOpen": { plural: false; placeholders: never; tags: never }
   "bench.box.mine": { plural: false; placeholders: never; tags: never }
+  "bench.box.atRisk": { plural: false; placeholders: never; tags: never }
+  "bench.box.atRisk.past": { plural: true; placeholders: "count"; tags: never }
+  "bench.box.atRisk.near": { plural: true; placeholders: "count"; tags: never }
   "bench.box.inbox": { plural: false; placeholders: never; tags: never }
   "bench.shown": { plural: true; placeholders: "count"; tags: never }
   "bench.shownOrMore": { plural: false; placeholders: "count"; tags: never }
@@ -390,6 +393,9 @@ export interface Messages {
   "filters.state": { plural: false; placeholders: never; tags: never }
   "filters.notClosed": { plural: false; placeholders: never; tags: never }
   "filters.allStates": { plural: false; placeholders: never; tags: never }
+  "filters.deadline": { plural: false; placeholders: never; tags: never }
+  "filters.deadline.any": { plural: false; placeholders: never; tags: never }
+  "filters.deadline.atRisk": { plural: false; placeholders: never; tags: never }
   "filters.assignee": { plural: false; placeholders: never; tags: never }
   "filters.anyone": { plural: false; placeholders: never; tags: never }
   "filters.customer": { plural: false; placeholders: never; tags: never }

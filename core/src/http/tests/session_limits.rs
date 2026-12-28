@@ -206,6 +206,7 @@ async fn the_ui_s_own_refreshes_are_no_activity(db: PgPool) {
             "/api/tickets",
             "/api/inbox",
             "/api/inbox/count",
+            "/api/tickets/at-risk-count",
             "/api/session/time-left",
         ] {
             let (status, _) = get(&state, uri, &session, By::Refresh).await;

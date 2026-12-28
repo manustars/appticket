@@ -721,7 +721,10 @@ pub async fn overview(
             buckets,
         },
         at_risk_now: match with_deadlines {
-            Some(tickets) => Some(at_risk(db, &tickets, now).await?),
+            Some(tickets) => {
+                let at_risk = ticket_deadlines::at_risk_now(db, &tickets, now).await?;
+                Some(i64::try_from(at_risk.len()).unwrap_or(i64::MAX))
+            }
             None => None,
         },
         open_by_age: AGES
@@ -877,37 +880,17 @@ async fn open_with_deadlines(
     access: &CustomerAccess,
     filters: Filters,
 ) -> Result<Option<Vec<Uuid>>> {
-    let any_sla: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM slas)")
-        .fetch_one(&mut *db)
-        .await?;
-    if !any_sla {
+    if !crate::slas::any(&mut *db).await? {
         return Ok(None);
     }
     let query = sqlx::query_scalar(concat!(
         "SELECT t.id FROM tickets t
          WHERE ",
-        still_open!("t.state"),
-        " AND EXISTS (SELECT 1 FROM ticket_deadlines d
-                      WHERE d.ticket_id = t.id AND d.ended_at IS NULL AND d.due_at IS NOT NULL)
-           AND ",
+        ticket_deadlines::can_be_at_risk!(),
+        " AND ",
         ticket_counts!()
     ));
     Ok(Some(counting!(query, access, filters).fetch_all(db).await?))
-}
-
-/// How many of `tickets` have a deadline that is at risk, or missed and not ended yet, as
-/// `ticket_deadlines` tells them.
-async fn at_risk(db: &PgPool, tickets: &[Uuid], now: OffsetDateTime) -> Result<i64> {
-    let deadlines = ticket_deadlines::of_tickets(db, tickets, now).await?;
-    // A missed one that ended is no risk any more: of those not ended, the one missed is the nearest.
-    let at_risk = deadlines.values().filter(|of_ticket| {
-        of_ticket.iter().any(|deadline| match deadline.state {
-            ticket_deadlines::State::AtRisk => true,
-            ticket_deadlines::State::Missed => deadline.nearest,
-            _ => false,
-        })
-    });
-    Ok(i64::try_from(at_risk.count()).unwrap_or(i64::MAX))
 }
 
 /// The tickets opened in the period, told three ways: by day of the week and hour, by origin and by

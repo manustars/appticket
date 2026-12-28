@@ -2911,12 +2911,13 @@ export interface paths {
          *     further on, and need not be last nor come again. Attached to a waiting or resolved ticket,
          *     the message reopens it, which counts from now as any return to Open.
          *
-         *     A ticket that joins what is being read with its turn as it was (for instance one assigned to
-         *     the agent, moved to the customer, of a customer added to the agent's customer access, given
-         *     the topic, the site or the asset asked for) can be behind the place already read, and so can one whose change is
-         *     saved only after the page was read: it is there when the tickets are read again from the
-         *     first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
-         *     first, on the first page when that is read again.
+         *     A ticket that joins what is being read with its turn as it was (for instance one assigned
+         *     to the agent, moved to the customer, of a customer added to the agent's customer access,
+         *     given the topic, the site or the asset asked for, or at risk since a moment ago) can be
+         *     behind the place already read, and so can one whose change is saved only after the page was
+         *     read: it is there when the tickets are read again from the first page. Among the resolved
+         *     and the closed ones a ticket resolved or closed meanwhile is first, on the first page when
+         *     that is read again.
          *
          *     A row says whether one of its ticket's assets has a problem by the asset states of the list of
          *     assets: the add-ons of the page's assets are read as that list reads them, each at most once
@@ -2938,6 +2939,27 @@ export interface paths {
          *     than normal needs the permission to work tickets too.
          */
         post: operations["open_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/at-risk-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The number of tickets at risk now within the agent's customer access, whoever they are assigned
+         *     to: those the ticket list gives for `at_risk=true`, all of them, where the list ends each page at
+         *     200, and with no add-on to wait for.
+         */
+        get: operations["at_risk_count"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4184,6 +4206,16 @@ export interface components {
              * @description The agent responsible from now on; null leaves the ticket unassigned.
              */
             agent_id?: string | null;
+        };
+        /** @description How many tickets are at risk now. */
+        AtRiskCount: {
+            /** @description How many of them have a deadline missed and not ended yet. */
+            missed: number;
+            /**
+             * @description The tickets open or waiting with a deadline at risk, or missed and not ended yet. Null while
+             *     the help desk has no SLA, when no ticket can have a deadline.
+             */
+            tickets?: number | null;
         };
         Attach: {
             /**
@@ -14695,6 +14727,11 @@ export interface operations {
                  */
                 q?: string;
                 /**
+                 * @description `true` for only the tickets at risk now: open or waiting, with a deadline that is at risk, or
+                 *     missed and not ended yet. `at-risk-count` says how many they are.
+                 */
+                at_risk?: boolean;
+                /**
                  * @description `updated`, the last changed first, which is the order when none is asked for; or `bench`,
                  *     whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
                  *     then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
@@ -14796,6 +14833,33 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    at_risk_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtRiskCount"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

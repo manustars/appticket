@@ -124,6 +124,7 @@ describe('the filters of the queue once a ticket is opened', () => {
     ['those of another asset', { asset: 'a-printer' }],
     ['those of another topic', { topic: 't-hardware' }],
     ['those at a site, which the ticket may not be at', { site: 's-harbour' }],
+    ['those at risk, which it is not yet', { atRisk: true }],
     ['those with some words, which the ticket may not have', { q: 'printer' }],
   ])('drop %s', (_, filter) => {
     expect(queueShowing({ ...defaultFilters, ...filter }, opened, topics)).toEqual(defaultFilters)

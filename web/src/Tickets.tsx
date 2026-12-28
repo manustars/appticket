@@ -141,6 +141,13 @@ export function TicketFilterBar({ filters, choices, onChange, onReset }: {
         </Pill>
         {choice === 'other' && <Pill pressed>{valueOf('states')}</Pill>}
       </Pills>
+      {/* Asked for by the box above the queue, or by an address. */}
+      {filters.atRisk && (
+        <Pills label={t('filters.deadline')}>
+          <Pill pressed={false} onPress={() => setFilters({ atRisk: false })}>{t('filters.deadline.any')}</Pill>
+          <Pill pressed>{valueOf('atRisk')}</Pill>
+        </Pills>
+      )}
       {!isOnSwitch(filters.assignee) && (
         <Pills label={t('filters.assignee')}>
           <Pill pressed={false} onPress={() => setFilters({ assignee: '' })}>{t('filters.anyone')}</Pill>

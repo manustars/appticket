@@ -222,13 +222,13 @@ export interface FilterInForce {
 
 /**
  * The filter bar's filters that narrow the queue, in the bar's order: the states, when they are not
- * those of the list as it opens, another agent's tickets, the asset, the customer, its site, the
- * topic and the words searched. Removing a customer removes its site too, which is picked among the
- * customer's.
+ * those of the list as it opens, the tickets at risk alone, another agent's tickets, the asset, the
+ * customer, its site, the topic and the words searched. Removing a customer removes its site too,
+ * which is picked among the customer's.
  */
 export function filtersInForce(filters: TicketFilters): FilterInForce[] {
   const none = withoutBarFilters(filters)
-  const names = (['assignee', 'asset', 'customer', 'site', 'topic', 'q'] as const)
+  const names = (['atRisk', 'assignee', 'asset', 'customer', 'site', 'topic', 'q'] as const)
     .filter((name) => filters[name] !== none[name])
   const states = ticketsHref({ ...none, states: filters.states }) !== ticketsHref(none)
   return [
@@ -243,8 +243,9 @@ export function filtersInForce(filters: TicketFilters): FilterInForce[] {
 /**
  * What a queue without a ticket says to do next, for each position of the switch: where else to
  * look, or, while a filter other than the state is in force, to remove one, and where the closed
- * tickets are when they are left out. The state alone is no filter to remove: with every state asked
- * for there is nothing more to see without it.
+ * tickets are when they are left out, unless the tickets at risk alone are asked for, which no closed
+ * one is. The state alone is no filter to remove: with every state asked for there is nothing more to
+ * see without it.
  */
 export function emptyWords(filters: TicketFilters, t: I18n['t']): string {
   const unassigned = t('bench.unassigned')
@@ -259,7 +260,7 @@ export function emptyWords(filters: TicketFilters, t: I18n['t']): string {
       unassigned: () => t('bench.empty.unassignedFiltered', { everyones }),
       everyones: () => t('bench.empty.filtered'),
     }[whose]()
-    return filters.states.includes('closed') ? words : `${words} ${t('bench.empty.closedToo', past)}`
+    return filters.states.includes('closed') || filters.atRisk ? words : `${words} ${t('bench.empty.closedToo', past)}`
   }
   if (inForce.length === 0) {
     return {

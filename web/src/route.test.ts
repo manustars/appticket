@@ -3,7 +3,7 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, customerHref, customerTabs, defaultStatisticsFilters, leadsElsewhere, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
+  adminHref, customerHref, customerTabs, defaultFilters, defaultStatisticsFilters, leadsElsewhere, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery, ticketQuery, ticketsHref,
   type StatisticsFilters,
 } from './route'
 
@@ -106,6 +106,23 @@ describe('the tab of the administration an address names', () => {
 
   it.each(['Roles', 'tab2', 'contracts', '%E0'])('%s, not a tab, still opens the administration', (word) => {
     expect(parseRoute(`#/admin/${word}`)).toEqual({ view: 'admin', tab: word })
+  })
+})
+
+describe('the address of the tickets at risk', () => {
+  const filters = { ...defaultFilters, atRisk: true }
+
+  it('names them, alone and with other filters, and asks the core for them', () => {
+    expect(ticketsHref(filters)).toBe('#/tickets?at_risk=true')
+    expect(parseRoute('#/tickets?at_risk=true')).toEqual({ view: 'tickets', filters })
+    const mine = { ...filters, assignee: 'me', q: 'vpn' }
+    expect(parseRoute(ticketsHref(mine))).toEqual({ view: 'tickets', filters: mine })
+    expect(ticketQuery(filters)).toEqual({ state: 'open,waiting,resolved', at_risk: 'true' })
+    expect(ticketQuery(defaultFilters).at_risk).toBeUndefined()
+  })
+
+  it.each(['at_risk=', 'at_risk=false', 'at_risk=yes'])('is not one with %s, which the core is not asked', (search) => {
+    expect(parseRoute(`#/tickets?${search}`)).toEqual({ view: 'tickets', filters: defaultFilters })
   })
 })
 

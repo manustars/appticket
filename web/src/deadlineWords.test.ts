@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { SlaPriorityTimes, TicketDeadline, TicketDetail } from './api/client'
-import { dueWords, lateWords, rowDeadline, ticketDeadline, wordsChangeIn } from './deadlineWords'
+import { atRiskLines, dueWords, lateWords, rowDeadline, ticketDeadline, wordsChangeIn } from './deadlineWords'
 import type { Catalog } from './i18n/catalog'
 import english from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
@@ -294,5 +294,21 @@ describe('when the words change by themselves', () => {
   it('is never without a deadline to come', () => {
     expect(wordsChangeIn(row(), at)).toBe(null)
     expect(wordsChangeIn(row(deadline('stopped', null)), at)).toBe(null)
+  })
+})
+
+describe('how many tickets are past a deadline or near it', () => {
+  it.each<[string, number | null, number, [string, string, string][]]>([
+    ['nothing without an SLA', null, 0, []],
+    ['nothing with none of them', 0, 0, []],
+    ['one near', 1, 0, [['near', '1 near a deadline', '1 vicino alla scadenza']]],
+    ['one past, and none near', 1, 1, [['past', '1 missed a deadline', '1 in ritardo']]],
+    ['those past before the others, which are near', 5, 2, [
+      ['past', '2 missed a deadline', '2 in ritardo'],
+      ['near', '3 near a deadline', '3 vicini alla scadenza'],
+    ]],
+  ])('%s', (_, tickets, missed, expected) => {
+    expect(atRiskLines({ tickets, missed }, en.t)).toEqual(expected.map(([standing, words]) => ({ standing, words })))
+    expect(atRiskLines({ tickets, missed }, itWords.t)).toEqual(expected.map(([standing, , words]) => ({ standing, words })))
   })
 })

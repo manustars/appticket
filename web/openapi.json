@@ -9274,7 +9274,7 @@
           "tickets"
         ],
         "summary": "Tickets within the agent's customer access, a page at a time.",
-        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. A ticket that does not change meanwhile comes once, whatever happens to the others.\n\nRead one state at a time in the order of the bench (`state=open&order=bench`), the open\ntickets and the waiting ones are read forwards: a turn that changes moves its ticket further\non, never back, so that no ticket already among them is missed. A ticket whose turn starts\nnow, by a change of state or a message just received, is last among them, and comes again if\nit was read already. An open ticket an agent attaches a message to from the inbox counts from\nwhen the message was received, if that is later than its turn: it stays where it is or moves\nfurther on, and need not be last nor come again. Attached to a waiting or resolved ticket,\nthe message reopens it, which counts from now as any return to Open.\n\nA ticket that joins what is being read with its turn as it was (for instance one assigned to\nthe agent, moved to the customer, of a customer added to the agent's customer access, given\nthe topic, the site or the asset asked for) can be behind the place already read, and so can one whose change is\nsaved only after the page was read: it is there when the tickets are read again from the\nfirst page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is\nfirst, on the first page when that is read again.\n\nA row says whether one of its ticket's assets has a problem by the asset states of the list of\nassets: the add-ons of the page's assets are read as that list reads them, each at most once\nin 30 seconds for every agent. Every request of the list that arrives while an add-on is being\nread waits for that read, at most 5 seconds; the assets of one that does not answer then say\nnothing.\n\nRead across the states, the order of the bench misses a ticket that moves back to a group\nalready read (one opened or returned to Open past the open tickets, one that goes from\nResolved back to Waiting past the waiting ones), and the list's own order every ticket not\nread yet that changes, until the list is read again from its first page.",
+        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. A ticket that does not change meanwhile comes once, whatever happens to the others.\n\nRead one state at a time in the order of the bench (`state=open&order=bench`), the open\ntickets and the waiting ones are read forwards: a turn that changes moves its ticket further\non, never back, so that no ticket already among them is missed. A ticket whose turn starts\nnow, by a change of state or a message just received, is last among them, and comes again if\nit was read already. An open ticket an agent attaches a message to from the inbox counts from\nwhen the message was received, if that is later than its turn: it stays where it is or moves\nfurther on, and need not be last nor come again. Attached to a waiting or resolved ticket,\nthe message reopens it, which counts from now as any return to Open.\n\nA ticket that joins what is being read with its turn as it was (for instance one assigned\nto the agent, moved to the customer, of a customer added to the agent's customer access,\ngiven the topic, the site or the asset asked for, or at risk since a moment ago) can be\nbehind the place already read, and so can one whose change is saved only after the page was\nread: it is there when the tickets are read again from the first page. Among the resolved\nand the closed ones a ticket resolved or closed meanwhile is first, on the first page when\nthat is read again.\n\nA row says whether one of its ticket's assets has a problem by the asset states of the list of\nassets: the add-ons of the page's assets are read as that list reads them, each at most once\nin 30 seconds for every agent. Every request of the list that arrives while an add-on is being\nread waits for that read, at most 5 seconds; the assets of one that does not answer then say\nnothing.\n\nRead across the states, the order of the bench misses a ticket that moves back to a group\nalready read (one opened or returned to Open past the open tickets, one that goes from\nResolved back to Waiting past the waiting ones), and the list's own order every ticket not\nread yet that changes, until the list is read again from its first page.",
         "operationId": "list_tickets",
         "parameters": [
           {
@@ -9347,6 +9347,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "at_risk",
+            "in": "query",
+            "description": "`true` for only the tickets at risk now: open or waiting, with a deadline that is at risk, or\nmissed and not ended yet. `at-risk-count` says how many they are.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -9489,6 +9498,35 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tickets/at-risk-count": {
+      "get": {
+        "tags": [
+          "tickets"
+        ],
+        "summary": "The number of tickets at risk now within the agent's customer access, whoever they are assigned\nto: those the ticket list gives for `at_risk=true`, all of them, where the list ends each page at\n200, and with no add-on to wait for.",
+        "operationId": "at_risk_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtRiskCount"
+                }
+              }
+            }
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
@@ -12854,6 +12892,28 @@
             ],
             "format": "uuid",
             "description": "The agent responsible from now on; null leaves the ticket unassigned."
+          }
+        }
+      },
+      "AtRiskCount": {
+        "type": "object",
+        "description": "How many tickets are at risk now.",
+        "required": [
+          "missed"
+        ],
+        "properties": {
+          "missed": {
+            "type": "integer",
+            "description": "How many of them have a deadline missed and not ended yet.",
+            "minimum": 0
+          },
+          "tickets": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The tickets open or waiting with a deadline at risk, or missed and not ended yet. Null while\nthe help desk has no SLA, when no ticket can have a deadline.",
+            "minimum": 0
           }
         }
       },

@@ -85,6 +85,7 @@ mod ticket_references;
 mod ticket_topics;
 mod ticket_turns;
 mod ticket_waiting_reason;
+mod tickets_at_risk;
 mod tickets_following_closed_ones;
 mod tickets_of_an_asset;
 mod tickets_opened_on_an_asset;

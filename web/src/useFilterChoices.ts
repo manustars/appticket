@@ -80,6 +80,8 @@ export function useFilterChoices(filters: TicketFilters, onSignedOut: () => void
     switch (name) {
       case 'states':
         return filters.states.length === allStates.length ? t('filters.allStates') : filters.states.map((s) => t(`state.${s}`)).join(', ')
+      case 'atRisk':
+        return t('filters.deadline.atRisk')
       case 'assignee':
         // Only the active agents are listed: another's id may be of one deactivated since.
         return nameOf(agents, filters.assignee, (a) => a.name, filters.assignee)
