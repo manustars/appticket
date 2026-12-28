@@ -12,7 +12,7 @@ does not write it and fails if it is out of date.
 
 ## Messages
 
-- A message is one string: `"inbox.empty": "The inbox is empty."`.
+- A message is one string: `"bench.noTicket": "No ticket to show."`.
 - `{name}` is a placeholder, filled in by the code: `t('inbox.goToTicket', { number: 12 })`. A
   translation uses exactly the placeholders English uses. It may put them in any order.
 - `<strong>…</strong>` marks words the code shows as an element, through

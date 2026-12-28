@@ -4,7 +4,7 @@ import type { AdminTab } from './adminTabs'
 import type { Priority, StatisticsQuery, TicketOrigin, TicketQuery, TicketState } from './api/client'
 import { assetGroups, type AssetGroup } from './assetGroups'
 import { priorities } from './slaWords'
-import { changePlace } from './viewTransition'
+import { fadeInto } from './viewTransition'
 
 export const allStates: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 /** What the ticket list shows when nothing else is asked for. */
@@ -346,11 +346,13 @@ function placeOf(route: Route): string {
 
 /**
  * Whether going from one address to the other is a change of place, which is seen to happen: not
- * another filter of the same page, nor the panel of a new ticket, which opens over the page.
+ * another filter of the same page, nor a new ticket where its panel opens over the page (`panel`),
+ * as in the agents' UI. In the portal it is a page of its own.
  */
-export function changesPlace(from: string, to: string): boolean {
+export function leadsElsewhere(from: string, to: string, { panel }: { panel: boolean }): boolean {
   const [before, after] = [parseRoute(from), parseRoute(to)]
-  return before.view !== 'newTicket' && after.view !== 'newTicket' && placeOf(before) !== placeOf(after)
+  if (panel && (before.view === 'newTicket' || after.view === 'newTicket')) return false
+  return placeOf(before) !== placeOf(after)
 }
 
 /** The address that asks before it is left (holdAddress), if any. */
@@ -358,6 +360,8 @@ let held: { hash: string; mayLeave: () => boolean } | null = null
 const watchers = new Set<() => void>()
 /** The address the page still shows while the browser gets ready to change it (viewTransition.ts), if any. */
 let shown: string | null = null
+/** Whether a new ticket opens in a panel over the page: not in the portal, which says so (useHash). */
+let newTicketInPanel = true
 
 function draw() {
   shown = null
@@ -374,16 +378,27 @@ function hashChanged(event: HashChangeEvent) {
     }
     held = null
   }
-  const from = shown ?? new URL(event.oldURL).hash
-  if (!changesPlace(from, window.location.hash)) {
+  // Put back where leaving was refused, the page has shown that address all along.
+  const from = shown ?? held?.hash ?? new URL(event.oldURL).hash
+  if (!leadsElsewhere(from, window.location.hash, { panel: newTicketInPanel })) {
     draw()
     return
   }
   shown = from
-  changePlace(draw)
+  fadeInto(draw)
 }
 
 function subscribe(onChange: () => void) {
+  newTicketInPanel = true
+  return watch(onChange)
+}
+
+function subscribeInPortal(onChange: () => void) {
+  newTicketInPanel = false
+  return watch(onChange)
+}
+
+function watch(onChange: () => void) {
   if (watchers.size === 0) window.addEventListener('hashchange', hashChanged)
   watchers.add(onChange)
   return () => {
@@ -408,10 +423,13 @@ export function holdAddress(mayLeave: () => boolean): () => void {
   }
 }
 
-/** The address after `#`, following links and the back button; the portal routes on it too. */
-export function useHash(): string {
-  return useSyncExternalStore(subscribe, () => held?.hash ?? shown ?? window.location.hash)
-}
+const hashNow = () => held?.hash ?? shown ?? window.location.hash
+
+/** The address after `#`, following links and the back button. */
+export const useHash = (): string => useSyncExternalStore(subscribe, hashNow)
+
+/** The same in the portal, which routes on it too and shows a new ticket on a page of its own. */
+export const usePortalHash = (): string => useSyncExternalStore(subscribeInPortal, hashNow)
 
 export function useRoute(): Route {
   const hash = useHash()

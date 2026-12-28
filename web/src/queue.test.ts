@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  changedGroup, chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, placeOf, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
+  changedGroup, chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, placeOf, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
   withoutBarFilters, withPage, withTicket, type Group, type Place, type Readings,
 } from './queue'
 import { parseRoute, ticketsHref, type TicketFilters } from './route'
@@ -668,5 +668,27 @@ describe('the rows that changed group', () => {
 
   it('are none when a row comes, goes or changes place in its group', () => {
     expect(changedGroup(inGroups([1, 2], [3]), inGroups([2, 1, 4], []))).toEqual([])
+  })
+})
+
+describe('what a group without a ticket says, beside one that has some', () => {
+  const says = (search: string, group: Group['name']) => emptyGroupWords(group, parseFilters(search), words().en)
+
+  it('is what brings tickets there, when nothing narrows the queue but the state', () => {
+    expect(says('', 'open')).toBe('None: new tickets come here, and those whose requester answers.')
+    expect(says('', 'waiting')).toBe('None: tickets come here when their state is Waiting.')
+    expect(says('', 'resolved')).toBe('None: tickets stay here for 7 days once resolved.')
+    expect(says('state=all', 'earlier')).toBe('None: closed tickets come here, and those resolved more than 7 days ago.')
+  })
+
+  it('is whose there are none of, on a position of the switch', () => {
+    expect(says('assignee=me', 'open')).toBe('None of yours.')
+    expect(says('assignee=none', 'waiting')).toBe('None unassigned.')
+  })
+
+  it.each(['customer=c1', 'q=printer', 'assignee=me&topic=t1'])('is that none match, under %s', (search) => {
+    for (const group of ['open', 'waiting', 'resolved', 'earlier'] as const) {
+      expect(says(search, group)).toBe('None that match these filters.')
+    }
   })
 })

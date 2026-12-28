@@ -836,6 +836,7 @@ function Sites({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
 
 function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
   const { t, formatNumber } = useI18n()
+  const { allCustomers } = useSession()
   const action = useAction(onSignedOut)
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
@@ -865,9 +866,11 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
     <Card title={t('customer.requesters')}>
       {c.requester_list.length === 0 ? (
         <p className="empty">
-          {readOnly
-            ? t('customer.noRequesters')
-            : t('customer.noRequestersAdd', { action: t('customer.addRequester') })}
+          {readOnly ? t('customer.noRequesters')
+            : allCustomers || c.domains.length > 0
+              ? t('customer.noRequestersAdd', { action: t('customer.addRequester') })
+              // New addresses outside the customer's domains are not for a limited agent to give to it.
+              : t('customer.noRequestersNoDomain')}
         </p>
       ) : (
         // Each requester's page has their addresses and details, and changes them.

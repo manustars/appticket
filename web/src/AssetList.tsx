@@ -219,8 +219,11 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
   const [paging, setPaging] = useState({ query, shown: page })
   if (paging.query !== query) setPaging({ query, shown: page })
   const narrowed = query !== assetsHref(defaultAssetFilters)
-  // The customer's page has the form that adds an asset under the list.
-  const addsHere = pageCustomer && !pageCustomer.offboarded_at && can('catalog.manage')
+  // On the page of a customer without assets: an offboarded one gets no more, else the form under the list adds them.
+  const noneOf = (customer: { offboarded_at?: string | null }) => {
+    if (customer.offboarded_at) return t('assetList.customerNone')
+    return can('catalog.manage') ? t('assetList.customerEmptyAdd', { action: t('assets.add') }) : t('assetList.customerEmpty')
+  }
 
   const groupsInTable = groups ? groupsShown(groups, filters.group) : []
 
@@ -231,8 +234,7 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
       <LoadingOver table={groupsInTable.length > 0} words={loading ? t('assetList.loading') : ''} />
       {listed?.length === 0 && (
         <p className="empty">
-          {narrowed ? t('assetList.noMatch') : !pageCustomer ? t('assetList.empty')
-            : addsHere ? t('assetList.customerEmptyAdd', { action: t('assets.add') }) : t('assetList.customerEmpty')}
+          {narrowed ? t('assetList.noMatch') : pageCustomer ? noneOf(pageCustomer) : t('assetList.empty')}
         </p>
       )}
       {/* A group picked by its box may have no assets, or come to have none at a refresh. */}

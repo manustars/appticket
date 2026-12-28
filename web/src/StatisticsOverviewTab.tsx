@@ -3,7 +3,6 @@
 // when the tickets arrive, where from and with which priority.
 import type { StatisticsOverview } from './api/client'
 import { BarCard } from './BarCard'
-import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { ColumnChart } from './ColumnChart'
@@ -98,9 +97,8 @@ function Ages({ answer }: { answer: StatisticsOverview }) {
   const series: Series<number>[] = [
     { name: t('statistics.openNow'), colour: 1, values: answer.open_by_age.map(({ tickets }) => tickets) },
   ]
-  if (answer.open_now.tickets === 0) return <Card title={title}><p className="empty any-period">{t('statistics.age.none')}</p></Card>
   return (
-    <ChartCard title={title} line={t('statistics.age.line')}
+    <ChartCard title={title} line={t('statistics.age.line')} none={answer.open_now.tickets > 0 ? undefined : t('statistics.age.none')}
       slotHeading={t('statistics.age.opened')} slots={slots} series={series}
       chart={<ColumnChart name={title} series={series} slots={slots} allLabels />} />
   )

@@ -3,7 +3,7 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, changesPlace, customerHref, customerTabs, defaultStatisticsFilters, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
+  adminHref, customerHref, customerTabs, defaultStatisticsFilters, leadsElsewhere, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
   type StatisticsFilters,
 } from './route'
 
@@ -182,7 +182,7 @@ describe('a change of place', () => {
     ['another tab of the statistics, with the same filters', '#/statistics?period=week', '#/statistics/sla?period=week'],
     ['another page', '#/inbox', '#/assets'],
     ["a ticket opened in the portal, whose list is at '#/'", '#/', '#/tickets/12'],
-  ])('is %s', (_, from, to) => expect(changesPlace(from, to)).toBe(true))
+  ])('is %s', (_, from, to) => expect(leadsElsewhere(from, to, { panel: true })).toBe(true))
 
   it.each([
     ['another filter of the queue', '#/tickets', '#/tickets?assignee=me'],
@@ -191,5 +191,13 @@ describe('a change of place', () => {
     ['the panel of a new ticket, which opens over the page', '#/tickets/12', '#/tickets/new'],
     ['the end of that panel', '#/tickets/new?asset=a1', '#/assets/a1'],
     ['the address it was', '#/tickets/12', '#/tickets/12'],
-  ])('is not %s', (_, from, to) => expect(changesPlace(from, to)).toBe(false))
+  ])('is not %s', (_, from, to) => expect(leadsElsewhere(from, to, { panel: true })).toBe(false))
+
+  it.each([
+    ['a new ticket, from the list', '#/', '#/tickets/new'],
+    ['the list, from a new ticket', '#/tickets/new', '#/'],
+    ['the ticket just opened', '#/tickets/new', '#/tickets/12'],
+  ])('is %s, in the portal, where a new ticket is a page', (_, from, to) => {
+    expect(leadsElsewhere(from, to, { panel: false })).toBe(true)
+  })
 })

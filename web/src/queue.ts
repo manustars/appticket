@@ -276,6 +276,19 @@ export function emptyWords(filters: TicketFilters, t: I18n['t']): string {
   }[whose]()
 }
 
+/**
+ * What a group without a ticket says in a queue that has some: that none match while a filter other
+ * than the state is in force, or whose there are none of on a position of the switch; else what
+ * brings tickets there.
+ */
+export function emptyGroupWords(group: GroupName, filters: TicketFilters, t: I18n['t']): string {
+  if (filtersInForce(filters).some(({ name }) => name !== 'states')) return t('bench.group.none.filtered')
+  if (filters.assignee === 'me') return t('bench.group.none.mine')
+  if (filters.assignee === 'none') return t('bench.group.none.unassigned')
+  if (group === 'waiting') return t('bench.group.none.waiting', { state: t('state.waiting') })
+  return t(`bench.group.none.${group}`)
+}
+
 /** What the queue and the open ticket's page both know of a ticket's turn. */
 type Turn = Pick<TicketSummary, 'state' | 'turn_since'>
 
