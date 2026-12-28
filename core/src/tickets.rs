@@ -19,7 +19,7 @@ use crate::roles::Permission;
 use crate::slas::TicketSla;
 use crate::solution::{self, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
-use crate::ticket_history::{self, Changer, NewAssignee, NewValue, UnassignedBecause};
+use crate::ticket_history::{self, Changer, NewAssignee, NewValue};
 use crate::waiting::{
     AgreedDateReached, NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written,
 };
@@ -779,8 +779,8 @@ pub async fn assign(db: &PgPool, clock: &Clock, number: i64, assigning: Assignin
         return rule(JUST_CHANGED);
     }
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
-    let to = NewAssignee::Asked(agent);
-    ticket_history::record_assignee(&mut tx, &[ticket_id], to, Some(by), at).await?;
+    let to = NewAssignee::Asked { to: agent, by };
+    ticket_history::record_assignee(&mut tx, &[ticket_id], to, at).await?;
     sqlx::query("UPDATE tickets SET assignee_id = $2, updated_at = now() WHERE id = $1")
         .bind(ticket_id)
         .bind(agent)
@@ -1451,8 +1451,8 @@ pub(crate) async fn unassign_without_access(
     .bind(tickets)
     .fetch_all(&mut **tx)
     .await?;
-    let to = NewAssignee::Lost(UnassignedBecause::TicketMoved);
-    ticket_history::record_assignee(tx, &losing, to, Some(mover), at).await?;
+    let lost = NewAssignee::TicketMoved { by: mover };
+    ticket_history::record_assignee(tx, &losing, lost, at).await?;
     sqlx::query("UPDATE tickets SET assignee_id = NULL WHERE id = ANY($1)")
         .bind(&losing)
         .execute(&mut **tx)

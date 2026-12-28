@@ -56,7 +56,7 @@ impl Desk {
     }
 
     /// How the SLA `name` would have gone had it said `draft`.
-    async fn what_if(&self, name: &str, draft: &Value) -> Value {
+    pub(super) async fn what_if(&self, name: &str, draft: &Value) -> Value {
         let uri = format!("/api/slas/{}/what-if", self.sla_called(name).await);
         let admin = self.admin().await;
         let (status, json) = admin.call("POST", &uri, Some(draft.clone())).await;

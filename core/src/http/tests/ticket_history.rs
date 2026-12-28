@@ -752,6 +752,11 @@ async fn the_database_keeps_the_history(db: PgPool) {
             "ticket_history_one_maker",
         ),
         (
+            "old_assignee_id, unassigned_because",
+            format!("'{marco}', 'customer_access_changed'"),
+            "ticket_history_one_maker",
+        ),
+        (
             "new_assignee_id, unassigned_because, agent_id",
             format!("'{marco}', 'agent_deactivated', '{marco}'"),
             "ticket_history_why_a_ticket_lost_its_assignee",

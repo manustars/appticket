@@ -68,8 +68,7 @@ export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTick
   }
   const values = { old: t(`state.${change.old}`), new: t(`state.${change.new}`) }
   if (by.kind === 'agent') return t('entry.stateChanged.agent', { ...values, name: by.agent.name })
-  // The core gives an add-on without a name for a change whose maker it does not know.
-  if (by.kind === 'addon' && by.addon) {
+  if (by.kind === 'addon') {
     return t('entry.stateChanged.addon', { ...values, addon: addonName(by.addon, by.display_name) })
   }
   if (by.kind === 'message') {
@@ -121,28 +120,32 @@ function assigneeWords(
   const name = agent?.name ?? ''
   if (to) {
     if (!from) {
-      if (!agent) return t('entry.assignee.assigned', { new: to.name })
-      return agent.id === to.id ? t('entry.assignee.taken', { name }) : t('entry.assignee.assigned.agent', { name, new: to.name })
+      if (!agent) return t('entry.assigneeChanged.assigned', { new: to.name })
+      return agent.id === to.id ? t('entry.assigneeChanged.taken', { name }) : t('entry.assigneeChanged.assigned.agent', { name, new: to.name })
     }
-    if (!agent) return t('entry.assignee.passedOn', { old: from.name, new: to.name })
-    if (agent.id === to.id) return t('entry.assignee.takenFrom', { name, old: from.name })
-    return agent.id === from.id ? t('entry.assignee.passedOn.assignee', { name, new: to.name })
-      : t('entry.assignee.passedOn.agent', { name, old: from.name, new: to.name })
+    if (!agent) return t('entry.assigneeChanged.passedOn', { old: from.name, new: to.name })
+    if (agent.id === to.id) return t('entry.assigneeChanged.takenFrom', { name, old: from.name })
+    return agent.id === from.id ? t('entry.assigneeChanged.passedOn.oneself', { name, new: to.name })
+      : t('entry.assigneeChanged.passedOn.agent', { name, old: from.name, new: to.name })
   }
   const old = from?.name ?? ''
   const oneself = agent !== null && agent.id === from?.id
   switch (because) {
+    case null:
+    case undefined:
+      if (!agent) break
+      return oneself ? t('entry.assigneeChanged.left.oneself', { name }) : t('entry.assigneeChanged.left.agent', { name, old })
     case 'agent_deactivated':
-      if (oneself) return t('entry.assignee.deactivated.oneself', { old })
-      return agent ? t('entry.assignee.deactivated.agent', { name, old }) : t('entry.assignee.deactivated', { old })
+      if (oneself) return t('entry.assigneeChanged.deactivated.oneself', { old })
+      return agent ? t('entry.assigneeChanged.deactivated.agent', { name, old }) : t('entry.assigneeChanged.deactivated', { old })
     case 'customer_access_changed':
-      return agent ? t('entry.assignee.access.agent', { name, old }) : t('entry.assignee.access', { old })
+      if (!agent) break
+      return t('entry.assigneeChanged.access.agent', { name, old })
     case 'ticket_moved':
-      return t('entry.assignee.moved', { old })
-    default:
-      if (oneself) return t('entry.assignee.left.assignee', { name })
-      return agent ? t('entry.assignee.left.agent', { name, old }) : t('entry.assignee.left', { old })
+      return t('entry.assigneeChanged.moved', { old })
   }
+  // A maker or a reason not known here, as with a core newer than this page: nobody is said to have done it.
+  return t('entry.assigneeChanged.left', { old })
 }
 
 /**

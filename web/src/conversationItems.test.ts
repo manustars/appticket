@@ -164,11 +164,11 @@ describe('a change, in one sentence', () => {
     ['taken from another', omar, nora.agent, nora, 'Nora took the ticket from Omar', 'Nora ha preso in carico il ticket, che era assegnato a Omar'],
     ['passed on by the assignee', nora.agent, omar, nora, 'Nora passed the ticket on to Omar', 'Nora ha passato il ticket a Omar'],
     ['passed on by another', omar, pia, nora, 'Nora passed the ticket on from Omar to Pia', 'Nora ha passato il ticket da Omar a Pia'],
-    ['given up', nora.agent, null, nora, 'Nora gave the ticket up and left it to nobody', 'Nora ha lasciato il ticket, che non è più assegnato a nessuno'],
-    ['taken off another', omar, null, nora, 'Nora took the ticket off Omar and left it to nobody', 'Nora ha tolto il ticket a Omar: non è più assegnato a nessuno'],
+    ['given up', nora.agent, null, nora, 'Nora gave the ticket up: it is no longer assigned to anyone', 'Nora ha lasciato il ticket, che non è più assegnato a nessuno'],
+    ['taken off another', omar, null, nora, 'Nora took the ticket away from Omar: it is no longer assigned to anyone', 'Nora ha tolto il ticket a Omar: non è più assegnato a nessuno'],
     ['assigned, by nobody known', null, omar, nobody, 'The ticket was assigned to Omar', 'Il ticket è stato assegnato a Omar'],
     ['passed on, by nobody known', omar, pia, nobody, 'The ticket was passed on from Omar to Pia', 'Il ticket è passato da Omar a Pia'],
-    ['left to nobody, by nobody known', omar, null, nobody, 'The ticket was left to nobody: it was assigned to Omar', 'Il ticket non è più assegnato a nessuno: era assegnato a Omar'],
+    ['left to nobody, by nobody known', omar, null, nobody, 'The ticket is no longer assigned to anyone: it had been assigned to Omar', 'Il ticket non è più assegnato a nessuno: era assegnato a Omar'],
   ])('says that a ticket was %s', (_, old, now, made_by, inEnglish, italianWords) => {
     expect(said({ kind: 'assignee', old, new: now, because: null }, made_by)).toEqual([inEnglish, italianWords])
   })
@@ -177,28 +177,32 @@ describe('a change, in one sentence', () => {
     const lost = (because: 'agent_deactivated' | 'customer_access_changed' | 'ticket_moved', by: MadeBy) =>
       said({ kind: 'assignee', old: omar, new: null, because }, by)
     expect(lost('agent_deactivated', nora)).toEqual([
-      'The ticket was left to nobody, as Nora deactivated Omar',
+      'The ticket is no longer assigned to anyone: Nora deactivated Omar',
       "Il ticket non è più assegnato a nessuno: Nora ha disattivato l'account di Omar",
     ])
     expect(lost('agent_deactivated', nobody)).toEqual([
-      'The ticket was left to nobody, as Omar was deactivated',
+      'The ticket is no longer assigned to anyone: Omar was deactivated',
       "Il ticket non è più assegnato a nessuno: l'account di Omar è stato disattivato",
     ])
     expect(lost('agent_deactivated', { kind: 'agent', agent: omar })).toEqual([
-      'The ticket was left to nobody, as Omar deactivated their own account',
+      'The ticket is no longer assigned to anyone: Omar deactivated their own account',
       'Il ticket non è più assegnato a nessuno: Omar ha disattivato il proprio account',
     ])
     expect(lost('customer_access_changed', nora)).toEqual([
-      "The ticket was left to nobody, as Nora took its customer out of Omar's customer access",
+      "The ticket is no longer assigned to anyone: Nora took its customer out of Omar's customer access",
       "Il ticket non è più assegnato a nessuno: Nora ha tolto il cliente del ticket dall'accesso ai clienti di Omar",
     ])
-    expect(lost('customer_access_changed', nobody)).toEqual([
-      "The ticket was left to nobody, as its customer was taken out of Omar's customer access",
-      "Il ticket non è più assegnato a nessuno: il cliente del ticket è stato tolto dall'accesso ai clienti di Omar",
-    ])
     expect(lost('ticket_moved', nora)).toEqual([
-      'The ticket was left to nobody, as Omar had no access to the customer it moved to',
+      'The ticket is no longer assigned to anyone: Omar had no access to the customer it moved to',
       'Il ticket non è più assegnato a nessuno: Omar non aveva accesso al cliente a cui è stato spostato',
+    ])
+  })
+
+  it('says only that a ticket lost its assignee when it does not know why, as with a core newer than the page', () => {
+    const newer = 'something newer' as unknown as 'ticket_moved'
+    expect(said({ kind: 'assignee', old: omar, new: null, because: newer }, nora)).toEqual([
+      'The ticket is no longer assigned to anyone: it had been assigned to Omar',
+      'Il ticket non è più assegnato a nessuno: era assegnato a Omar',
     ])
   })
 
@@ -207,7 +211,6 @@ describe('a change, in one sentence', () => {
     expect(said(reopened, unknown)).toEqual([
       'The state changed from Waiting to Open', 'Il ticket è passato dallo stato In attesa allo stato Aperto',
     ])
-    expect(said(reopened, addon('', null))[0]).toBe('The state changed from Waiting to Open')
     expect(said({ kind: 'priority', old: 'low', new: 'urgent' }, unknown)).toEqual([
       'The priority changed from Low to Urgent', 'Il ticket è passato dalla priorità Bassa alla priorità Urgente',
     ])

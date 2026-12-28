@@ -35,13 +35,17 @@ pub(crate) enum NewValue {
     Customer(Uuid),
 }
 
-/// What a ticket's assignee changes to.
+/// How a ticket's assignee changes, and by which agent.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum NewAssignee {
-    /// What somebody asked for: an agent, or nobody.
-    Asked(Option<Uuid>),
-    /// Nobody, as another change takes the assignee off.
-    Lost(UnassignedBecause),
+    /// `by` asked for it: an agent, or nobody.
+    Asked { to: Option<Uuid>, by: Uuid },
+    /// Nobody, as the assignee was deactivated: by no agent from the command line.
+    AgentDeactivated { by: Option<Uuid> },
+    /// Nobody, as `by` gave the assignee a customer access without the ticket's customer.
+    CustomerAccessChanged { by: Uuid },
+    /// Nobody, as `by` moved the ticket to a customer the assignee has no access to.
+    TicketMoved { by: Uuid },
 }
 
 /// The change that took the assignee off a ticket, which nobody asked for itself.
@@ -107,7 +111,7 @@ pub(crate) async fn instant_on(
 /// Returns the tickets that change, each with the instant of its change.
 ///
 /// The database refuses a change of a ticket's state, waiting reason, priority or customer that is
-/// not here (migrations 0076 and 0078), as one of its assignee, which [`record_assignee`] writes.
+/// not here (migrations 0076 and 0078). Changes of its assignee are for [`record_assignee`].
 pub(crate) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
@@ -170,19 +174,22 @@ pub(crate) async fn record(
 }
 
 /// Writes in the history, as [`record`] does, that the assignee of each of `tickets` changes to `to`,
-/// but of those that have it already. The agent `by` made the change, or none did, as when one is
-/// deactivated from the command line; they are locked by the caller before the tickets, and so are the
-/// assignees the tickets had and the one they get, whom the history refers to.
+/// but of those that have it already. Whoever makes the change is locked by the caller before the
+/// tickets, and so are the assignees the tickets had and the one they get, whom the history refers to.
 pub(crate) async fn record_assignee(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
     to: NewAssignee,
-    by: Option<Uuid>,
     at: OffsetDateTime,
 ) -> sqlx::Result<()> {
-    let (assignee, because) = match to {
-        NewAssignee::Asked(assignee) => (assignee, None),
-        NewAssignee::Lost(because) => (None, Some(because)),
+    use UnassignedBecause as Because;
+    let (assignee, because, by) = match to {
+        NewAssignee::Asked { to, by } => (to, None, Some(by)),
+        NewAssignee::AgentDeactivated { by } => (None, Some(Because::AgentDeactivated), by),
+        NewAssignee::CustomerAccessChanged { by } => {
+            (None, Some(Because::CustomerAccessChanged), Some(by))
+        }
+        NewAssignee::TicketMoved { by } => (None, Some(Because::TicketMoved), Some(by)),
     };
     sqlx::query(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_assignee_id, new_assignee_id,
