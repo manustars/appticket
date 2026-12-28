@@ -6758,12 +6758,15 @@ export interface components {
              */
             to_respect_percent: number;
         };
-        /** @description How many of the inbox messages sorted that had a limit were sorted within it. */
+        /**
+         * @description How many of the inbox messages that had a limit were sorted within it: of those sorted, and of those
+         *     that still wait past it.
+         */
         StatisticsSortedMessages: {
             /**
              * Format: int64
-             * @description The messages sorted while an inbox time limit was set and could be counted. One still waiting is
-             *     not among them, also when it is past the limit.
+             * @description The messages sorted while an inbox time limit was set and could be counted, and those that
+             *     `still_waiting` counts. One that waits within the limit is not among them.
              */
             of: number;
             /**
@@ -6771,11 +6774,22 @@ export interface components {
              * @description The share within the limit in whole hundredths, rounded down. Null when there is no such message.
              */
             percent?: number | null;
+            /**
+             * Format: int64
+             * @description How many of the late ones, which are `of` less `within`, still wait in the inbox as the figures
+             *     are read. They count today: null for a period that today is not in, and so for the period
+             *     before, unless the one asked for starts after today.
+             */
+            still_waiting?: number | null;
             /** Format: int64 */
             within: number;
         };
-        /** @description The inbox messages sorted in the period, beside those sorted in the period before. */
+        /** @description The inbox messages of the period, beside those of the period before. */
         StatisticsSortedMessagesFigure: components["schemas"]["StatisticsSortedMessages"] & {
+            /**
+             * @description Late messages that wait now are told of the period that today is in alone. How many were waiting
+             *     as an earlier period ended is not told: each counts in the one it was sorted in.
+             */
             before: components["schemas"]["StatisticsSortedMessages"];
         };
         /**

@@ -44,6 +44,21 @@ macro_rules! attributed_customer {
 }
 pub(crate) use attributed_customer;
 
+/// The SQL condition that the message `m` waits in the inbox and is shown there to an agent whose
+/// narrowing is `$1`: what the inbox lists, and what is counted as waiting there. Expands to a literal,
+/// to put into `concat!`.
+macro_rules! shown_in_the_inbox {
+    () => {
+        concat!(
+            "m.direction = 'inbound' AND m.ticket_id IS NULL AND m.discarded_at IS NULL
+             AND ($1::uuid[] IS NULL OR ",
+            $crate::triage::attributed_customer!(),
+            " = ANY($1))"
+        )
+    };
+}
+pub(crate) use shown_in_the_inbox;
+
 /// The closed ticket an inbox message answers, which a ticket opened from the message follows.
 #[derive(sqlx::FromRow)]
 pub struct AnsweredClosed {

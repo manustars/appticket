@@ -253,9 +253,11 @@ A limit cannot be set while the default SLA has no hours on any day, and one set
 counted. From the upgrade that brings it, the core also keeps when each message was sorted, whether
 it opened a ticket, was attached to one or was discarded, and by when it should have been sorted,
 which is what the statistics count: a limit set or changed later says nothing of the messages sorted
-before. For messages sorted before the upgrade, it fills in when and how only where the database
-tells: for those discarded, and for those sorted by accepting a proposal, not for one a ticket was
-opened from, or attached to one, by hand.
+before. Of those that still wait, the statistics count the ones past the limit there is now, as not
+sorted in time: a limit set or changed, or another default SLA, changes at once which they are. For
+messages sorted before the upgrade, it fills in when and how only where the database tells: for those
+discarded, and for those sorted by accepting a proposal, not for one a ticket was opened from, or
+attached to one, by hand.
 
 Every customer starts on the default SLA, those already there at the upgrade too, whichever SLA
 that is at the time. Agents who manage customers (`customers.manage`) choose another one, or none,

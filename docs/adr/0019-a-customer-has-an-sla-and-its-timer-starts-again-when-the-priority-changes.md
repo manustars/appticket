@@ -84,7 +84,8 @@ belong to the whole help desk; choosing a customer's SLA belongs to whoever mana
   waited, was reopened, changed priority and moved, which is why the core keeps each ticket's
   history (ADR 0020).
 - A message can wait in the inbox for longer than any SLA would allow without any ticket being
-  late. The inbox time limit, and the count of messages sorted within it, is what shows it.
+  late. The inbox time limit, and the share of messages sorted within it, is what shows it: a message
+  past the limit counts as not sorted in time while it still waits.
 - A ticket of an add-on never has an SLA, so a monitoring add-on that opens many tickets misses no
   customer's deadlines.
 - The sentence of ADR 0016 that calls SLAs out of scope no longer holds; the rest of it does.
