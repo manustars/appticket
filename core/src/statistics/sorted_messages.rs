@@ -44,8 +44,8 @@ pub struct SortedFigure {
 
 /// Counts, for an agent with `access`, the messages the inbox showed them: for a limited one, those that
 /// were attributed to one of their customers. The filters go by the ticket the message is on now, while
-/// the agent may read it, else by the customer it was attributed to, with no topic, priority, origin or
-/// agent.
+/// the agent may read it, else by the customer it was attributed to, with no topic, priority or
+/// origin. Of an agent the page does not tell them.
 pub(super) async fn sorted_messages(
     db: &mut PgConnection,
     access: &CustomerAccess,

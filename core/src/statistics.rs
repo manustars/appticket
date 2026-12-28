@@ -397,6 +397,10 @@ pub struct Covered {
     /// Whether the figures that single out an agent are on as these are read, and since when, which
     /// the page says to every agent.
     figures_per_agent: FiguresPerAgent,
+    /// Whether the tab tells how long tickets take and the deadlines, those of the inbox included: not
+    /// while the figures are filtered on an agent, whoever reads them. Every figure of the two is then
+    /// null, which is neither none nor that the help desk has no SLA.
+    times_told: bool,
 }
 
 /// A period to count in and the one before it: as the instants that a query binds, and as the
@@ -438,6 +442,7 @@ impl Span {
         asked: Asked,
         from: CountedFrom<'_>,
         figures_per_agent: FiguresPerAgent,
+        times_told: bool,
         now: OffsetDateTime,
     ) -> Result<Span> {
         let zone = slas::installation_time_zone(&mut *db).await?;
@@ -478,6 +483,7 @@ impl Span {
                 period_before: before.period(),
                 complete_from: complete_from.map(written_day),
                 figures_per_agent,
+                times_told,
             },
         })
     }
@@ -486,7 +492,8 @@ impl Span {
 /// What every read of a tab starts with: the transaction of [`one_moment`] that its figures are read
 /// in, and the span of the period `asked` for. Whether figures per agent are on is read in it too, so
 /// that no figure of one is told once they are off, and a filter by agent that `reader` may not use is
-/// refused here for every tab.
+/// refused here for every tab. Here too it is decided whether times and deadlines are told: never of
+/// one agent, the reader included.
 async fn begin_read(
     db: &PgPool,
     reader: Reader<'_>,
@@ -498,7 +505,8 @@ async fn begin_read(
     let mut tx = one_moment(db).await?;
     let figures_per_agent = figures_per_agent::state(&mut *tx).await?;
     agents::may_filter_on(reader, filters.agent, figures_per_agent)?;
-    let span = Span::asked(&mut tx, asked, from, figures_per_agent, now).await?;
+    let times_told = filters.agent.is_none();
+    let span = Span::asked(&mut tx, asked, from, figures_per_agent, times_told, now).await?;
     Ok((tx, span))
 }
 
@@ -515,17 +523,18 @@ pub struct Overview {
     /// not among them until it is resolved again; one closed after it was resolved is, and one
     /// closed without being resolved never is.
     resolved: Figure,
-    /// The hours that the two times below are counted in.
-    hours: HoursCounted,
+    /// The hours that the two times below are counted in. Null, as they are, while `times_told` is
+    /// false.
+    hours: Option<HoursCounted>,
     /// How long the first response took and how long the solution did, as on the Times tab.
-    first_response: TimeFigure,
-    solution: TimeFigure,
+    first_response: Option<TimeFigure>,
+    solution: Option<TimeFigure>,
     /// The tickets opened and resolved by when, over the period, and how many were left open.
     over_time: TicketsOverTime,
     /// The tickets open or waiting when the figures are read, whatever the period.
     open_now: OpenNow,
     /// Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk
-    /// has no SLA, when no ticket can have a deadline.
+    /// has no SLA, when no ticket can have a deadline, and while `times_told` is false.
     at_risk_now: Option<i64>,
     /// The tickets open now by how many days ago they were opened, the newest first: every band,
     /// also with no ticket.
@@ -683,8 +692,14 @@ pub async fn overview(
     let open = open_now(&mut *tx, access, filters, &ages_from).await?;
     let open_at_end = open_at_ends(&mut *tx, access, filters, &span, open.total, now).await?;
     let arrived = Arrived::read(&mut *tx, access, filters, &span).await?;
-    let with_deadlines = open_with_deadlines(&mut tx, access, filters).await?;
-    let times = Taken::read(&mut tx, access, filters, &span, hours).await?;
+    let (with_deadlines, times) = if span.covered.times_told {
+        (
+            open_with_deadlines(&mut tx, access, filters).await?,
+            Some(Taken::read(&mut tx, access, filters, &span, hours).await?),
+        )
+    } else {
+        (None, None)
+    };
     tx.commit().await?;
     // The figures are the sums of what is told over time, so that the two cannot differ.
     let in_bucket = |bucket: usize| {
@@ -714,9 +729,9 @@ pub async fn overview(
         covered: span.covered,
         opened: Figure::new(opened, Some(opened_before)),
         resolved: Figure::new(resolved, compared.then_some(resolved_before)),
-        first_response: times.first_response(compared),
-        solution: times.solution(compared),
-        hours: times.hours,
+        first_response: times.as_ref().map(|times| times.first_response(compared)),
+        solution: times.as_ref().map(|times| times.solution(compared)),
+        hours: times.map(|times| times.hours),
         over_time: TicketsOverTime {
             bucket_size: span.bucket_size,
             buckets,
@@ -1008,6 +1023,9 @@ async fn complete_from(
 /// counts as missed today. One that ended as neither met nor missed is not counted, nor one still
 /// running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
 /// customer, the topic and the priority its ticket has now.
+///
+/// While `times_told` is false every figure of the deadlines is null, and only the tickets whose
+/// priority changed and those reopened are told.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsSla)]
 pub struct SlaFigures {
@@ -1019,27 +1037,27 @@ pub struct SlaFigures {
     /// The share of deadlines to respect, in hundredths, as it is now: the customer's own, if it has
     /// one, when the figures are filtered on a customer, else the installation's.
     to_respect_percent: i16,
-    first_response: ShareFigure,
-    solution: ShareFigure,
+    first_response: Option<ShareFigure>,
+    solution: Option<ShareFigure>,
     /// The deadlines of both kinds met in the period. They are compared with the period before, as
     /// those missed are, only when the help desk had an SLA since it started: earlier no ticket could
     /// have a deadline, and that there were fewer would say nothing.
-    met: Figure,
+    met: Option<Figure>,
     /// The deadlines of both kinds missed in the period.
-    missed: Figure,
+    missed: Option<Figure>,
     /// The same deadlines by when, over the period.
-    over_time: SharesOverTime,
+    over_time: Option<SharesOverTime>,
     /// By the priority the ticket has now, the most urgent first: every one, also with no deadline
     /// ended, or the one the figures are filtered on.
-    by_priority: Vec<SharesOfPriority>,
+    by_priority: Option<Vec<SharesOfPriority>>,
     /// By the customer the ticket has now, those with a deadline that counts in the period: the one
     /// with the most missed first, then by name.
-    by_customer: Vec<SharesOfCustomer>,
+    by_customer: Option<Vec<SharesOfCustomer>>,
     /// The tickets open now by their nearest deadline.
-    now: DeadlinesNow,
+    now: Option<DeadlinesNow>,
     /// The deadlines that `missed` counts, one by one, the most late first: the first 100 of
     /// them.
-    missed_deadlines: Vec<MissedDeadline>,
+    missed_deadlines: Option<Vec<MissedDeadline>>,
     /// The tickets whose priority changed in the period, whether or not they have a deadline: their
     /// times started again.
     priority_changed: ChangedTickets,
@@ -1047,7 +1065,7 @@ pub struct SlaFigures {
     reopened: ChangedTickets,
     /// The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them
     /// within the inbox time limit: the limit there was as each was sorted.
-    inbox_sorted: SortedFigure,
+    inbox_sorted: Option<SortedFigure>,
 }
 
 /// The default SLA, for the times it gives each priority.
@@ -1261,54 +1279,37 @@ pub async fn sla(
     .bind(filters.customer)
     .fetch_one(&mut *tx)
     .await?;
-    let query = sqlx::query_as(concat!(
-        "WITH deadlines AS (
-             SELECT ",
-        bucket_of!("coalesce(d.ended_at, $10)"),
-        " AS bucket, t.priority, t.customer_id, d.kind,
-                    coalesce(d.outcome, 'missed') = 'met' AS met
-             FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
-             WHERE ",
-        deadline_counts!("$7", "$9", "$10"),
-        " AND ",
-        ticket_counts!(),
-        ")
-         SELECT bucket, NULL AS priority, NULL::uuid AS customer_id, kind,
-                count(*) FILTER (WHERE met) AS met, count(*) FILTER (WHERE NOT met) AS missed
-         FROM deadlines GROUP BY bucket, kind
-         UNION ALL
-         SELECT NULL, priority, NULL, kind,
-                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
-         FROM deadlines WHERE bucket > 0 GROUP BY priority, kind
-         UNION ALL
-         SELECT NULL, NULL, customer_id, kind,
-                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
-         FROM deadlines WHERE bucket > 0 GROUP BY customer_id, kind"
-    ));
-    let rows: Vec<EndedRow> = counting!(query, access, filters)
-        .bind(span.before_from)
-        .bind(&span.starts)
-        .bind(span.end)
-        .bind(now)
-        .fetch_all(&mut *tx)
-        .await?;
-    let by_customer = shares_of_customers(&mut *tx, &rows).await?;
-    let missed_deadlines =
-        deadlines::missed_in_period(&mut tx, access, filters, &span, now).await?;
-    let open = deadlines::open_with_deadlines_first(&mut tx, access, filters).await?;
+    let times_told = span.covered.times_told;
+    let rows = if times_told {
+        ended_deadlines(&mut tx, access, filters, &span, now).await?
+    } else {
+        Vec::new()
+    };
+    let (by_customer, missed_deadlines, open, inbox_sorted) = if times_told {
+        (
+            Some(shares_of_customers(&mut *tx, &rows).await?),
+            Some(deadlines::missed_in_period(&mut tx, access, filters, &span, now).await?),
+            Some(deadlines::open_with_deadlines_first(&mut tx, access, filters).await?),
+            Some(sorted_messages::sorted_messages(&mut tx, access, filters, &span).await?),
+        )
+    } else {
+        (None, None, None, None)
+    };
     let [priority_changed, reopened] =
         changed_tickets::changed_tickets(&mut tx, access, filters, &span, known_from).await?;
-    let inbox_sorted = sorted_messages::sorted_messages(&mut tx, access, filters, &span).await?;
     tx.commit().await?;
 
     let in_period = ended(&rows, |row| row.bucket.is_some_and(|bucket| bucket > 0));
     let before = ended(&rows, |row| row.bucket == Some(0));
-    let share_figure = |now: Ended, before: Ended| ShareFigure {
-        share: now.share(to_respect_percent),
-        before: before.share(to_respect_percent),
+    let share_figure = |now: Ended, before: Ended| {
+        times_told.then(|| ShareFigure {
+            share: now.share(to_respect_percent),
+            before: before.share(to_respect_percent),
+        })
     };
-    let figure =
-        |of: fn(EndedOfBoth) -> i64| Figure::new(of(in_period), compared.then(|| of(before)));
+    let figure = |of: fn(EndedOfBoth) -> i64| {
+        times_told.then(|| Figure::new(of(in_period), compared.then(|| of(before))))
+    };
     let buckets = (1..)
         .zip(span.buckets)
         .map(|(at, bucket)| {
@@ -1344,18 +1345,62 @@ pub async fn sla(
         solution: share_figure(in_period.solution, before.solution),
         met: figure(EndedOfBoth::met),
         missed: figure(EndedOfBoth::missed),
-        over_time: SharesOverTime {
+        over_time: times_told.then_some(SharesOverTime {
             bucket_size: span.bucket_size,
             buckets,
-        },
-        by_priority,
+        }),
+        by_priority: times_told.then_some(by_priority),
         by_customer,
-        now: DeadlinesNow::of(db, open, now).await?,
+        now: match open {
+            Some(open) => Some(DeadlinesNow::of(db, open, now).await?),
+            None => None,
+        },
         missed_deadlines,
         priority_changed,
         reopened,
         inbox_sorted,
     })
+}
+
+/// The deadlines that count in the period and in the one before it.
+async fn ended_deadlines(
+    db: &mut PgConnection,
+    access: &CustomerAccess,
+    filters: Filters,
+    span: &Span,
+    now: OffsetDateTime,
+) -> Result<Vec<EndedRow>> {
+    let query = sqlx::query_as(concat!(
+        "WITH deadlines AS (
+             SELECT ",
+        bucket_of!("coalesce(d.ended_at, $10)"),
+        " AS bucket, t.priority, t.customer_id, d.kind,
+                    coalesce(d.outcome, 'missed') = 'met' AS met
+             FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
+             WHERE ",
+        deadline_counts!("$7", "$9", "$10"),
+        " AND ",
+        ticket_counts!(),
+        ")
+         SELECT bucket, NULL AS priority, NULL::uuid AS customer_id, kind,
+                count(*) FILTER (WHERE met) AS met, count(*) FILTER (WHERE NOT met) AS missed
+         FROM deadlines GROUP BY bucket, kind
+         UNION ALL
+         SELECT NULL, priority, NULL, kind,
+                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
+         FROM deadlines WHERE bucket > 0 GROUP BY priority, kind
+         UNION ALL
+         SELECT NULL, NULL, customer_id, kind,
+                count(*) FILTER (WHERE met), count(*) FILTER (WHERE NOT met)
+         FROM deadlines WHERE bucket > 0 GROUP BY customer_id, kind"
+    ));
+    Ok(counting!(query, access, filters)
+        .bind(span.before_from)
+        .bind(&span.starts)
+        .bind(span.end)
+        .bind(now)
+        .fetch_all(db)
+        .await?)
 }
 
 /// The customers that `rows` counts deadlines of, the one with the most missed first, then by name.

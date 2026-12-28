@@ -296,7 +296,7 @@ async fn a_limited_agent_sees_the_figures_on_their_customers(db: PgPool) {
 
 /// Filtered on an agent every tab counts the tickets assigned to them now and no other, whoever did
 /// the work on them, the same for the agent and for who may see their figures; and it agrees with the
-/// agent's row.
+/// agent's row. It tells how many, never how long they took nor how their deadlines went.
 #[sqlx::test]
 async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
     let team = Team::new(db).await;
@@ -314,11 +314,9 @@ async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
         );
         assert_eq!(overview["over_time"]["buckets"][0]["open_at_end"], 3);
         let sla = of("sla").await;
-        assert_eq!(sla["met"]["value"], 2);
-        assert_eq!(sla["now"]["of"], 3);
+        assert_eq!(sla["priority_changed"]["value"], 0);
+        assert_eq!(sla["reopened"]["value"], 0);
         let times = of("times").await;
-        assert_eq!(times["first_response"]["median_seconds"], 30 * 60);
-        assert_eq!(times["solution"]["tickets"], 1);
         assert_eq!(times["single_reply"]["of"], 1);
         let customers = of("customers").await;
         let opened = customers["by_customer"].as_array().unwrap().iter();
@@ -328,6 +326,224 @@ async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
         let team = of("team").await;
         assert_eq!(rows(&team), [("nina", [3, 2, 1, 1])]);
         assert_eq!(team["open_now"], overview["open_now"]);
+    }
+}
+
+/// The figures of the page filtered on an agent: volumes. Every other key of a tab is null there, but
+/// for what the read of every tab says, so that a figure the core gains is not told of an agent until it
+/// is among these.
+const TOLD_OF_AN_AGENT: [(&str, &[&str]); 5] = [
+    (
+        "overview",
+        &[
+            "opened",
+            "resolved",
+            "over_time",
+            "open_now",
+            "open_by_age",
+            "arrivals",
+            "by_origin",
+            "by_priority",
+        ],
+    ),
+    // The first two are settings, not figures.
+    (
+        "sla",
+        &[
+            "default_sla",
+            "to_respect_percent",
+            "priority_changed",
+            "reopened",
+        ],
+    ),
+    ("times", &["single_reply"]),
+    (
+        "customers",
+        &[
+            "customers_with_ticket",
+            "tickets_with_asset",
+            "tickets_from_portal",
+            "tickets_from_addons",
+            "by_customer",
+            "by_topic",
+            "requesters",
+            "assets",
+        ],
+    ),
+    (
+        "team",
+        &[
+            "open_now",
+            "by_agent",
+            "proposals",
+            "proposals_by_kind",
+            "remote_sessions",
+            "remote_sessions_by_view",
+        ],
+    ),
+];
+
+/// Filtered on an agent no tab tells how long tickets take, nor how deadlines went or stand: for who
+/// has the permission, for the agent themself and for one limited to some customers, with any other
+/// filter and in any hours, and with no SLA to count by. Each tab says so, apart from there being none; and
+/// without that filter each tells them.
+#[sqlx::test]
+async fn filtered_on_an_agent_no_tab_tells_times_or_deadlines(db: PgPool) {
+    let team = Team::new(db).await;
+    team.turned(true).await;
+    let of_all = [
+        "period",
+        "period_before",
+        "complete_from",
+        "figures_per_agent",
+        "times_told",
+    ];
+    let brightfield = team.desk.brightfield;
+    let more = [
+        String::new(),
+        "&hours=clock".to_owned(),
+        format!("&customer={brightfield}&priority=normal&origin=mail"),
+    ];
+    for (name, on) in [
+        ("marco", team.nina),
+        ("dora", team.nina),
+        ("dora", team.dora),
+        ("lena", team.nina),
+        ("nina", team.nina),
+    ] {
+        let agent = team.agent(name).await;
+        for (of, told) in TOLD_OF_AN_AGENT {
+            for more in &more {
+                let answer = tab(&agent, of, &format!("&agent={on}{more}")).await;
+                assert_eq!(answer["times_told"], false, "{name} {of}{more}");
+                for (key, value) in answer.as_object().unwrap() {
+                    let left_out = !of_all.contains(&&**key) && !told.contains(&&**key);
+                    assert!(!left_out || value.is_null(), "{name} {of}{more} {key}");
+                }
+                for key in told {
+                    assert!(!answer[key].is_null(), "{name} {of}{more} {key}");
+                }
+                if of == "customers" {
+                    for row in answer["by_customer"].as_array().unwrap() {
+                        for time in ["solution", "deadlines"] {
+                            assert_eq!(row[time], Value::Null, "{name}{more} {time}");
+                        }
+                    }
+                }
+            }
+            let answer = tab(&agent, of, "").await;
+            assert_eq!(answer["times_told"], true, "{name} {of}");
+            for (key, value) in answer.as_object().unwrap() {
+                assert!(
+                    key == "complete_from" || !value.is_null(),
+                    "{name} {of} {key}"
+                );
+            }
+        }
+        let customers = tab(&agent, "customers", "").await;
+        assert!(customers["by_customer"][0]["solution"]["median_seconds"].is_i64());
+        assert!(customers["by_customer"][0]["deadlines"]["of"].is_i64());
+    }
+}
+
+/// Without an SLA the page filtered on an agent says the same: not that there is nothing to count by.
+#[sqlx::test]
+async fn filtered_on_an_agent_times_are_not_told_without_an_sla_either(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let marco = desk.admin().await;
+    desk.puts(FIGURES, json!({"on": true, "acknowledged": true}))
+        .await;
+    let own = marco.get(AGENTS).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (of, _) in TOLD_OF_AN_AGENT {
+        for (more, told) in [(String::new(), true), (format!("&agent={own}"), false)] {
+            let answer = tab(&marco, of, &more).await;
+            assert_eq!(answer["times_told"], told, "{of}");
+            if of == "overview" {
+                assert_eq!(answer["at_risk_now"], Value::Null);
+                assert_eq!(answer["hours"].is_null(), !told);
+            }
+        }
+    }
+}
+
+/// A customer with a deadline that ended in the period, and no ticket opened or resolved in it nor open
+/// now, has a row; not while the page is filtered on an agent, where the row would tell of the deadline.
+#[sqlx::test]
+async fn a_deadline_alone_brings_no_customer_while_filtered_on_an_agent(db: PgPool) {
+    let team = Team::new(db).await;
+    team.turned(true).await;
+    let fernhill = testing::customer(&team.desk.db, "Fernhill").await;
+    let bea = "bea@fernhill.test";
+    testing::requester(&team.desk.db, fernhill, bea).await;
+    let number = team.desk.writes(bea, "2026-03-02T09:00:00Z").await;
+    let uri = format!("/api/tickets/{number}/assignee");
+    team.desk.puts(&uri, json!({"agent_id": team.dora})).await;
+    // Replied to on the day after its opening, and resolved on the next.
+    team.desk
+        .replies(number, "waiting", "2026-03-03T09:00:00Z")
+        .await;
+    let solved = [("resolved", "2026-03-04T09:00:00Z")];
+    team.desk.moves(number, &solved).await;
+    let dora = team.agent("dora").await;
+    let query = format!("&customer={fernhill}");
+    let all = tab(&dora, "customers", &query).await;
+    let of_dora = tab(&dora, "customers", &format!("{query}&agent={}", team.dora)).await;
+    assert_eq!(all["by_customer"].as_array().unwrap().len(), 1);
+    assert_eq!(of_dora["by_customer"], json!([]));
+}
+
+/// The file of the page filtered on an agent has the columns it always has, with those of times and
+/// deadlines empty, and when a ticket was first replied to, which only tells how long that took. Its name
+/// says so, and names no hours that times are counted in. The rest, and the file without that filter, are
+/// as ever.
+#[sqlx::test]
+async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
+    let team = Team::new(db).await;
+    team.turned(true).await;
+    let empty = [
+        "first_response_at",
+        "first_response_hours",
+        "first_response_sla_hours",
+        "first_response_outcome",
+        "solution_hours",
+        "solution_hours_without_waiting",
+        "solution_sla_hours",
+        "solution_due_at",
+        "solution_outcome",
+    ];
+    for name in ["marco", "dora", "lena", "nina"] {
+        let agent = team.agent(name).await;
+        for (hours, called) in [("", ""), ("&hours=clock", "_clock-hours")] {
+            let all = File::of(&agent, &format!("{DAY}{hours}")).await;
+            let query = format!("{DAY}{hours}&agent={}", team.nina);
+            let of_nina = File::of(&agent, &query).await;
+            assert_eq!(of_nina.columns(), all.columns(), "{name}");
+            let numbers = of_nina.column("number");
+            assert_eq!(numbers.len(), if name == "lena" { 3 } else { 4 });
+            let all_numbers = all.column("number");
+            for column in all.columns().split(';') {
+                let of_these = of_nina.column(column);
+                let every = all.column(column);
+                if empty.contains(&column) {
+                    assert!(every.iter().any(|cell| !cell.is_empty()), "{column}");
+                    assert!(of_these.iter().all(String::is_empty), "{name} {column}");
+                    continue;
+                }
+                let expected: Vec<_> = all_numbers.iter().zip(every).collect();
+                for (number, cell) in numbers.iter().zip(of_these) {
+                    let same = expected.iter().find(|(all, _)| *all == number).unwrap();
+                    assert_eq!(cell, same.1, "{name} {column}");
+                }
+            }
+            for (file, called) in [(&all, called), (&of_nina, "_without-times-and-deadlines")] {
+                let name = format!("tickets_2026-03-03_2026-03-03{called}.csv");
+                let expected = format!("attachment; filename=\"{name}\"");
+                assert_eq!(file.headers["content-disposition"], expected);
+            }
+        }
     }
 }
 

@@ -8309,7 +8309,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -8386,7 +8386,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to; never in the file of a report for the customer,\nwhich also leaves out the due instant of a deadline with no outcome yet, or that another customer's\nSLA gave, and the title of a parent ticket.\nIn a cell of text an apostrophe stands before each sign that a spreadsheet would start a formula at.\nOnly tickets of customers within the agent's customer access are in it: a filter on another customer\nfinds none, as one on a customer that does not exist.",
+        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nFiltered on an agent, those columns and `first_response_at` are empty, and the name of the file says so.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to; never in the file of a report for the customer,\nwhich also leaves out the due instant of a deadline with no outcome yet, or that another customer's\nSLA gave, and the title of a parent ticket.\nIn a cell of text an apostrophe stands before each sign that a spreadsheet would start a formula at.\nOnly tickets of customers within the agent's customer access are in it: a filter on another customer\nfinds none, as one on a customer that does not exist.",
         "operationId": "statistics_export",
         "parameters": [
           {
@@ -8476,7 +8476,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -8695,7 +8695,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -8862,7 +8862,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9029,7 +9029,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9196,7 +9196,7 @@
           {
             "name": "agent",
             "in": "query",
-            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's.",
+            "description": "An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while\nfigures per agent are on: one's own id and, with the permission to see the figures of other\nagents, anyone's. No times and no deadlines are told then: `times_told` is false and their\nfigures are null.",
             "required": false,
             "schema": {
               "type": "string"
@@ -17970,7 +17970,8 @@
         "required": [
           "period",
           "period_before",
-          "figures_per_agent"
+          "figures_per_agent",
+          "times_told"
         ],
         "properties": {
           "complete_from": {
@@ -17991,6 +17992,10 @@
           "period_before": {
             "$ref": "#/components/schemas/StatisticsPeriod",
             "description": "The period each figure is compared with."
+          },
+          "times_told": {
+            "type": "boolean",
+            "description": "Whether the tab tells how long tickets take and the deadlines, those of the inbox included: not\nwhile the figures are filtered on an agent, whoever reads them. Every figure of the two is then\nnull, which is neither none nor that the help desk has no SLA."
           }
         }
       },
@@ -18002,13 +18007,11 @@
           {
             "type": "object",
             "required": [
-              "hours",
               "customers_with_ticket",
               "tickets_with_asset",
               "tickets_from_portal",
               "tickets_from_addons",
               "by_customer",
-              "solutions_left_out",
               "by_topic",
               "requesters",
               "assets"
@@ -18022,7 +18025,7 @@
                 "items": {
                   "$ref": "#/components/schemas/StatisticsTicketsOfCustomer"
                 },
-                "description": "The customers with a ticket opened or resolved in the period, one open now or a deadline that\ncounts in the period: the one with the most tickets opened first, then by name."
+                "description": "The customers with a ticket opened or resolved in the period, one open now or a deadline that\ncounts in the period: the one with the most tickets opened first, then by name. While\n`times_told` is false a deadline alone brings none."
               },
               "by_topic": {
                 "type": "array",
@@ -18036,15 +18039,29 @@
                 "description": "The customers with a ticket opened in the period."
               },
               "hours": {
-                "$ref": "#/components/schemas/StatisticsHours",
-                "description": "The hours that the times to the solution are counted in."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsHours",
+                    "description": "The hours that the times to the solution are counted in. Null while `times_told` is false."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "requesters": {
                 "$ref": "#/components/schemas/StatisticsMostRequesters"
               },
               "solutions_left_out": {
-                "$ref": "#/components/schemas/StatisticsLeftOut",
-                "description": "The tickets resolved in the period that are in no customer's time to the solution."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsLeftOut",
+                    "description": "The tickets resolved in the period that are in no customer's time to the solution. Null while\n`times_told` is false."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "tickets_from_addons": {
                 "$ref": "#/components/schemas/StatisticsPartOfOpenedFigure",
@@ -18536,9 +18553,6 @@
             "required": [
               "opened",
               "resolved",
-              "hours",
-              "first_response",
-              "solution",
               "over_time",
               "open_now",
               "open_by_age",
@@ -18560,7 +18574,7 @@
                   "null"
                 ],
                 "format": "int64",
-                "description": "Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk\nhas no SLA, when no ticket can have a deadline."
+                "description": "Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk\nhas no SLA, when no ticket can have a deadline, and while `times_told` is false."
               },
               "by_origin": {
                 "type": "array",
@@ -18577,12 +18591,26 @@
                 "description": "The same tickets by the priority they have now, the most urgent first: every one, also with no\nticket, or the one the figures are filtered on."
               },
               "first_response": {
-                "$ref": "#/components/schemas/StatisticsTimeFigure",
-                "description": "How long the first response took and how long the solution did, as on the Times tab."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsTimeFigure",
+                    "description": "How long the first response took and how long the solution did, as on the Times tab."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "hours": {
-                "$ref": "#/components/schemas/StatisticsHours",
-                "description": "The hours that the two times below are counted in."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsHours",
+                    "description": "The hours that the two times below are counted in. Null, as they are, while `times_told` is\nfalse."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "open_by_age": {
                 "type": "array",
@@ -18608,7 +18636,14 @@
                 "description": "The tickets whose last solution is in the period and still stands. One reopened since is\nnot among them until it is resolved again; one closed after it was resolved is, and one\nclosed without being resolved never is."
               },
               "solution": {
-                "$ref": "#/components/schemas/StatisticsTimeFigure"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsTimeFigure"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -19049,29 +19084,25 @@
             "type": "object",
             "required": [
               "to_respect_percent",
-              "first_response",
-              "solution",
-              "met",
-              "missed",
-              "over_time",
-              "by_priority",
-              "by_customer",
-              "now",
-              "missed_deadlines",
               "priority_changed",
-              "reopened",
-              "inbox_sorted"
+              "reopened"
             ],
             "properties": {
               "by_customer": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsSharesOfCustomer"
                 },
                 "description": "By the customer the ticket has now, those with a deadline that counts in the period: the one\nwith the most missed first, then by name."
               },
               "by_priority": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsSharesOfPriority"
                 },
@@ -19089,34 +19120,79 @@
                 ]
               },
               "first_response": {
-                "$ref": "#/components/schemas/StatisticsShareFigure"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsShareFigure"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "inbox_sorted": {
-                "$ref": "#/components/schemas/StatisticsSortedMessagesFigure",
-                "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsSortedMessagesFigure",
+                    "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "met": {
-                "$ref": "#/components/schemas/StatisticsFigure",
-                "description": "The deadlines of both kinds met in the period. They are compared with the period before, as\nthose missed are, only when the help desk had an SLA since it started: earlier no ticket could\nhave a deadline, and that there were fewer would say nothing."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsFigure",
+                    "description": "The deadlines of both kinds met in the period. They are compared with the period before, as\nthose missed are, only when the help desk had an SLA since it started: earlier no ticket could\nhave a deadline, and that there were fewer would say nothing."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "missed": {
-                "$ref": "#/components/schemas/StatisticsFigure",
-                "description": "The deadlines of both kinds missed in the period."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsFigure",
+                    "description": "The deadlines of both kinds missed in the period."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "missed_deadlines": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsMissedDeadline"
                 },
                 "description": "The deadlines that `missed` counts, one by one, the most late first: the first 100 of\nthem."
               },
               "now": {
-                "$ref": "#/components/schemas/StatisticsDeadlinesNow",
-                "description": "The tickets open now by their nearest deadline."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsDeadlinesNow",
+                    "description": "The tickets open now by their nearest deadline."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "over_time": {
-                "$ref": "#/components/schemas/StatisticsSharesOverTime",
-                "description": "The same deadlines by when, over the period."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsSharesOverTime",
+                    "description": "The same deadlines by when, over the period."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "priority_changed": {
                 "$ref": "#/components/schemas/StatisticsChangedTickets",
@@ -19127,7 +19203,14 @@
                 "description": "The tickets that in the period went from resolved back to open, or to waiting."
               },
               "solution": {
-                "$ref": "#/components/schemas/StatisticsShareFigure"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsShareFigure"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "to_respect_percent": {
                 "type": "integer",
@@ -19137,7 +19220,7 @@
             }
           }
         ],
-        "description": "The second tab of the statistics: whether the help desk keeps the times of its SLAs.\n\nA deadline counts where it ended, as met or as missed; one past its due instant that has not ended\ncounts as missed today. One that ended as neither met nor missed is not counted, nor one still\nrunning or stopped. Every deadline counts, also when a ticket has several of a kind, under the\ncustomer, the topic and the priority its ticket has now."
+        "description": "The second tab of the statistics: whether the help desk keeps the times of its SLAs.\n\nA deadline counts where it ended, as met or as missed; one past its due instant that has not ended\ncounts as missed today. One that ended as neither met nor missed is not counted, nor one still\nrunning or stopped. Every deadline counts, also when a ticket has several of a kind, under the\ncustomer, the topic and the priority its ticket has now.\n\nWhile `times_told` is false every figure of the deadlines is null, and only the tickets whose\npriority changed and those reopened are told."
       },
       "StatisticsSortedMessages": {
         "type": "object",
@@ -19321,14 +19404,19 @@
           "opened",
           "resolved",
           "open_now",
-          "solution",
-          "to_respect_percent",
-          "deadlines"
+          "to_respect_percent"
         ],
         "properties": {
           "deadlines": {
-            "$ref": "#/components/schemas/StatisticsShare",
-            "description": "The deadlines that count in the period, of first responses and of solutions together."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatisticsShare",
+                "description": "The deadlines that count in the period, of first responses and of solutions together. Null while\n`times_told` is false."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",
@@ -19357,8 +19445,15 @@
             "description": "In the period, as the Overview counts them."
           },
           "solution": {
-            "$ref": "#/components/schemas/StatisticsTime",
-            "description": "The time to the solution of those resolved in the period."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatisticsTime",
+                "description": "The time to the solution of those resolved in the period. Null while `times_told` is false."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "to_respect_percent": {
             "type": "integer",
@@ -19499,66 +19594,98 @@
           {
             "type": "object",
             "required": [
-              "hours",
-              "first_response",
-              "solution",
-              "single_reply",
-              "first_response_bands",
-              "solution_bands",
-              "time_spent",
-              "by_priority",
-              "by_topic"
+              "single_reply"
             ],
             "properties": {
               "by_priority": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsTimesOfPriority"
                 },
                 "description": "By the priority the ticket has now, the most urgent first: every one, also with no ticket, or\nthe one the figures are filtered on."
               },
               "by_topic": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsTimesOfTopic"
                 },
                 "description": "By the topic the ticket has now, those with a ticket: the one with the most solutions first.\nA ticket counts under its topic and under each above it, up to the one the figures are filtered\non; those without a topic are last."
               },
               "first_response": {
-                "$ref": "#/components/schemas/StatisticsTimeFigure"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsTimeFigure"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "first_response_bands": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsTicketsInBand"
                 },
                 "description": "The first responses of the period by how long they took: every band, also with no ticket."
               },
               "hours": {
-                "$ref": "#/components/schemas/StatisticsHours"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsHours"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "single_reply": {
                 "$ref": "#/components/schemas/StatisticsSingleReplyFigure"
               },
               "solution": {
-                "$ref": "#/components/schemas/StatisticsTimeFigure",
-                "description": "Without the time a ticket spent resolved before it was reopened."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsTimeFigure",
+                    "description": "Without the time a ticket spent resolved before it was reopened."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "solution_bands": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "$ref": "#/components/schemas/StatisticsTicketsInBand"
                 },
                 "description": "The solutions of the period, likewise."
               },
               "time_spent": {
-                "$ref": "#/components/schemas/StatisticsTimeSpent",
-                "description": "Where the time to the solutions of the period went."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StatisticsTimeSpent",
+                    "description": "Where the time to the solutions of the period went."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
         ],
-        "description": "The Times tab of the statistics: how long tickets take.\n\nA first response counts on the day of an agent's first reply, on a ticket from mail or from the\nportal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.\nBoth times count from the ticket's opening. The times of a ticket opened before the core kept the\nchanges of state are left out, and those of one whose hours cannot be counted, as in a coverage\nwith no hours: `left_out` says how many."
+        "description": "The Times tab of the statistics: how long tickets take.\n\nA first response counts on the day of an agent's first reply, on a ticket from mail or from the\nportal, whose requester awaits one; a solution on the day of the ticket's last, while it stands.\nBoth times count from the ticket's opening. The times of a ticket opened before the core kept the\nchanges of state are left out, and those of one whose hours cannot be counted, as in a coverage\nwith no hours: `left_out` says how many.\n\nWhile `times_told` is false every time is null, and only the tickets resolved with a single reply are\ntold."
       },
       "StatisticsTimesOfPriority": {
         "type": "object",

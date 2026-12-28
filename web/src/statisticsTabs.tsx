@@ -16,9 +16,9 @@ import { StatisticsTeamTab } from './StatisticsTeamTab'
 import { StatisticsTimesTab } from './StatisticsTimesTab'
 
 /** What the read of every tab says beside its figures. */
-interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from' | 'figures_per_agent'> {
-  /** The hours its times are counted in, of a tab that tells how long tickets take. */
-  hours?: StatisticsHours
+interface Common extends Pick<StatisticsOverview, 'period' | 'complete_from' | 'figures_per_agent' | 'times_told'> {
+  /** The hours its times are counted in, of a tab that tells how long tickets take, where they are told. */
+  hours?: StatisticsHours | null
 }
 
 /** The address of the page filtered on a customer or an agent, or on none for '', with all else as it is chosen now. */
@@ -35,6 +35,8 @@ interface Entry<Answer extends Common> {
    */
   draw: (answer: Answer, query: StatisticsQuery, filteredOn: FilteredOn) => ReactNode
   lacks: (answer: Answer) => boolean
+  /** Of a tab that has no times and no deadlines, whatever the filters. */
+  volumesAlone?: true
 }
 
 /** What a tab was answered, with its figures ready to be drawn. */
@@ -42,7 +44,9 @@ export interface TabAnswer {
   period: Common['period']
   completeFrom: string | null
   figuresPerAgent: Common['figures_per_agent']
-  /** Null for a tab without times, which goes by no choice of hours. */
+  /** Whether there are times or deadlines among its figures: there are none while it is filtered on an agent. */
+  tellsTimes: boolean
+  /** Null without times, when it goes by no choice of hours. */
   hours: StatisticsHours | null
   figures: (filteredOn: FilteredOn) => ReactNode
   /** Whether to say what brings more to count. */
@@ -56,7 +60,7 @@ export interface StatisticsTab {
 }
 
 /** A tab whose answer is of its own type, which only its `read` and its `draw` know. */
-const tab = <Answer extends Common>({ id, label, read, draw, lacks }: Entry<Answer>): StatisticsTab => ({
+const tab = <Answer extends Common>({ id, label, read, draw, lacks, volumesAlone }: Entry<Answer>): StatisticsTab => ({
   id,
   label,
   load: async (query) => {
@@ -65,6 +69,7 @@ const tab = <Answer extends Common>({ id, label, read, draw, lacks }: Entry<Answ
       period: answer.period,
       completeFrom: answer.complete_from ?? null,
       figuresPerAgent: answer.figures_per_agent,
+      tellsTimes: answer.times_told && !volumesAlone,
       hours: answer.hours ?? null,
       figures: (filteredOn) => draw(answer, query, filteredOn),
       lacks: lacks(answer),
@@ -80,9 +85,10 @@ type Timed = { tickets: number }
 export const lacks = {
   overview: ({ opened }: { opened: Counted }) => opened.value === 0,
   // Without an SLA no period has a deadline.
-  sla: ({ default_sla: sla, first_response: first, solution }: { default_sla?: unknown; first_response: OfThem; solution: OfThem }) =>
-    Boolean(sla) && first.of === 0 && solution.of === 0,
-  times: ({ first_response: first, solution }: { first_response: Timed; solution: Timed }) => first.tickets === 0 || solution.tickets === 0,
+  sla: ({ default_sla: sla, first_response: first, solution }: { default_sla?: unknown; first_response?: OfThem | null; solution?: OfThem | null }) =>
+    Boolean(sla) && first?.of === 0 && solution?.of === 0,
+  times: ({ first_response: first, solution, single_reply: single }: { first_response?: Timed | null; solution?: Timed | null; single_reply: OfThem }) =>
+    (first && solution ? first.tickets === 0 || solution.tickets === 0 : single.of === 0),
   customers: ({ customers_with_ticket: customers }: { customers_with_ticket: Counted }) => customers.value === 0,
   team: ({ proposals, remote_sessions: sessions }: { proposals: OfThem; remote_sessions: Counted }) => proposals.of === 0 || sessions.value === 0,
 }
@@ -123,8 +129,16 @@ export const statisticsTabs: readonly StatisticsTab[] = [
     read: statisticsTeam,
     draw: (answer, query, filteredOn) => <StatisticsTeamTab answer={answer} query={query} filteredOn={filteredOn} />,
     lacks: lacks.team,
+    volumesAlone: true,
   }),
 ]
+
+/**
+ * Whether figures already read may stay on the page while those for `filters` are read: not times and
+ * deadlines once an agent is chosen, whose they would seem.
+ */
+export const mayStay = ({ tellsTimes }: Pick<TabAnswer, 'tellsTimes'>, { agent }: Pick<StatisticsFilters, 'agent'>): boolean =>
+  !(tellsTimes && agent)
 
 /** The tab the page shows for the word its address names: the first when it names none there is. */
 export const shownStatisticsTab = (named: string | null): StatisticsTab =>

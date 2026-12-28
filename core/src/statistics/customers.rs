@@ -38,8 +38,8 @@ const LISTED: i64 = 100;
 pub struct CustomersFigures {
     #[serde(flatten)]
     covered: Covered,
-    /// The hours that the times to the solution are counted in.
-    hours: HoursCounted,
+    /// The hours that the times to the solution are counted in. Null while `times_told` is false.
+    hours: Option<HoursCounted>,
     /// The customers with a ticket opened in the period.
     customers_with_ticket: Figure,
     /// The tickets opened in the period that link an asset now, one or several.
@@ -49,10 +49,12 @@ pub struct CustomersFigures {
     /// The tickets opened in the period that add-ons opened.
     tickets_from_addons: PartOfOpenedFigure,
     /// The customers with a ticket opened or resolved in the period, one open now or a deadline that
-    /// counts in the period: the one with the most tickets opened first, then by name.
+    /// counts in the period: the one with the most tickets opened first, then by name. While
+    /// `times_told` is false a deadline alone brings none.
     by_customer: Vec<TicketsOfCustomer>,
-    /// The tickets resolved in the period that are in no customer's time to the solution.
-    solutions_left_out: LeftOut,
+    /// The tickets resolved in the period that are in no customer's time to the solution. Null while
+    /// `times_told` is false.
+    solutions_left_out: Option<LeftOut>,
     /// The tickets opened in the period by the topic they have now, those with a ticket: the one with
     /// the most first. A ticket counts under its topic and under each above it, up to the one the
     /// figures are filtered on; those without a topic are last.
@@ -105,12 +107,13 @@ pub struct TicketsOfCustomer {
     resolved: i64,
     /// Open or waiting when the figures are read, whatever the period.
     open_now: i64,
-    /// The time to the solution of those resolved in the period.
-    solution: Time,
+    /// The time to the solution of those resolved in the period. Null while `times_told` is false.
+    solution: Option<Time>,
     /// The share to respect for this customer, in hundredths: its own, or the installation's.
     to_respect_percent: i16,
-    /// The deadlines that count in the period, of first responses and of solutions together.
-    deadlines: Share,
+    /// The deadlines that count in the period, of first responses and of solutions together. Null while
+    /// `times_told` is false.
+    deadlines: Option<Share>,
 }
 
 /// The tickets opened with a topic or one under it.
@@ -210,7 +213,12 @@ pub async fn customers(
     let (mut tx, span) = begin_read(db, reader, asked, filters, from, now).await?;
     let [opened, before] = opened_in(&mut tx, access, filters, &span).await?;
     let rows = by_customer(&mut tx, access, filters, &span, now).await?;
-    let solutions = SolutionsByCustomer::read(&mut tx, access, filters, &span, hours).await?;
+    let times_told = span.covered.times_told;
+    let solutions = if times_told {
+        Some(SolutionsByCustomer::read(&mut tx, access, filters, &span, hours).await?)
+    } else {
+        None
+    };
     let on_topics = opened_on_topics(&mut tx, access, filters, &span).await?;
     let topics = topics::list(&mut *tx).await?;
     let requesters = most_requesters(&mut tx, access, filters, &span).await?;
@@ -231,12 +239,11 @@ pub async fn customers(
         by_customer: rows
             .into_iter()
             .map(|row| TicketsOfCustomer {
-                solution: solutions.of(row.id),
-                deadlines: Ended {
-                    met: row.met,
-                    missed: row.missed,
-                }
-                .share(row.to_respect_percent),
+                solution: solutions.as_ref().map(|solutions| solutions.of(row.id)),
+                deadlines: times_told.then(|| {
+                    let (met, missed) = (row.met, row.missed);
+                    Ended { met, missed }.share(row.to_respect_percent)
+                }),
                 id: row.id,
                 name: row.name,
                 offboarded: row.offboarded,
@@ -246,8 +253,8 @@ pub async fn customers(
                 to_respect_percent: row.to_respect_percent,
             })
             .collect(),
-        solutions_left_out: solutions.left_out(),
-        hours: solutions.hours,
+        solutions_left_out: solutions.as_ref().map(SolutionsByCustomer::left_out),
+        hours: solutions.map(|solutions| solutions.hours),
         by_topic: by_topic(topics, filters.topic, &on_topics),
         requesters,
         assets,
@@ -321,7 +328,7 @@ async fn by_customer(
              SELECT t.customer_id, 0, 0, 0, count(*) FILTER (WHERE d.outcome = 'met'),
                     count(*) FILTER (WHERE d.outcome IS DISTINCT FROM 'met')
              FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
-             WHERE ",
+             WHERE $10 AND ",
         deadline_counts!("$7", "$8", "$9"),
         " AND ",
         ticket_counts!(),
@@ -343,6 +350,7 @@ async fn by_customer(
         .bind(span.starts[0])
         .bind(span.end)
         .bind(now)
+        .bind(span.covered.times_told)
         .fetch_all(db)
         .await?)
 }

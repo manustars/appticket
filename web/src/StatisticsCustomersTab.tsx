@@ -31,7 +31,7 @@ export function StatisticsCustomersTab({ answer, query, filteredOn }: {
   const i18n = useI18n()
   const { t } = i18n
   const told = useTold('customers')
-  const leftOut = solutionsLeftOutWords(answer.solutions_left_out, i18n)
+  const leftOut = answer.solutions_left_out ? solutionsLeftOutWords(answer.solutions_left_out, i18n) : []
   return (
     <>
       <div className="count-boxes">
@@ -92,7 +92,8 @@ function Customers({ answer, filtered, filteredOn }: {
       line={(
         <>
           {!onPaper && <><span id={choice}>{t(filtered ? 'statistics.customers.rowChosen' : 'statistics.customers.chooseRow')}</span>{' '}</>}
-          {t('statistics.customers.byCustomerLine')}
+          {t('statistics.customers.byCustomerLine')}{' '}
+          {t(answer.times_told ? 'statistics.customers.byCustomerDeadlines' : 'statistics.notPerAgent')}
         </>
       )}>
       <div className="table-scroll">
@@ -103,8 +104,12 @@ function Customers({ answer, filtered, filteredOn }: {
               <th scope="col">{t('statistics.overTime.opened')}</th>
               <th scope="col" className="figure">{t('statistics.overTime.resolved')}</th>
               <th scope="col" className="figure">{t('statistics.openNow')}</th>
-              <th scope="col" className="figure">{t('statistics.times.solutionMedian')}</th>
-              <th scope="col">{t('statistics.sla.metInPeriod')}</th>
+              {answer.times_told && (
+                <>
+                  <th scope="col" className="figure">{t('statistics.times.solutionMedian')}</th>
+                  <th scope="col">{t('statistics.sla.metInPeriod')}</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -118,11 +123,13 @@ function Customers({ answer, filtered, filteredOn }: {
                 <CountCell count={opened} most={most} />
                 <td className="figure">{formatNumber(resolved)}</td>
                 <td className="figure">{formatNumber(open)}</td>
-                <td className="figure">
-                  {durationWords(solution.median_seconds, solution.day_seconds, i18n, hours.day_seconds)}
-                  {solution.tickets > 0 && <span className="chart-note">{t('statistics.times.ofTickets', { count: solution.tickets })}</span>}
-                </td>
-                <ShareCell share={deadlines} toRespect={toRespect} />
+                {solution && (
+                  <td className="figure">
+                    {durationWords(solution.median_seconds, solution.day_seconds, i18n, hours?.day_seconds)}
+                    {solution.tickets > 0 && <span className="chart-note">{t('statistics.times.ofTickets', { count: solution.tickets })}</span>}
+                  </td>
+                )}
+                {deadlines && <ShareCell share={deadlines} toRespect={toRespect} />}
               </tr>
             ))}
           </tbody>

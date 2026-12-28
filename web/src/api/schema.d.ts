@@ -2773,6 +2773,7 @@ export interface paths {
          *     A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
          *     deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
          *     of one from before the ticket moved to another customer the time the SLA gave is left out.
+         *     Filtered on an agent, those columns and `first_response_at` are empty, and the name of the file says so.
          *     Only while figures per agent are on, and for an agent who may see those of others, a last column,
          *     `assignee`, names who each ticket is assigned to; never in the file of a report for the customer,
          *     which also leaves out the due instant of a deadline with no outcome yet, or that another customer's
@@ -6223,13 +6224,20 @@ export interface components {
             period: components["schemas"]["StatisticsPeriod"];
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
+            /**
+             * @description Whether the tab tells how long tickets take and the deadlines, those of the inbox included: not
+             *     while the figures are filtered on an agent, whoever reads them. Every figure of the two is then
+             *     null, which is neither none nor that the help desk has no SLA.
+             */
+            times_told: boolean;
         };
         /** @description The Customers and assets tab of the statistics: who and what takes the work. */
         StatisticsCustomers: components["schemas"]["StatisticsCovered"] & {
             assets: components["schemas"]["StatisticsMostAssets"];
             /**
              * @description The customers with a ticket opened or resolved in the period, one open now or a deadline that
-             *     counts in the period: the one with the most tickets opened first, then by name.
+             *     counts in the period: the one with the most tickets opened first, then by name. While
+             *     `times_told` is false a deadline alone brings none.
              */
             by_customer: components["schemas"]["StatisticsTicketsOfCustomer"][];
             /**
@@ -6240,11 +6248,9 @@ export interface components {
             by_topic: components["schemas"]["StatisticsOpenedOnTopic"][];
             /** @description The customers with a ticket opened in the period. */
             customers_with_ticket: components["schemas"]["StatisticsFigure"];
-            /** @description The hours that the times to the solution are counted in. */
-            hours: components["schemas"]["StatisticsHours"];
+            hours?: components["schemas"]["StatisticsHours"] | null;
             requesters: components["schemas"]["StatisticsMostRequesters"];
-            /** @description The tickets resolved in the period that are in no customer's time to the solution. */
-            solutions_left_out: components["schemas"]["StatisticsLeftOut"];
+            solutions_left_out?: components["schemas"]["StatisticsLeftOut"] | null;
             /** @description The tickets opened in the period that add-ons opened. */
             tickets_from_addons: components["schemas"]["StatisticsPartOfOpenedFigure"];
             /** @description The tickets opened in the period that requesters opened in the portal. */
@@ -6487,7 +6493,7 @@ export interface components {
             /**
              * Format: int64
              * @description Those of them with a deadline at risk, or missed and not ended yet. Null while the help desk
-             *     has no SLA, when no ticket can have a deadline.
+             *     has no SLA, when no ticket can have a deadline, and while `times_told` is false.
              */
             at_risk_now?: number | null;
             /**
@@ -6500,10 +6506,8 @@ export interface components {
              *     ticket, or the one the figures are filtered on.
              */
             by_priority: components["schemas"]["StatisticsOpenedWithPriority"][];
-            /** @description How long the first response took and how long the solution did, as on the Times tab. */
-            first_response: components["schemas"]["StatisticsTimeFigure"];
-            /** @description The hours that the two times below are counted in. */
-            hours: components["schemas"]["StatisticsHours"];
+            first_response?: components["schemas"]["StatisticsTimeFigure"] | null;
+            hours?: components["schemas"]["StatisticsHours"] | null;
             /**
              * @description The tickets open now by how many days ago they were opened, the newest first: every band,
              *     also with no ticket.
@@ -6521,7 +6525,7 @@ export interface components {
              *     closed without being resolved never is.
              */
             resolved: components["schemas"]["StatisticsFigure"];
-            solution: components["schemas"]["StatisticsTimeFigure"];
+            solution?: components["schemas"]["StatisticsTimeFigure"] | null;
         };
         /** @description How many of the tickets opened are of a kind. */
         StatisticsPartOfOpened: {
@@ -6700,42 +6704,33 @@ export interface components {
          *     counts as missed today. One that ended as neither met nor missed is not counted, nor one still
          *     running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
          *     customer, the topic and the priority its ticket has now.
+         *
+         *     While `times_told` is false every figure of the deadlines is null, and only the tickets whose
+         *     priority changed and those reopened are told.
          */
         StatisticsSla: components["schemas"]["StatisticsCovered"] & {
             /**
              * @description By the customer the ticket has now, those with a deadline that counts in the period: the one
              *     with the most missed first, then by name.
              */
-            by_customer: components["schemas"]["StatisticsSharesOfCustomer"][];
+            by_customer?: components["schemas"]["StatisticsSharesOfCustomer"][] | null;
             /**
              * @description By the priority the ticket has now, the most urgent first: every one, also with no deadline
              *     ended, or the one the figures are filtered on.
              */
-            by_priority: components["schemas"]["StatisticsSharesOfPriority"][];
+            by_priority?: components["schemas"]["StatisticsSharesOfPriority"][] | null;
             default_sla?: components["schemas"]["StatisticsDefaultSla"] | null;
-            first_response: components["schemas"]["StatisticsShareFigure"];
-            /**
-             * @description The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them
-             *     within the inbox time limit: the limit there was as each was sorted.
-             */
-            inbox_sorted: components["schemas"]["StatisticsSortedMessagesFigure"];
-            /**
-             * @description The deadlines of both kinds met in the period. They are compared with the period before, as
-             *     those missed are, only when the help desk had an SLA since it started: earlier no ticket could
-             *     have a deadline, and that there were fewer would say nothing.
-             */
-            met: components["schemas"]["StatisticsFigure"];
-            /** @description The deadlines of both kinds missed in the period. */
-            missed: components["schemas"]["StatisticsFigure"];
+            first_response?: components["schemas"]["StatisticsShareFigure"] | null;
+            inbox_sorted?: components["schemas"]["StatisticsSortedMessagesFigure"] | null;
+            met?: components["schemas"]["StatisticsFigure"] | null;
+            missed?: components["schemas"]["StatisticsFigure"] | null;
             /**
              * @description The deadlines that `missed` counts, one by one, the most late first: the first 100 of
              *     them.
              */
-            missed_deadlines: components["schemas"]["StatisticsMissedDeadline"][];
-            /** @description The tickets open now by their nearest deadline. */
-            now: components["schemas"]["StatisticsDeadlinesNow"];
-            /** @description The same deadlines by when, over the period. */
-            over_time: components["schemas"]["StatisticsSharesOverTime"];
+            missed_deadlines?: components["schemas"]["StatisticsMissedDeadline"][] | null;
+            now?: components["schemas"]["StatisticsDeadlinesNow"] | null;
+            over_time?: components["schemas"]["StatisticsSharesOverTime"] | null;
             /**
              * @description The tickets whose priority changed in the period, whether or not they have a deadline: their
              *     times started again.
@@ -6743,7 +6738,7 @@ export interface components {
             priority_changed: components["schemas"]["StatisticsChangedTickets"];
             /** @description The tickets that in the period went from resolved back to open, or to waiting. */
             reopened: components["schemas"]["StatisticsChangedTickets"];
-            solution: components["schemas"]["StatisticsShareFigure"];
+            solution?: components["schemas"]["StatisticsShareFigure"] | null;
             /**
              * Format: int32
              * @description The share of deadlines to respect, in hundredths, as it is now: the customer's own, if it has
@@ -6835,8 +6830,7 @@ export interface components {
         };
         /** @description The tickets of a customer. */
         StatisticsTicketsOfCustomer: {
-            /** @description The deadlines that count in the period, of first responses and of solutions together. */
-            deadlines: components["schemas"]["StatisticsShare"];
+            deadlines?: components["schemas"]["StatisticsShare"] | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -6857,8 +6851,7 @@ export interface components {
              * @description In the period, as the Overview counts them.
              */
             resolved: number;
-            /** @description The time to the solution of those resolved in the period. */
-            solution: components["schemas"]["StatisticsTime"];
+            solution?: components["schemas"]["StatisticsTime"] | null;
             /**
              * Format: int32
              * @description The share to respect for this customer, in hundredths: its own, or the installation's.
@@ -6926,30 +6919,31 @@ export interface components {
          *     Both times count from the ticket's opening. The times of a ticket opened before the core kept the
          *     changes of state are left out, and those of one whose hours cannot be counted, as in a coverage
          *     with no hours: `left_out` says how many.
+         *
+         *     While `times_told` is false every time is null, and only the tickets resolved with a single reply are
+         *     told.
          */
         StatisticsTimes: components["schemas"]["StatisticsCovered"] & {
             /**
              * @description By the priority the ticket has now, the most urgent first: every one, also with no ticket, or
              *     the one the figures are filtered on.
              */
-            by_priority: components["schemas"]["StatisticsTimesOfPriority"][];
+            by_priority?: components["schemas"]["StatisticsTimesOfPriority"][] | null;
             /**
              * @description By the topic the ticket has now, those with a ticket: the one with the most solutions first.
              *     A ticket counts under its topic and under each above it, up to the one the figures are filtered
              *     on; those without a topic are last.
              */
-            by_topic: components["schemas"]["StatisticsTimesOfTopic"][];
-            first_response: components["schemas"]["StatisticsTimeFigure"];
+            by_topic?: components["schemas"]["StatisticsTimesOfTopic"][] | null;
+            first_response?: components["schemas"]["StatisticsTimeFigure"] | null;
             /** @description The first responses of the period by how long they took: every band, also with no ticket. */
-            first_response_bands: components["schemas"]["StatisticsTicketsInBand"][];
-            hours: components["schemas"]["StatisticsHours"];
+            first_response_bands?: components["schemas"]["StatisticsTicketsInBand"][] | null;
+            hours?: components["schemas"]["StatisticsHours"] | null;
             single_reply: components["schemas"]["StatisticsSingleReplyFigure"];
-            /** @description Without the time a ticket spent resolved before it was reopened. */
-            solution: components["schemas"]["StatisticsTimeFigure"];
+            solution?: components["schemas"]["StatisticsTimeFigure"] | null;
             /** @description The solutions of the period, likewise. */
-            solution_bands: components["schemas"]["StatisticsTicketsInBand"][];
-            /** @description Where the time to the solutions of the period went. */
-            time_spent: components["schemas"]["StatisticsTimeSpent"];
+            solution_bands?: components["schemas"]["StatisticsTicketsInBand"][] | null;
+            time_spent?: components["schemas"]["StatisticsTimeSpent"] | null;
         };
         /** @description The times of the tickets of a priority. */
         StatisticsTimesOfPriority: {
@@ -14217,7 +14211,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**
@@ -14301,7 +14296,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**
@@ -14411,7 +14407,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**
@@ -14495,7 +14492,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**
@@ -14579,7 +14577,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**
@@ -14663,7 +14662,8 @@ export interface operations {
                 /**
                  * @description An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
                  *     figures per agent are on: one's own id and, with the permission to see the figures of other
-                 *     agents, anyone's.
+                 *     agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+                 *     figures are null.
                  */
                 agent?: string;
                 /**

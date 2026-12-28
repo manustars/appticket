@@ -8,7 +8,7 @@ const answer = (change: Partial<TabAnswer> = {}): TabAnswer => ({
   period: { from: '2026-11-27', to: '2026-12-26' },
   completeFrom: null,
   figuresPerAgent: { on: false, since: null },
-  hours: null,
+  tellsTimes: false, hours: null,
   figures: () => null,
   lacks: false,
   ...change,

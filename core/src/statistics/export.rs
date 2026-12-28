@@ -139,6 +139,21 @@ struct Row {
     assignee: Option<String>,
 }
 
+impl Row {
+    /// The ticket as it is told where times and deadlines are not.
+    fn without_times(self) -> Row {
+        Row {
+            replied_at: None,
+            first_response_given: None,
+            first_response_outcome: None,
+            solution_given: None,
+            solution_due_at: None,
+            solution_outcome: None,
+            ..self
+        }
+    }
+}
+
 /// A ticket with one of the changes of its state or waiting reason before its solution, if any.
 #[derive(sqlx::FromRow)]
 struct ChangeRow {
@@ -225,6 +240,7 @@ pub async fn tickets_file(
     let with_assignee =
         span.covered.figures_per_agent.on && reader.sees_others() && !making.for_customer;
     limit_each_query(&mut tx, making.for_the_database).await?;
+    let times_told = span.covered.times_told;
     // A ticket of the period can be replied to and resolved after it.
     let (hours, counters) = counting_in(&mut tx, making.hours, span.end.max(now)).await?;
     let mut file = File {
@@ -234,6 +250,7 @@ pub async fn tickets_file(
         zone: span.zone,
         language: making.language,
         counters,
+        times_told,
         with_assignee,
         csv: csv::WriterBuilder::new()
             .delimiter(b';')
@@ -351,8 +368,10 @@ pub async fn tickets_file(
     };
     tx.commit().await?;
     let days = span.covered.period;
-    // Two files of one period differ by the hours their times are counted in.
-    let by_the_clock = match hours.counted {
+    // Two files of one period differ by the hours their times are counted in. One without times says so,
+    // as its empty columns would read as tickets that took none and had no deadline.
+    let of_times = match hours.counted {
+        _ if !times_told => "_without-times-and-deadlines",
         Hours::Sla => "",
         Hours::Clock => "_clock-hours",
     };
@@ -364,7 +383,7 @@ pub async fn tickets_file(
     };
     Ok(TicketsFile {
         name: format!(
-            "tickets_{}_{}{by_the_clock}{for_customer}.csv",
+            "tickets_{}_{}{of_times}{for_customer}.csv",
             days.from, days.to
         ),
         content: file.content()?,
@@ -394,6 +413,9 @@ struct File {
     zone: TimeZone,
     language: Language,
     counters: Counters,
+    /// Whether it says how long the tickets took and how their deadlines went: else those columns are
+    /// empty, and so is when each was first replied to, which tells nothing but how long that took.
+    times_told: bool,
     with_assignee: bool,
     csv: csv::Writer<Vec<u8>>,
 }
@@ -401,23 +423,27 @@ struct File {
 impl File {
     /// Writes the row of `ticket`, whose state and waiting reason went through `changes` before its
     /// solution.
-    fn write(&mut self, ticket: Row, changes: &[Change]) -> Result<()> {
+    fn write(&mut self, mut ticket: Row, changes: &[Change]) -> Result<()> {
+        if !self.times_told {
+            ticket = ticket.without_times();
+        }
         let older_than =
             |since: Option<OffsetDateTime>| since.is_some_and(|since| ticket.created_at < since);
         // Its times are in no figure, though its instants are told where there are any.
         let before_history = older_than(self.states_since);
         let counted = |at: Option<OffsetDateTime>| {
-            at.filter(|_| !before_history).map(|at| TicketRow {
-                id: ticket.id,
-                in_period: true,
-                before_history,
-                customer_id: ticket.customer_id,
-                priority: ticket.priority,
-                topic_id: ticket.topic_id,
-                version: ticket.version,
-                created_at: ticket.created_at,
-                at,
-            })
+            at.filter(|_| self.times_told && !before_history)
+                .map(|at| TicketRow {
+                    id: ticket.id,
+                    in_period: true,
+                    before_history,
+                    customer_id: ticket.customer_id,
+                    priority: ticket.priority,
+                    topic_id: ticket.topic_id,
+                    version: ticket.version,
+                    created_at: ticket.created_at,
+                    at,
+                })
         };
         let wait = counted(ticket.replied_at).and_then(|ticket| self.counters.wait(&ticket));
         let solution = counted(ticket.solved_at)

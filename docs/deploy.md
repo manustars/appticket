@@ -418,10 +418,12 @@ the statistics says so and since when to every agent; the Team tab shows each ag
 assigned to them, and the whole page can be filtered on them. With the permission the same goes for
 every agent, on the customers of one's customer access. The table of the Team tab counts tickets
 and tells no time, in the order of the agents' names, never ranked. The page filtered on an agent
-gives instead every figure of the tickets assigned to them, on every tab: also how long their first
-responses and their solutions took, and the deadlines met and missed. The CSV file of the tickets that
+counts the tickets assigned to them, on every tab, and tells no times and no deadlines, neither on paper
+nor in its CSV file, to anyone. The CSV file of the tickets that
 the statistics export names who each is assigned to only while they are on, and only to who has the
-permission; for anyone else it has no such column.
+permission; for anyone else it has no such column. Made without the filter on an agent, that file has the
+assignee beside each ticket's times and deadlines, from which times per agent can be worked out: weigh it
+before giving the permission.
 
 That file has a row for each ticket opened in the period, for the filters of the page, with what became
 of the ticket since:
@@ -437,6 +439,8 @@ of the ticket since:
 - A ticket opened before the help desk kept changes of state has no times, and says whether it was
   reopened, or its priority changed, only where that is known. The replies of a resolved ticket are
   those until its solution.
+- Of the page filtered on an agent it has the same columns, with those of times and deadlines, and
+  `first_response_at`, empty; its name then ends in `_without-times-and-deadlines`.
 - An apostrophe stands before each `=`, `+`, `-` or `@` that would start a cell in a title or a name,
   so that a spreadsheet reads a text and not a formula.
 

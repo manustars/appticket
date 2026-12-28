@@ -13,16 +13,21 @@ import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
 import { OpenNowBox } from './OpenNowBox'
 import { TimeBox, TimesLeftOut } from './TimeBox'
+import { TimesNotTold, type WithTimes } from './TimesNotTold'
 import { dayName, week } from './slaWords'
 import {
   ageSlot, bucketSlot, hourWords, noneOpened, noneOverTime, noneStillOpen, overTimeWords, periodKey, stillOpenSlot,
 } from './statisticsWords'
 import { WeekGrid } from './WeekGrid'
 
+const tellsTimes = (answer: StatisticsOverview): answer is WithTimes<StatisticsOverview, 'hours' | 'first_response' | 'solution'> =>
+  answer.times_told
+
 export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }) {
   const i18n = useI18n()
   const { t } = i18n
   const told = useTold('overview')
+  const atRisk = answer.times_told && told('at_risk_now')
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.overTime')
   const slots = buckets.map((bucket) => bucketSlot(bucket, size, answer.complete_from, i18n))
@@ -35,13 +40,18 @@ export function StatisticsOverviewTab({ answer }: { answer: StatisticsOverview }
       <div className="count-boxes">
         <FigureBox label={t('statistics.opened')} figure={answer.opened} />
         <FigureBox label={t('statistics.resolved')} figure={answer.resolved} />
-        <TimeBox of="firstResponse" told="median" figure={answer.first_response} hours={answer.hours} />
-        <TimeBox of="solution" told="median" figure={answer.solution} hours={answer.hours} />
+        {tellsTimes(answer) && (
+          <>
+            <TimeBox of="firstResponse" told="median" figure={answer.first_response} hours={answer.hours} />
+            <TimeBox of="solution" told="median" figure={answer.solution} hours={answer.hours} />
+          </>
+        )}
         <OpenNowBox openNow={answer.open_now} />
-        {told('at_risk_now') && <AtRiskNowBox atRisk={answer.at_risk_now} />}
+        {atRisk && <AtRiskNowBox atRisk={answer.at_risk_now} />}
       </div>
-      <TimesLeftOut first={answer.first_response} solution={answer.solution} />
-      <p className="muted">{t(told('at_risk_now') ? 'statistics.nowLine' : 'statistics.report.nowLine')}</p>
+      {tellsTimes(answer) && <TimesLeftOut first={answer.first_response} solution={answer.solution} />}
+      <p className="muted">{t(atRisk ? 'statistics.nowLine' : 'statistics.report.nowLine')}</p>
+      {!answer.times_told && <TimesNotTold />}
       <ChartCard title={title} line={overTimeWords(answer.over_time, i18n)} none={noneOverTime(answer, i18n)}
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
         chart={<ColumnChart key={periodKey(answer.period)} name={title} series={series} slots={slots} />} />

@@ -23,21 +23,40 @@ import {
   bucketSlot, changeWords, dayWords, deadlinesChangeWords, overTimeWords, percentWords, periodKey, shareChangeWords, shareWords,
 } from './statisticsWords'
 import { Tag } from './Tag'
+import { TimesNotTold, type WithTimes } from './TimesNotTold'
 import { useFirstRows } from './useFirstRows'
+
+type SlaWithTimes = WithTimes<StatisticsSla,
+  'first_response' | 'solution' | 'met' | 'missed' | 'over_time' | 'by_priority' | 'by_customer' | 'now' | 'missed_deadlines' | 'inbox_sorted'>
+
+const tellsDeadlines = (answer: StatisticsSla): answer is SlaWithTimes => answer.times_told
 
 export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; query: StatisticsQuery }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const report = useCustomerReport()
   const told = useTold('sla')
+  const changed = (
+    <>
+      <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
+      <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
+    </>
+  )
+  if (!tellsDeadlines(answer)) {
+    return (
+      <>
+        <div className="count-boxes">{changed}</div>
+        <TimesNotTold />
+      </>
+    )
+  }
   const { default_sla: defaultSla, first_response: first, solution } = answer
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.sla.overTime')
   // What counts with no SLA too.
   const besideShares = (
     <>
-      <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
-      <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
+      {changed}
       {told('inbox_sorted') && <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />}
     </>
   )
@@ -127,7 +146,7 @@ function ChangedBox({ label, figure }: { label: string; figure: StatisticsChange
 const asShare = ({ within, of, percent }: StatisticsSortedMessages) => ({ met: within, of, percent })
 
 /** The share of the inbox messages sorted within the inbox time limit: how many of how many, and its change. */
-function InboxBox({ figure, byTicket }: { figure: StatisticsSla['inbox_sorted']; byTicket: boolean }) {
+function InboxBox({ figure, byTicket }: { figure: SlaWithTimes['inbox_sorted']; byTicket: boolean }) {
   const { t, formatNumber } = useI18n()
   return (
     <PartBox label={t('statistics.sla.inbox')} part={asShare(figure)} before={asShare(figure.before)}
@@ -153,7 +172,7 @@ function ReportedSla({ sla }: { sla: SlaContent | null }) {
 }
 
 /** The priorities, each share beside the time the default SLA gives, or that of the customer a report is for. */
-function ByPriority({ answer, defaultSla }: { answer: StatisticsSla; defaultSla: NonNullable<StatisticsSla['default_sla']> }) {
+function ByPriority({ answer, defaultSla }: { answer: SlaWithTimes; defaultSla: NonNullable<StatisticsSla['default_sla']> }) {
   const { t, formatNumber } = useI18n()
   const report = useCustomerReport()
   const line = !report ? t('statistics.sla.byPriorityLine', { name: defaultSla.name })
@@ -204,7 +223,7 @@ function GivenTime({ time, atAllHours = false }: { time: SlaPriorityTimes['solut
 }
 
 /** The customers with a deadline that ended, each against its own share to respect. */
-function ByCustomer({ customers }: { customers: StatisticsSla['by_customer'] }) {
+function ByCustomer({ customers }: { customers: SlaWithTimes['by_customer'] }) {
   const { t, formatNumber } = useI18n()
   // At first those with the most missed deadlines.
   const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
