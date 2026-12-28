@@ -236,6 +236,8 @@ export interface Messages {
   "waitingReason.third_party": { plural: false; placeholders: never; tags: never }
   "waitingReason.agreed_intervention": { plural: false; placeholders: never; tags: never }
   "waiting.agreedFor": { plural: false; placeholders: "date"; tags: never }
+  "waiting.agreedToday": { plural: false; placeholders: "date"; tags: never }
+  "waiting.agreedPassed": { plural: false; placeholders: "date"; tags: never }
   "priority.low": { plural: false; placeholders: never; tags: never }
   "priority.normal": { plural: false; placeholders: never; tags: never }
   "priority.high": { plural: false; placeholders: never; tags: never }
@@ -470,7 +472,6 @@ export interface Messages {
   "entry.stateChanged.requester": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.stateChanged.sender": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
   "entry.stateChanged.message": { plural: false; placeholders: "new" | "old"; tags: never }
-  "entry.stateChanged.product": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.priorityChanged": { plural: false; placeholders: "new" | "old"; tags: never }
   "entry.priorityChanged.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
   "entry.customerChanged": { plural: false; placeholders: "new" | "old"; tags: never }

@@ -453,6 +453,8 @@ function QueueRow({ row, open, withAssignee, now }: {
 }) {
   const { t, locale, formatTime } = useI18n()
   const reason = waitingWords(row, { t, locale })
+  // The words say that the date agreed has passed, and the colour repeats that it asks for attention.
+  const attention = row.agreed_date_reached === 'passed' ? 'warn' : undefined
   // The icon says that the solution time is stopped: a ticket without one has the reason alone.
   const stopped = row.deadlines.some((deadline) => deadline.state === 'stopped')
   const who = row.requester_name?.trim() || row.requester_email
@@ -481,7 +483,7 @@ function QueueRow({ row, open, withAssignee, now }: {
         {(row.priority === 'high' || row.priority === 'urgent') && <PriorityTag priority={row.priority} />}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
         <DeadlineTag row={row} now={now} />
-        {reason !== null && (stopped ? <StandingTag standing="stopped">{reason}</StandingTag> : <Tag>{reason}</Tag>)}
+        {reason !== null && (stopped ? <StandingTag standing="stopped" tone={attention}>{reason}</StandingTag> : <Tag tone={attention}>{reason}</Tag>)}
         {/* Nobody assigned asks for attention while there is work left on the ticket. */}
         {waits && !row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
         {withAssignee && row.assignee_name && (

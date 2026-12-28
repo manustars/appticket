@@ -326,11 +326,14 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   makes it wait for the customer, whatever it waited for before. A requester's message
   reopens a waiting ticket whatever the reason
   ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
-- A ticket waiting for an intervention agreed for a date returns to Open by itself on that day,
-  in the installation's time zone: at the start of that day's coverage of the ticket's SLA, of the
-  default SLA for a ticket without one, and at the start of the day when the SLA has no coverage
-  that day or no SLA exists. Nobody makes this change: the history and the add-ons told of it say
-  that the product did. A ticket that left Waiting before that day does not return anywhere.
+- No ticket changes state by itself: one waiting for an intervention agreed for a date stays waiting
+  on that day and after it, its solution time stopped, until an agent changes it or a requester's
+  message reopens it. The date has passed from the day after it, by the installation's time zone. So
+  that the ticket is not forgotten, agents read on it and on its row that the date is today, and then
+  that it has passed, and those whose date has passed come first among the waiting ones (see the order
+  of the bench below). A later date or another reason takes that away. While the core does not know
+  the time zone no date is said to have come. Add-ons are told nothing as a date passes, and
+  requesters go on reading the date in the portal, which does not say that it has passed.
 - A ticket that is waiting when an installation upgrades is waiting for the customer. The changes
   to Waiting made before then stay in its history without a reason, as none was asked for.
 - A ticket keeps since when it is the turn its state says. On an open ticket the help desk owes
@@ -345,21 +348,27 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - The ticket list and the ticket itself say the same turn and the same sites, which only agents
   read there.
 - Agents read the ticket list in pages of at most 200 tickets, the last changed first or by whose
-  turn it is, which is the order of the bench: open tickets by the longest wait, then waiting ones
-  by the longest wait, then resolved ones by the latest, then closed ones by the latest. Every
-  page is narrowed to the agent's customer access and to the filters asked with it, whatever the
-  page before was. A ticket that does not change while the list is read comes once.
+  turn it is, which is the order of the bench: open tickets by the longest wait, then waiting ones,
+  first those whose agreed date has passed, the earliest date first and of one date the longest
+  wait, then the others by the longest wait, then resolved ones by the latest, then closed ones by
+  the latest. Which dates have passed is told by the day the reading began on, on every page of it:
+  a day that ends between two pages moves no ticket. Every page is narrowed to the agent's customer
+  access and to the filters asked with it, whatever the page before was. A ticket that does not
+  change while the list is read comes once.
 - The Open tickets assigned to the agent, which the bench tells them, are counted whole, not up to
   a page, and within their customer access: a ticket still assigned to them of a customer they no
   longer reach does not count.
 - Read one state at a time in the order of the bench, as the bench reads it, the open tickets and
   the waiting ones are read forwards: a turn that changes moves its ticket further on, never back,
-  so that no ticket already among them is missed. A ticket whose turn starts now, by a change of
-  state or a message just received, is last among them, further on than any page read, and comes
-  again if it was read already. An open ticket an agent attaches a message to from the inbox
-  counts from when the message was received, if that is later than its turn: it stays where it is
-  or moves further on, and need not be last nor come again. Attached to a waiting or resolved
-  ticket, the message reopens it, which counts from now as any return to Open.
+  and so does a change of the waiting reason or of the agreed date, so that no ticket already among
+  them is missed. Only an agreed date that passes moves its ticket back, among the first of the
+  waiting ones, and not in a reading under way: it is there when they are read again from the first
+  page. A ticket whose turn starts now, by a change of state or a message just received, is last
+  among them, further on than any page read, and comes again if it was read already. An open ticket
+  an agent attaches a message to from the inbox counts from when the message was received, if that
+  is later than its turn: it stays where it is or moves further on, and need not be last nor come
+  again. Attached to a waiting or resolved ticket, the message reopens it, which counts from now as
+  any return to Open.
 - A ticket that joins what is being read with its turn as it was can be behind the place already
   read: for instance one assigned to the agent, moved to the customer, of a customer added to the
   agent's customer access, or given the topic, the site or the asset asked for. So can one whose
@@ -376,7 +385,7 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   the bench, from when it began among the last changed.
 - The core keeps the history of every ticket: each change of its state and of its priority, and
   each move to another customer, with its time and who or what made it (an agent, a received
-  message, an add-on or the product itself), and, for a change to Waiting, the reason and its date.
+  message or an add-on), and, for a change to Waiting, the reason and its date.
   Another reason or date while the ticket waits is a change of its own there, with both the old and
   the new; add-ons are told of none, as the ticket's state is the same. The history lasts
   as long as the ticket, and nobody changes or deletes it. It is apart from the events stored for
@@ -1211,10 +1220,9 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   add-ons do not.
 - Add-ons registered for `ticket.state_changed` are told of every change of a ticket's state,
   once, with the state it left, the state it reached and who changed it: an agent, a received
-  message that reopened it, the add-on that resolved a ticket it opened, or the product itself,
-  when a ticket waiting for an agreed date returns to Open. With a change to Waiting they are told
-  the waiting reason and the date of an agreed intervention. A move to the state the ticket is
-  already in is no change.
+  message that reopened it, or the add-on that resolved a ticket it opened. With a change to Waiting
+  they are told the waiting reason and the date of an agreed intervention. A move to the state the
+  ticket is already in is no change.
 - An alert opens a ticket of the customer of the asset it is about, only when the monitoring
   add-on's rules say so, and at most one ticket per problem of the monitoring system: the add-on
   gives the ticket the problem's id as its ticket reference. When the problem recovers, the add-on

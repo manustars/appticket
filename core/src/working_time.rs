@@ -320,22 +320,6 @@ impl Calculator {
             .ok_or(NoAnswer::TooFar)
     }
 
-    /// The instant the coverage of `day` starts at: the first with working time on that day of the
-    /// time zone, which is later than the hour the day opens at when the clock skips that hour; none
-    /// on a day that is closed or has no coverage.
-    pub fn coverage_starts(&self, day: Date) -> Result<Option<OffsetDateTime>, NoAnswer> {
-        let next = day.next_day().ok_or(NoAnswer::TooFar)?;
-        let starts = self.stretches(
-            self.time_zone.start_of(day)?.unix_timestamp_nanos(),
-            self.time_zone.start_of(next)?.unix_timestamp_nanos(),
-            |opens, _| ControlFlow::Break(opens),
-        )?;
-        starts
-            .map(OffsetDateTime::from_unix_timestamp_nanos)
-            .transpose()
-            .map_err(|_| NoAnswer::TooFar)
-    }
-
     /// Calls `each` with every stretch of working time between two instants, in order, each as
     /// the instants it opens and closes at, until `each` breaks; what it broke with, if it did.
     ///

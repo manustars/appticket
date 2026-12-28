@@ -101,7 +101,7 @@ export function Composer({
   const pickAddress = mode === 'reply' && !!requester && !requester.reply_to && requester.addresses.length > 1
 
   // Another reason the ticket waits for, which a reply that leaves it waiting replaces: an agreed date
-  // is lost with it, and the ticket would not return to Open by itself on that day.
+  // is lost with it, and the bench would no longer say that it has come or passed.
   const replaced = mode === 'reply' && then === 'waiting' && ticket.waiting_reason !== 'customer' ? waitingWords(ticket, { t, locale }) : null
 
   const form = useRef<HTMLFormElement>(null)

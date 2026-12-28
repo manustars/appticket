@@ -2903,9 +2903,16 @@ export interface paths {
          *     the list goes on from there. Every page takes the filters and the customer access of its own
          *     request. A ticket that does not change meanwhile comes once, whatever happens to the others.
          *
+         *     In the order of the bench the waiting tickets whose agreed date has passed come first among the
+         *     waiting ones, the earliest date first and then by the longest wait. Which have passed is told by the
+         *     day the reading began on, in the installation's time zone, on all its pages; what a row says of its
+         *     date (`agreed_date_reached`) is as of the moment it is read.
+         *
          *     Read one state at a time in the order of the bench (`state=open&order=bench`), the open
          *     tickets and the waiting ones are read forwards: a turn that changes moves its ticket further
-         *     on, never back, so that no ticket already among them is missed. A ticket whose turn starts
+         *     on, never back, and so does a change of the waiting reason or of the agreed date, so that no ticket
+         *     already among them is missed. Only a date that passes moves its ticket back, to the start of the
+         *     waiting ones, when they are read again from the first page. A ticket whose turn starts
          *     now, by a change of state or a message just received, is last among them, and comes again if
          *     it was read already. An open ticket an agent attaches a message to from the inbox counts from
          *     when the message was received, if that is later than its turn: it stays where it is or moves
@@ -3929,6 +3936,7 @@ export interface components {
              *     with any other reason.
              */
             agreed_date?: string | null;
+            agreed_date_reached?: components["schemas"]["AgreedDateReached"] | null;
             /** @description The ticket's deadlines, as the ticket list gives them. */
             deadlines: components["schemas"]["TicketDeadline"][];
             /** @description How the ticket came to be. */
@@ -3951,6 +3959,12 @@ export interface components {
             turn_since: string;
             waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
+        /**
+         * @description How a waiting ticket stands with the date of its agreed intervention: `today` on the day itself,
+         *     `passed` from the day after it. The ticket stays waiting all the same.
+         * @enum {string}
+         */
+        AgreedDateReached: "today" | "passed";
         /** @description An announcement sent from a parent ticket, with when it was sent and to whom. */
         Announcement: {
             author_name: string;
@@ -6146,9 +6160,6 @@ export interface components {
             addon: string;
             /** @enum {string} */
             kind: "addon";
-        } | {
-            /** @enum {string} */
-            kind: "product";
         };
         /** @description An agent, as the figures that single one out name them. */
         StatisticsAgent: {
@@ -7082,9 +7093,6 @@ export interface components {
             display_name?: string | null;
             /** @enum {string} */
             kind: "addon";
-        } | {
-            /** @enum {string} */
-            kind: "product";
         };
         TicketCustomer: {
             /** Format: uuid */
@@ -7263,6 +7271,7 @@ export interface components {
              *     with any other reason.
              */
             agreed_date?: string | null;
+            agreed_date_reached?: components["schemas"]["AgreedDateReached"] | null;
             /**
              * @description One of the ticket's assets has a problem: its asset state is `problem` in the list of
              *     assets now, from the same bulk reads of the add-ons, for which this list waits no longer
@@ -14754,7 +14763,9 @@ export interface operations {
                 /**
                  * @description `updated`, the last changed first, which is the order when none is asked for; or `bench`,
                  *     whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
-                 *     then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
+                 *     then resolved ones by the latest, then closed ones by the latest, each by `turn_since`. The
+                 *     waiting ones whose agreed date has passed come before the other waiting ones, the earliest
+                 *     date first.
                  */
                 order?: "updated" | "bench";
                 /** @description How many tickets a page holds at most, from 1 to 200; 200 when omitted. */

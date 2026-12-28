@@ -2014,6 +2014,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
    arrow as theirs. */
 .compact-select.reason { font-weight: 400; text-align: start; }
 .compact-select.reason > span { flex: none; }
+.compact-select.reason.attention strong { color: var(--warn); }
 button.compact-select.reason::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 0.15rem 0; border: solid var(--text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .compact-select.reason[aria-disabled='true'] { cursor: progress; }
 .compact-select.reason[aria-disabled='true'] strong { color: var(--muted); }

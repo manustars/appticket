@@ -19,7 +19,7 @@ export const send = (number: number, change: Change): Promise<void> =>
 export const goesOnWaiting = (from: TicketState, to: TicketState): boolean => from === 'waiting' && to === 'waiting'
 
 /** What a ticket has of what these changes change. */
-export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'turn_since' | 'assignee'>
+export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'agreed_date_reached' | 'turn_since' | 'assignee'>
 
 /**
  * Whether the agent may make `to` the assignee of a ticket that has `now` (each by id, null for
@@ -40,12 +40,13 @@ const has = (ticket: Standing, change: Change): boolean => ('state' in change
  * The change that puts back what the ticket had `before` this one, or null where there is none to
  * offer: closing is final, a ticket reopened is resolved again only with its solution, an assignee can
  * be one the agent's role does not let them put back, as who only works tickets and took one from
- * another agent, and what the ticket had already, by somebody else's change, was not changed.
+ * another agent, what the ticket had already, by somebody else's change, was not changed, and a ticket
+ * waits again for no day that has passed.
  */
 export function undoOf(change: Change, before: Standing, session: Parameters<typeof mayAssign>[2]): Change | null {
   if (has(before, change)) return null
   if ('state' in change) {
-    if (change.state.state === 'closed' || before.state === 'resolved') return null
+    if (change.state.state === 'closed' || before.state === 'resolved' || before.agreed_date_reached === 'passed') return null
     const { state, waiting_reason = null, agreed_date = null } = before
     const back = { state, waiting_reason, agreed_date }
     // From one reason to another the ticket waits all along: a message that reopens it meanwhile is

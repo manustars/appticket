@@ -104,13 +104,6 @@ describe('a change, in one sentence', () => {
     expect(said(reopened, addon('monitor', null))[0]).toBe('The add-on Monitor changed the state from Waiting to Open')
   })
 
-  it('says that a ticket returned by itself on the date it waited for', () => {
-    expect(said(reopened, { kind: 'product' })).toEqual([
-      'The ticket returned from Waiting to Open by itself, for the date agreed',
-      'Il ticket è tornato da solo dallo stato In attesa allo stato Aperto, per la data concordata',
-    ])
-  })
-
   it('says that a message of the requester made the change', () => {
     expect(said(reopened, message('m1'))).toEqual([
       'A message from the requester changed the state from Waiting to Open',

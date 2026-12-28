@@ -151,7 +151,6 @@ core older than this rule, one closed from another state sends `closed` alone.
 | `agent` | An agent moved the ticket by hand, with a reply (to the state they picked), by attaching an inbox message to it (which reopens a waiting or resolved ticket), or by resolving the children of a parent ticket (one event per child that changed). | `agent`: the agent's `id` and `name`. |
 | `message` | A received message joined the ticket and reopened it. Its sender is not always the ticket's requester: a key requester's answer, for one, joins the ticket too. | `message_id`: the message, which `message.received` announces too. |
 | `addon` | An add-on resolved a ticket it opened, with `POST /api/addon/tickets/{number}/resolve`; `new_state` is then `resolved`. | `addon`: the add-on's name, as in `opened_by_addon`. |
-| `product` | The product itself, with nobody asking: a ticket that waited for an intervention agreed for a date returned to Open on that day. `old_state` is then `waiting` and `new_state` is `open`. | None. |
 
 A waiting ticket whose reason or date alone changes sends nothing, as its state is the same: the
 reason you were told can be another by the time you act.

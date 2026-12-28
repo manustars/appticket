@@ -9274,7 +9274,7 @@
           "tickets"
         ],
         "summary": "Tickets within the agent's customer access, a page at a time.",
-        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. A ticket that does not change meanwhile comes once, whatever happens to the others.\n\nRead one state at a time in the order of the bench (`state=open&order=bench`), the open\ntickets and the waiting ones are read forwards: a turn that changes moves its ticket further\non, never back, so that no ticket already among them is missed. A ticket whose turn starts\nnow, by a change of state or a message just received, is last among them, and comes again if\nit was read already. An open ticket an agent attaches a message to from the inbox counts from\nwhen the message was received, if that is later than its turn: it stays where it is or moves\nfurther on, and need not be last nor come again. Attached to a waiting or resolved ticket,\nthe message reopens it, which counts from now as any return to Open.\n\nA ticket that joins what is being read with its turn as it was (for instance one assigned\nto the agent, moved to the customer, of a customer added to the agent's customer access,\ngiven the topic, the site or the asset asked for, or at risk since a moment ago) can be\nbehind the place already read, and so can one whose change is saved only after the page was\nread: it is there when the tickets are read again from the first page. Among the resolved\nand the closed ones a ticket resolved or closed meanwhile is first, on the first page when\nthat is read again.\n\nA row says whether one of its ticket's assets has a problem by the asset states of the list of\nassets: the add-ons of the page's assets are read as that list reads them, each at most once\nin 30 seconds for every agent. Every request of the list that arrives while an add-on is being\nread waits for that read, at most 5 seconds; the assets of one that does not answer then say\nnothing.\n\nRead across the states, the order of the bench misses a ticket that moves back to a group\nalready read (one opened or returned to Open past the open tickets, one that goes from\nResolved back to Waiting past the waiting ones), and the list's own order every ticket not\nread yet that changes, until the list is read again from its first page.",
+        "description": "The last changed first, or in the order of the bench (`order`). A page that is not the last\nanswers with the header `hd-next-cursor`: asked again with it as `cursor`, in the same order,\nthe list goes on from there. Every page takes the filters and the customer access of its own\nrequest. A ticket that does not change meanwhile comes once, whatever happens to the others.\n\nIn the order of the bench the waiting tickets whose agreed date has passed come first among the\nwaiting ones, the earliest date first and then by the longest wait. Which have passed is told by the\nday the reading began on, in the installation's time zone, on all its pages; what a row says of its\ndate (`agreed_date_reached`) is as of the moment it is read.\n\nRead one state at a time in the order of the bench (`state=open&order=bench`), the open\ntickets and the waiting ones are read forwards: a turn that changes moves its ticket further\non, never back, and so does a change of the waiting reason or of the agreed date, so that no ticket\nalready among them is missed. Only a date that passes moves its ticket back, to the start of the\nwaiting ones, when they are read again from the first page. A ticket whose turn starts\nnow, by a change of state or a message just received, is last among them, and comes again if\nit was read already. An open ticket an agent attaches a message to from the inbox counts from\nwhen the message was received, if that is later than its turn: it stays where it is or moves\nfurther on, and need not be last nor come again. Attached to a waiting or resolved ticket,\nthe message reopens it, which counts from now as any return to Open.\n\nA ticket that joins what is being read with its turn as it was (for instance one assigned\nto the agent, moved to the customer, of a customer added to the agent's customer access,\ngiven the topic, the site or the asset asked for, or at risk since a moment ago) can be\nbehind the place already read, and so can one whose change is saved only after the page was\nread: it is there when the tickets are read again from the first page. Among the resolved\nand the closed ones a ticket resolved or closed meanwhile is first, on the first page when\nthat is read again.\n\nA row says whether one of its ticket's assets has a problem by the asset states of the list of\nassets: the add-ons of the page's assets are read as that list reads them, each at most once\nin 30 seconds for every agent. Every request of the list that arrives while an add-on is being\nread waits for that read, at most 5 seconds; the assets of one that does not answer then say\nnothing.\n\nRead across the states, the order of the bench misses a ticket that moves back to a group\nalready read (one opened or returned to Open past the open tickets, one that goes from\nResolved back to Waiting past the waiting ones), and the list's own order every ticket not\nread yet that changes, until the list is read again from its first page.",
         "operationId": "list_tickets",
         "parameters": [
           {
@@ -9361,7 +9361,7 @@
           {
             "name": "order",
             "in": "query",
-            "description": "`updated`, the last changed first, which is the order when none is asked for; or `bench`,\nwhose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,\nthen resolved ones by the latest, then closed ones by the latest, each by `turn_since`.",
+            "description": "`updated`, the last changed first, which is the order when none is asked for; or `bench`,\nwhose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,\nthen resolved ones by the latest, then closed ones by the latest, each by `turn_since`. The\nwaiting ones whose agreed date has passed come before the other waiting ones, the earliest\ndate first.",
             "required": false,
             "schema": {
               "type": "string",
@@ -12131,6 +12131,17 @@
                 "format": "date",
                 "description": "The day the intervention the ticket waits for is agreed for, as year, month and day; none\nwith any other reason."
               },
+              "agreed_date_reached": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AgreedDateReached",
+                    "description": "Whether that day has come, by the installation's time zone: `today`, or `passed` from the day\nafter it; null for a later day, and while the core does not know the time zone."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "deadlines": {
                 "type": "array",
                 "items": {
@@ -12180,6 +12191,14 @@
           }
         ],
         "description": "A ticket as agents read it: with everything written on it, and what only they are given."
+      },
+      "AgreedDateReached": {
+        "type": "string",
+        "description": "How a waiting ticket stands with the date of its agreed intervention: `today` on the day itself,\n`passed` from the day after it. The ticket stays waiting all the same.",
+        "enum": [
+          "today",
+          "passed"
+        ]
       },
       "Announcement": {
         "type": "object",
@@ -17816,21 +17835,6 @@
                 ]
               }
             }
-          },
-          {
-            "type": "object",
-            "description": "The product itself: the ticket waited for an intervention agreed for a date, and returned to\n`open` by itself on that day.",
-            "required": [
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "product"
-                ]
-              }
-            }
           }
         ],
         "description": "Who or what changed a ticket's state. More kinds may come: read `kind` and skip the ones you\ndo not know."
@@ -20088,21 +20092,6 @@
                 ]
               }
             }
-          },
-          {
-            "type": "object",
-            "description": "The product itself: the ticket waited for an intervention agreed for a date, and returned to\nOpen by itself on that day.",
-            "required": [
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "product"
-                ]
-              }
-            }
           }
         ],
         "description": "Who or what made a change of a ticket, by the name they have now."
@@ -20518,6 +20507,17 @@
             ],
             "format": "date",
             "description": "The day the intervention the ticket waits for is agreed for, as year, month and day; none\nwith any other reason."
+          },
+          "agreed_date_reached": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgreedDateReached",
+                "description": "Whether that day has come, by the installation's time zone: `today`, or `passed` from the day\nafter it; null for a later day, and while the core does not know the time zone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "asset_problem": {
             "type": "boolean",
