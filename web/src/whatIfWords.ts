@@ -26,11 +26,16 @@ export const anyEnded = ({ first_response: first, solution }: SlaWhatIf): boolea
 export const asMany = ({ first_response: first, solution }: SlaWhatIf): boolean =>
   [first, solution].every(({ was, would_be: wouldBe }) => was.of === wouldBe.of)
 
+/** Whether any share would have been another than it was. */
+export const unlike = ({ by_priority: priorities }: SlaWhatIf): boolean =>
+  priorities.some((of) => [of.first_response, of.solution].some(({ was, would_be: wouldBe }) =>
+    was.met !== wouldBe.met || was.of !== wouldBe.of))
+
 /** A share in the middle of a sentence, also where there is none. */
 const inWords = (i18n: Numbers) => (share: StatisticsShare, words: typeof shareWords) =>
   share.of === 0 ? i18n.t('slaWhatIf.noDeadline') : words(share, i18n)
 
-/** The two shares in a sentence each: "First responses in time: 90% (9 of 10), would have been 80% (8 of 10)." */
+/** The two shares in a sentence each: "First responses in time: 90% (9 of 10), with these values 80% (8 of 10)." */
 export function whatIfSentence({ first_response: first, solution }: SlaWhatIf, i18n: Numbers): string {
   const { t } = i18n
   const said = inWords(i18n)

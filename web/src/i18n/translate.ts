@@ -54,6 +54,9 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   at_risk_out_of_range: 'error.atRiskOutOfRange',
   // The statistics export.
   too_many_exports: 'error.tooManyExports',
+  // The what-if beside the form of an SLA.
+  too_many_what_ifs: 'error.tooManyWhatIfs',
+  what_if_too_long: 'error.whatIfTooLong',
 }
 
 // A tag with what it wraps, or a placeholder.

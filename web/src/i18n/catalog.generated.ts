@@ -34,6 +34,8 @@ export interface Messages {
   "error.atRiskOutOfRange": { plural: false; placeholders: never; tags: never }
   "error.notFromOwnPages": { plural: false; placeholders: never; tags: never }
   "error.tooManyExports": { plural: false; placeholders: never; tags: never }
+  "error.tooManyWhatIfs": { plural: false; placeholders: never; tags: never }
+  "error.whatIfTooLong": { plural: false; placeholders: never; tags: never }
   "error.brokenOff": { plural: false; placeholders: never; tags: never }
   "error.loadFailed": { plural: false; placeholders: never; tags: never }
   "signIn.email": { plural: false; placeholders: never; tags: never }
@@ -884,6 +886,7 @@ export interface Messages {
   "slaWhatIf.noDeadline": { plural: false; placeholders: never; tags: never }
   "slaWhatIf.priorityHint": { plural: false; placeholders: never; tags: never }
   "slaWhatIf.otherCount": { plural: false; placeholders: never; tags: never }
+  "slaWhatIf.sameValues": { plural: false; placeholders: never; tags: never }
   "slaWhatIf.earlier": { plural: true; placeholders: "count"; tags: never }
   "sla.everyDay": { plural: false; placeholders: never; tags: never }
   "sla.dayToDay": { plural: false; placeholders: "from" | "to"; tags: never }

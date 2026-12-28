@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use futures_util::TryStreamExt;
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use tokio::task::coop::consume_budget;
@@ -32,7 +32,7 @@ use crate::working_time::TimeZone;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// How the database says that it gave up a query over its time limit.
-const GIVEN_UP: &str = "57014";
+pub(super) const GIVEN_UP: &str = "57014";
 
 /// The columns, the assignee's apart. They are named, as the values with a name of their own are, with
 /// the words of the API whatever the agent's language, as the columns of an import are, so that what is
@@ -190,6 +190,19 @@ pub struct Making {
     pub for_the_database: std::time::Duration,
 }
 
+/// How long the database may take over each query of the transaction from here on.
+pub(super) async fn limit_each_query(
+    tx: &mut PgConnection,
+    limit: std::time::Duration,
+) -> sqlx::Result<()> {
+    // As SET LOCAL, which takes no parameter.
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(limit.as_millis().to_string())
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 /// The refusal of a file that is given up as it takes too long.
 pub fn took_too_long<T>() -> Result<T> {
     rule(
@@ -211,11 +224,7 @@ pub async fn tickets_file(
         begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
     let with_assignee =
         span.covered.figures_per_agent.on && reader.sees_others() && !making.for_customer;
-    // As SET LOCAL, which takes no parameter.
-    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
-        .bind(making.for_the_database.as_millis().to_string())
-        .execute(&mut *tx)
-        .await?;
+    limit_each_query(&mut tx, making.for_the_database).await?;
     // A ticket of the period can be replied to and resolved after it.
     let (hours, counters) = counting_in(&mut tx, making.hours, span.end.max(now)).await?;
     let mut file = File {

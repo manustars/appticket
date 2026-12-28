@@ -54,6 +54,7 @@ mod statistics;
 mod tickets;
 mod topics;
 mod web;
+pub mod what_ifs;
 
 pub use browser_headers::{FrameAncestors, parse_frame_ancestors};
 pub use client_address::{TrustedProxies, parse_proxies};
@@ -374,6 +375,8 @@ pub struct AppState {
     pub after_answer: tokio_util::task::TaskTracker,
     /// The turns that the files agents export take.
     pub exports: exports::Exports,
+    /// The turns that the what-ifs of the SLAs being edited take.
+    pub what_ifs: what_ifs::WhatIfs,
 }
 
 #[cfg(test)]
@@ -399,6 +402,7 @@ impl AppState {
             )),
             after_answer: tokio_util::task::TaskTracker::new(),
             exports: Default::default(),
+            what_ifs: Default::default(),
         }
     }
 
@@ -575,6 +579,10 @@ pub enum ApiError {
     SignInLinksOff,
     /// An export whose turn did not come: others are being made, or read.
     TooManyExports,
+    /// A what-if of an SLA whose turn did not come: others are being counted.
+    TooManyWhatIfs,
+    /// A what-if of an SLA given up, as it takes too long to count.
+    WhatIfTooLong,
     Internal(anyhow::Error),
 }
 
@@ -648,6 +656,24 @@ impl IntoResponse for ApiError {
                 (
                     StatusCode::SERVICE_UNAVAILABLE,
                     "other exports are being made: try again in a minute".to_owned(),
+                )
+            }
+            ApiError::TooManyWhatIfs => {
+                retry_after = Some(10);
+                code = Some(ProblemCode::TooManyWhatIfs);
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "how other SLAs would have gone is being counted: try again in a moment"
+                        .to_owned(),
+                )
+            }
+            ApiError::WhatIfTooLong => {
+                code = Some(ProblemCode::WhatIfTooLong);
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "how the SLA would have gone took too long to count: try again later, or save \
+                     without it"
+                        .to_owned(),
                 )
             }
             ApiError::LocalSignInOff => {
@@ -854,6 +880,11 @@ pub enum ProblemCode {
     SignInLinksOff,
     /// An export asked for while others are being made, or read, whose turn did not come in time.
     TooManyExports,
+    /// What an SLA being edited would have done, asked for while others are being counted, whose turn
+    /// did not come in time.
+    TooManyWhatIfs,
+    /// What an SLA being edited would have done, given up as it took too long to count.
+    WhatIfTooLong,
 }
 
 /// The header with which the UI says that a request is one it makes on its own, such as a

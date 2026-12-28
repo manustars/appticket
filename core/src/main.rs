@@ -388,6 +388,7 @@ async fn main() -> anyhow::Result<()> {
                 portal_links,
                 after_answer: tokio_util::task::TaskTracker::new(),
                 exports: Default::default(),
+                what_ifs: Default::default(),
             };
             http::serve(state, listen, web_dir, frame_ancestors).await
         }

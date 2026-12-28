@@ -17,7 +17,7 @@ use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::roles::Permission;
 use crate::slas::{self, Content, Settings, Sla};
-use crate::statistics::{self, WhatIf};
+use crate::statistics::{self, Limited, WhatIf};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -122,12 +122,17 @@ async fn edit_sla(
 
 /// How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they
 /// would have gone had it said what is given: for who edits it to see before saving. Nothing is
-/// kept. Refused as the edit would be.
+/// kept. Refused as the edit would be. The core counts few at once, each for a while at most: one whose
+/// turn does not come in time is refused with the `code` `too_many_what_ifs`, and one that takes too long
+/// with `what_if_too_long`.
 #[utoipa::path(post, path = "/api/slas/{id}/what-if", tag = "slas",
     params(("id" = Uuid, Path, description = "The SLA")), request_body = Content,
     responses((status = OK, body = WhatIf), (status = NOT_FOUND, body = Problem),
         (status = CONFLICT, body = Problem), (status = FORBIDDEN, body = Problem),
-        (status = UNAUTHORIZED, body = Problem)))]
+        (status = UNAUTHORIZED, body = Problem),
+        (status = SERVICE_UNAVAILABLE, body = Problem,
+            description = "Others are being counted and the turn of this one did not come in time, or \
+                           it took too long to count")))]
 async fn sla_what_if(
     State(state): State<AppState>,
     agent: SignedIn,
@@ -135,8 +140,15 @@ async fn sla_what_if(
     Json(draft): Json<Content>,
 ) -> Result<Json<WhatIf>, ApiError> {
     require_managing(&agent)?;
-    let what_if = statistics::what_if(&state.db, id, &draft, state.clock.now()).await?;
-    Ok(Json(what_if))
+    let now = state.clock.now();
+    let counting = async move |for_a_query, given_up| {
+        let limited = Limited {
+            for_a_query,
+            given_up,
+        };
+        statistics::what_if(&state.db, id, &draft, limited, now).await
+    };
+    Ok(Json(state.what_ifs.count(counting).await?))
 }
 
 /// Makes an SLA that is not retired the default, taking it from the one before; a retired one is

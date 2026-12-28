@@ -8070,7 +8070,7 @@
         "tags": [
           "slas"
         ],
-        "summary": "How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they\nwould have gone had it said what is given: for who edits it to see before saving. Nothing is\nkept. Refused as the edit would be.",
+        "summary": "How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they\nwould have gone had it said what is given: for who edits it to see before saving. Nothing is\nkept. Refused as the edit would be. The core counts few at once, each for a while at most: one whose\nturn does not come in time is refused with the `code` `too_many_what_ifs`, and one that takes too long\nwith `what_if_too_long`.",
         "operationId": "sla_what_if",
         "parameters": [
           {
@@ -8132,6 +8132,16 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Others are being counted and the turn of this one did not come in time, or it took too long to count",
             "content": {
               "application/json": {
                 "schema": {
@@ -16112,7 +16122,9 @@
           "local_sign_in_off",
           "sign_in_links_unavailable",
           "sign_in_links_off",
-          "too_many_exports"
+          "too_many_exports",
+          "too_many_what_ifs",
+          "what_if_too_long"
         ]
       },
       "ProblemCount": {
@@ -17465,7 +17477,7 @@
       },
       "SlaWhatIf": {
         "type": "object",
-        "description": "How the deadlines an SLA gave went in the last 90 days, beside how they would have gone had the SLA\nsaid what the draft says: of every customer, whichever its ticket has now.\n\nAs they were, a deadline counts as in the SLA tab of the statistics: ended as met or as missed in\nthose days, or past its due instant and not ended, which is missed today. As they would have been,\nevery deadline that ended in those days counts, also one that ended then as neither, and every one\nthat has not ended, by the same rules: how many there are may differ, as with less time one that a\nchange of priority ended was missed already, and with none there is no deadline. A time given to a\npriority that had none counts nothing: there was no deadline to follow.",
+        "description": "How the deadlines an SLA gave went in the last 90 days, beside how they would have gone had the SLA\nsaid what the draft says: of every customer, whichever its ticket has now.\n\nAs they were, a deadline counts as in the SLA tab of the statistics: ended as met or as missed in\nthose days, or past its due instant and not ended, which is missed today. As they would have been,\nevery deadline that ended in those days counts, also one that ended then as neither, and every one\nthat has not ended, by the same rules: how many there are may differ, as with less time one that a\nchange of priority ended was missed already, and with none there is no deadline. A time given to a\npriority that had none counts nothing: there was no deadline to follow. One that has not ended and,\nfollowed again, would have before those days is of then, and is left out.\n\nThe shares can differ also when the draft says what the SLA says: a deadline keeps the due instant it\nwas given, by the version of the SLA (`by_earlier_versions`) and in the country and time zone of the\ninstallation of then, while it is followed again in those of now.",
         "required": [
           "period",
           "to_respect_percent",
@@ -17478,7 +17490,7 @@
           "by_earlier_versions": {
             "type": "integer",
             "format": "int64",
-            "description": "How many of the deadlines counted as they were had been given by the SLA as it read before its\nlatest version: for those the two shares can differ also when the draft changes nothing."
+            "description": "How many of the deadlines counted as they were had been given by the SLA as it read before its\nlatest version: for those the two shares can differ also when the draft changes nothing, as they\ncan after a change of the installation's country or time zone, which is not counted here."
           },
           "by_priority": {
             "type": "array",

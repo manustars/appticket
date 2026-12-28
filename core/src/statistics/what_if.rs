@@ -4,16 +4,21 @@
 //! it then, with the time that the draft gives and counted in the draft's hours. Nothing is written.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use futures_util::{Stream, TryStreamExt};
 use serde::Serialize;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
+use tokio::task::coop::consume_budget;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::export::{GIVEN_UP, limit_each_query};
 use super::{Asked, Days, Ended, EndedOfBoth, PRIORITIES, Period, Share, one_moment};
-use crate::error::{Error, Result};
-use crate::slas::{self, Content, SlaRefused, Times};
+use crate::error::Result;
+use crate::slas::{self, Content, Times};
 use crate::ticket_deadlines::Kind;
 use crate::tickets::{Priority, TicketState, is_a_reply};
 use crate::working_time::{Calculator, Counting, NoAnswer};
@@ -30,7 +35,12 @@ const DAYS: u16 = 90;
 /// every deadline that ended in those days counts, also one that ended then as neither, and every one
 /// that has not ended, by the same rules: how many there are may differ, as with less time one that a
 /// change of priority ended was missed already, and with none there is no deadline. A time given to a
-/// priority that had none counts nothing: there was no deadline to follow.
+/// priority that had none counts nothing: there was no deadline to follow. One that has not ended and,
+/// followed again, would have before those days is of then, and is left out.
+///
+/// The shares can differ also when the draft says what the SLA says: a deadline keeps the due instant it
+/// was given, by the version of the SLA (`by_earlier_versions`) and in the country and time zone of the
+/// installation of then, while it is followed again in those of now.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = SlaWhatIf)]
 pub struct WhatIf {
@@ -43,7 +53,8 @@ pub struct WhatIf {
     /// time for, whatever its priority now: the most urgent first, every one.
     by_priority: Vec<WhatIfOfPriority>,
     /// How many of the deadlines counted as they were had been given by the SLA as it read before its
-    /// latest version: for those the two shares can differ also when the draft changes nothing.
+    /// latest version: for those the two shares can differ also when the draft changes nothing, as they
+    /// can after a change of the installation's country or time zone, which is not counted here.
     by_earlier_versions: i64,
 }
 
@@ -92,6 +103,13 @@ struct Change {
     old_priority: Option<Priority>,
 }
 
+#[derive(sqlx::FromRow)]
+struct ChangeOfTicket {
+    ticket_id: Uuid,
+    #[sqlx(flatten)]
+    change: Change,
+}
+
 /// How a deadline would stand now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fate {
@@ -102,31 +120,69 @@ enum Fate {
     NotCounted,
 }
 
+/// Tells a count that its answer is of no use any more, whichever thread it is on.
+#[derive(Debug, Clone, Default)]
+pub struct GivenUp(Arc<AtomicBool>);
+
+impl GivenUp {
+    pub fn give_up(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_given_up(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// How much a count may take.
+pub struct Limited {
+    /// How long the database may take over each query.
+    pub for_a_query: std::time::Duration,
+    pub given_up: GivenUp,
+}
+
+/// The rows as they come; none once they are given up, or when the database takes too long over them.
+async fn gathered<T>(
+    mut rows: impl Stream<Item = sqlx::Result<T>> + Unpin,
+    given_up: &GivenUp,
+) -> Result<Option<Vec<T>>> {
+    let mut all = Vec::new();
+    while !given_up.is_given_up() {
+        match rows.try_next().await {
+            Ok(Some(row)) => all.push(row),
+            Ok(None) => return Ok(Some(all)),
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some(GIVEN_UP) => break,
+            Err(e) => return Err(e.into()),
+        }
+        // Rows that are there already do not make the task wait: it lets others run every so many.
+        consume_budget().await;
+    }
+    Ok(None)
+}
+
 /// How the deadlines given by the SLA `sla` in the last 90 days went, and would have gone had it said
-/// `draft`. Refused as editing the SLA so is.
+/// `draft`; none when it is given up, or takes longer than it may. Refused as editing the SLA so is.
 pub async fn what_if(
     db: &PgPool,
     sla: Uuid,
     draft: &Content,
+    Limited {
+        for_a_query,
+        given_up,
+    }: Limited,
     now: OffsetDateTime,
-) -> Result<WhatIf> {
+) -> Result<Option<WhatIf>> {
     let mut tx = one_moment(db).await?;
+    limit_each_query(&mut tx, for_a_query).await?;
     // The SLA before what is asked of it, as when it is edited.
-    let retired: Option<bool> =
-        sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM slas WHERE id = $1")
-            .bind(sla)
-            .fetch_optional(&mut *tx)
-            .await?;
-    if retired.ok_or(Error::NotFound("SLA"))? {
-        return Err(SlaRefused::RetiredEdited.into());
-    }
+    slas::require_editable(&mut tx, sla).await?;
     let settings = slas::stored_settings(&mut *tx).await??;
     let calculator = draft.checked_calculator(&settings, now)?;
     let zone = &calculator.time_zone;
     let days = Days::asked(Asked::LastDays(DAYS), zone.day_at(now)?)?;
     let from = zone.start_of(days.from)?;
     let end = zone.start_of(days.to.next_day().ok_or(NoAnswer::TooFar)?)?;
-    let rows: Vec<Row> = sqlx::query_as(concat!(
+    let rows = sqlx::query_as(concat!(
         "SELECT d.ticket_id, d.kind, d.started_at, d.ended_at,
                 coalesce(",
         deadline_counts!("$2", "$3", "$4"),
@@ -152,32 +208,24 @@ pub async fn what_if(
     .bind(now)
     // Planned for this SLA, as the reads of the tabs are for their filters.
     .persistent(false)
-    .fetch_all(&mut *tx)
-    .await?;
+    .fetch(&mut *tx);
+    let Some(rows): Option<Vec<Row>> = gathered(rows, &given_up).await? else {
+        return Ok(None);
+    };
     let mut tickets: Vec<Uuid> = rows.iter().map(|row| row.ticket_id).collect();
     tickets.sort_unstable();
     tickets.dedup();
-    let changes: Vec<(Uuid, Change)> = {
-        #[derive(sqlx::FromRow)]
-        struct OfTicket {
-            ticket_id: Uuid,
-            #[sqlx(flatten)]
-            change: Change,
-        }
-        let changes: Vec<OfTicket> = sqlx::query_as(
-            "SELECT ticket_id, changed_at, old_state, new_state, old_priority
-             FROM ticket_history
-             WHERE ticket_id = ANY($1)
-               AND num_nonnulls(new_state, new_priority, new_customer_id) > 0
-             ORDER BY id",
-        )
-        .bind(tickets)
-        .fetch_all(&mut *tx)
-        .await?;
-        changes
-            .into_iter()
-            .map(|row| (row.ticket_id, row.change))
-            .collect()
+    let changes = sqlx::query_as(
+        "SELECT ticket_id, changed_at, old_state, new_state, old_priority
+         FROM ticket_history
+         WHERE ticket_id = ANY($1)
+           AND num_nonnulls(new_state, new_priority, new_customer_id) > 0
+         ORDER BY id",
+    )
+    .bind(tickets)
+    .fetch(&mut *tx);
+    let Some(changes): Option<Vec<ChangeOfTicket>> = gathered(changes, &given_up).await? else {
+        return Ok(None);
     };
     tx.commit().await?;
 
@@ -185,8 +233,8 @@ pub async fn what_if(
     // Months of a large help desk take a while to follow: not on a thread that other requests need.
     let followed = tokio::task::spawn_blocking(move || {
         let mut of_tickets: HashMap<Uuid, Vec<Change>> = HashMap::new();
-        for (ticket, change) in changes {
-            of_tickets.entry(ticket).or_default().push(change);
+        for ChangeOfTicket { ticket_id, change } in changes {
+            of_tickets.entry(ticket_id).or_default().push(change);
         }
         let follower = Follower {
             calculator,
@@ -195,15 +243,19 @@ pub async fn what_if(
         };
         let mut counted = Counted::default();
         for row in &rows {
+            // Whoever stops waiting for this thread does not stop it.
+            if given_up.is_given_up() {
+                return None;
+            }
             let changes = of_tickets
                 .get(&row.ticket_id)
                 .map_or(&[][..], Vec::as_slice);
             counted.add(row, changes, &follower, from);
         }
-        counted
+        Some(counted)
     });
-    let counted = followed.await.map_err(anyhow::Error::from)?;
-    Ok(counted.told(days.period(), settings.deadlines_to_respect_percent))
+    let counted = followed.await?;
+    Ok(counted.map(|counted| counted.told(days.period(), settings.deadlines_to_respect_percent)))
 }
 
 /// The deadlines counted, of each of [`PRIORITIES`] in its order: as they were and as they would have
@@ -311,11 +363,7 @@ impl Follower {
         since: &[Change],
     ) -> std::result::Result<Fate, NoAnswer> {
         let times = self.times.of(priority);
-        let time = match row.kind {
-            Kind::FirstResponse => times.first_response,
-            Kind::Solution => times.solution,
-        };
-        let Some(time) = time else {
+        let Some(time) = times.of(row.kind) else {
             return Ok(Fate::NotCounted);
         };
         let counting = times.counting();

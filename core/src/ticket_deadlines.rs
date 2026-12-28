@@ -7,6 +7,10 @@
 //! runs on; where a deadline stands is read from that instant whenever someone looks, so that no job
 //! has to run for one to show as at risk or missed.
 //!
+//! `statistics/what_if.rs` follows the deadlines again through the history of their tickets, with the
+//! times of a draft of their SLA: a rule of when one starts, stops, runs on or ends that changes here
+//! changes there too.
+//!
 //! Only agents are given them: neither add-ons nor requesters read a ticket's SLA or deadlines.
 
 use std::collections::HashMap;
@@ -146,13 +150,7 @@ pub(crate) async fn start(
     let starting: Vec<(Kind, Amount)> = kinds
         .iter()
         .filter(|&kind| awaited(kind))
-        .filter_map(|&kind| {
-            let time = match kind {
-                Kind::FirstResponse => times.first_response,
-                Kind::Solution => times.solution,
-            };
-            Some((kind, time?))
-        })
+        .filter_map(|&kind| Some((kind, times.of(kind)?)))
         .collect();
     if starting.is_empty() {
         return Ok(());

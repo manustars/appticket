@@ -13,6 +13,8 @@ export interface WhatIfAnswer {
   error: unknown
   /** Whether `data` is not of the values as they are. */
   behind: boolean
+  /** Whether the answer on its way was asked for again after a failure. */
+  again: boolean
   /** Asks again, after a failure. */
   ask: () => void
 }
@@ -26,8 +28,10 @@ export function useSlaWhatIf(id: string, version: string, content: SlaContent | 
   const [latest, setLatest] = useState<{ of: string; data: SlaWhatIf | null; error: unknown } | null>(null)
   // As text, so that content written anew that says the same asks nothing.
   const sent = content && JSON.stringify(content)
-  const [again, setAgain] = useState(0)
-  const asked = `${id} ${version} ${again} ${sent}`
+  // Counted, and for which values, as those typed after it are not asked for again.
+  const values = `${id} ${version} ${sent}`
+  const [again, setAgain] = useState({ times: 0, of: '' })
+  const asked = `${again.times} ${values}`
   useEffect(() => {
     if (sent === null) return
     const request = new AbortController()
@@ -49,5 +53,9 @@ export function useSlaWhatIf(id: string, version: string, content: SlaContent | 
     }
   }, [id, sent, asked, onSignedOut])
   const behind = latest?.of !== asked
-  return { data: latest?.data ?? null, error: behind ? null : latest?.error ?? null, behind, ask: () => setAgain(again + 1) }
+  return {
+    data: latest?.data ?? null, error: behind ? null : latest?.error ?? null, behind,
+    again: behind && !latest?.data && again.of === values,
+    ask: () => setAgain({ times: again.times + 1, of: values }),
+  }
 }

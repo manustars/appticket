@@ -37,6 +37,8 @@ describe('what a refusal says', () => {
       'Questo tempo finisce troppo lontano per essere contato: scrivine uno più breve.'],
     ['agreed_date_past', 'The date of the intervention is past: choose today or a later day.',
       "La data dell'intervento è passata: scegli oggi o un giorno successivo."],
+    ['too_many_what_ifs', 'How other SLAs would have gone is being counted: try again in a moment.', "Si sta calcolando come sarebbero andati altri SLA: riprova tra poco."],
+    ['what_if_too_long', 'How the SLA would have gone took too long to count: try again later, or save without it.', "Calcolare come sarebbe andato lo SLA richiede troppo tempo: riprova più tardi, o salva senza."],
     ['too_many_exports', 'Other exports are being made: try again in a minute.', 'Sono in corso altre esportazioni: riprova tra un minuto.'],
   ] as const)('%s in each language', (code, english, italian) => {
     expect(said(code)).toEqual([english, italian])
