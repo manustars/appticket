@@ -10207,7 +10207,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is\nresolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no\naddress left. On another the change is refused with the `code` `solution_missing`, and nothing is\nwritten. On a parent ticket, which has children or sent\nannouncements, it needs access to all customers: notes there are about every customer the\nfailure affects, and a limited agent does not see them.",
+        "summary": "Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is\nresolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no\naddress left. While the help desk sends no mail (`can_send_mail` of the ticket) it is so for any\nticket. Otherwise the change is refused with the `code` `solution_missing`, and nothing is written.\nOn a parent ticket, which has children or sent\nannouncements, it needs access to all customers: notes there are about every customer the\nfailure affects, and a limited agent does not see them.",
         "operationId": "add_note",
         "parameters": [
           {
@@ -10440,7 +10440,7 @@
           "tickets"
         ],
         "summary": "Queues a reply to the ticket's requester or, on a ticket without one, to each key requester of\nits customer at their contact address, in a message of their own; a ticket with neither cannot\nbe replied to. It is sent by e-mail shortly after.",
-        "description": "With `resolved` in `then` the reply is the solution the ticket is resolved with; an empty one is\nrefused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as\nan internal note too. With `closed`, a ticket that is not resolved is refused with\n`ticket_not_resolved`, and the reply is not sent.",
+        "description": "With `resolved` in `then` the reply is the solution the ticket is resolved with; an empty one is\nrefused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as\nan internal note too. With `closed`, a ticket that is not resolved is refused with\n`ticket_not_resolved`, and the reply is not sent.\n\nWhile the help desk sends no mail (`can_send_mail` of the ticket) every reply is refused with the\n`code` `mail_not_configured`, and a ticket is resolved with a note.",
         "operationId": "reply",
         "parameters": [
           {
@@ -10501,7 +10501,8 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person. The message is the\nsolution of every child: a reply also on one whose requester is written to on another child, and an\ninternal note on one with nobody to reply to. Needs access to all customers.",
+        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person. The message is the\nsolution of every child: a reply also on one whose requester is written to on another child, and an\ninternal note on one with nobody to reply to. Needs access to all customers, and the permissions to\nwork tickets and to reply.",
+        "description": "While the help desk sends no mail (`can_send_mail` of the ticket) this is refused with the `code`\n`mail_not_configured`. With `as_note` the solution is then an internal note on every child, nobody is\nwritten to, and the permission to reply is not needed; while the help desk sends mail that is refused\nwith `mail_configured`. Nothing changes when refused.",
         "operationId": "resolve_children",
         "parameters": [
           {
@@ -10691,7 +10692,7 @@
           "tickets"
         ],
         "summary": "Moves the ticket to another state. A closed ticket never changes.",
-        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the\nchange refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.\n\nA ticket is resolved only with its solution, which this call does not take: with a reply that has\n`resolved` in `then` or, on a ticket with nobody to reply to, with a note that has `resolve`. Asked\nfor here, the change is refused with the `code` `solution_missing`, unless the ticket is resolved\nalready. Only a resolved ticket is closed: another is refused with `ticket_not_resolved`.",
+        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the\nchange refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.\n\nA ticket is resolved only with its solution, which this call does not take: with a reply that has\n`resolved` in `then` or, on a ticket with nobody to reply to and on any while the help desk sends\nno mail, with a note that has `resolve`. Asked for here, the change is refused with the `code`\n`solution_missing`, unless the ticket is resolved already. Only a resolved ticket is closed:\nanother is refused with `ticket_not_resolved`.",
         "operationId": "set_state",
         "parameters": [
           {
@@ -12120,7 +12121,8 @@
               "origin",
               "turn_since",
               "sites",
-              "deadlines"
+              "deadlines",
+              "can_send_mail"
             ],
             "properties": {
               "agreed_date": {
@@ -12141,6 +12143,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "can_send_mail": {
+                "type": "boolean",
+                "description": "Whether the help desk sends mail, the same for every ticket: whether it has an address to send\nfrom. False, no reply can be sent, and every ticket is resolved with an internal note. True also\nwhile the mail server does not answer, or is not set, and replies wait to be sent."
               },
               "deadlines": {
                 "type": "array",
@@ -15393,7 +15399,7 @@
           },
           "resolve": {
             "type": "boolean",
-            "description": "Resolve the ticket with the note as its solution, both or neither: for a ticket with nobody to\nreply to. One whose requester can be replied to is resolved with a reply."
+            "description": "Resolve the ticket with the note as its solution, both or neither. For a ticket with nobody to\nreply to, and for any ticket while the help desk sends no mail; any other is resolved with a\nreply."
           }
         }
       },
@@ -16288,6 +16294,8 @@
           "agreed_date_past",
           "ticket_not_waiting",
           "solution_missing",
+          "mail_not_configured",
+          "mail_configured",
           "ticket_not_resolved",
           "sla_name_missing",
           "sla_name_too_long",
@@ -17144,9 +17152,13 @@
           "body"
         ],
         "properties": {
+          "as_note": {
+            "type": "boolean",
+            "description": "Write `body` as an internal note on each child, and to nobody: for while the help desk sends no\nmail, and refused while it does."
+          },
           "body": {
             "type": "string",
-            "description": "Sent to each child's requester and to the key requesters of each child's customer, each\nperson once."
+            "description": "The solution of the children: the message sent to each child's requester and to the key\nrequesters of each child's customer, each person once, or with `as_note` an internal note on each\nchild."
           }
         }
       },

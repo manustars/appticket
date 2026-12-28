@@ -17,7 +17,7 @@ import {
 import { useI18n } from './i18n/context'
 import { AssetsOnTicket } from './AssetsOnTicket'
 import { Composer, type CaretRequest } from './Composer'
-import { composerMode, draftOf, noteInReply, replyPossible, solutionMode, whyNotResolve, writtenAs, type MayWrite } from './composerRules'
+import { composerMode, draftOf, noteInReply, replyInNote, replyPossible, solutionMode, whyNotResolve, writtenAs, type MayWrite } from './composerRules'
 import { Conversation } from './Conversation'
 import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
@@ -349,7 +349,11 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
     pickedMode.current = mode
     setChosen(picked)
     // Until the agent's draft is read the text in the composer is not theirs to save.
-    if (touched.current || draftRead.current) keep(draftOf(mode, written, draft))
+    if (touched.current || draftRead.current) {
+      // Without mail a reply is kept as one until it is edited as a note, so that who comes back
+      // does not find it as a note unsaid.
+      keep(replyInNote(ticket, mode, written) ? { mode: 'reply', body: draft } : draftOf(mode, written, draft))
+    }
   }
 
   /** Opens the composer for the solution the ticket is resolved with, on the text that is in it. */
@@ -389,7 +393,7 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
           <p className="notice">{t('ticket.closedNotice')}</p>
         )}
         {draftError !== null && <p className="error" role="alert">{errorText(draftError)}</p>}
-        {!writable && <p className="notice" ref={notice} tabIndex={-1}>{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}
+        {!writable && <p className="notice" ref={notice} tabIndex={-1}>{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : mayWrite.reply && !closed && !ticket.can_send_mail ? 'composer.noMailToReplyBy' : 'composer.notAllowed')}</p>}
         {/* An add-on's draft is there to read, or to discard, also where nothing can be written. */}
         {!writable && (
           <ReplyDrafts ticket={ticket} usable={false} draftInUse={false}
@@ -397,7 +401,7 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
         )}
         {writable && (
           <Composer ticket={ticket} mayWrite={mayWrite} mayResolve={cannotResolve === null} body={draft} mode={mode} draftFrom={draftFrom}
-            then={then} wasNote={noteInReply(mode, written)} onThen={setThen}
+            then={then} wasNote={noteInReply(mode, written)} wasReply={replyInNote(ticket, mode, written)} onThen={setThen}
             caretAsked={caretAsked} saveState={keeper.saveState}
             onBody={(body) => {
               touched.current = true

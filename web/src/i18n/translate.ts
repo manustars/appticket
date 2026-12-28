@@ -31,6 +31,9 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   // The ticket can change between what the bench offers and what is asked for.
   solution_missing: 'error.solutionMissing',
   ticket_not_resolved: 'error.ticketNotResolved',
+  // A message where the help desk sends no mail, and the children of a parent resolved in notes where it does.
+  mail_not_configured: 'error.mailNotConfigured',
+  mail_configured: 'error.mailConfigured',
   // Any screen that registers an address can be refused so: the customer's and the requester's
   // pages, a new ticket and the inbox.
   address_outside_domains: 'error.addressOutsideDomains',

@@ -9,7 +9,9 @@
   "error.addressOutsideDomains": "Only an agent with access to all customers can register an address outside the customer's mail domains.",
   "error.agreedDatePast": "The date of the intervention is past: choose today or a later day.",
   "error.ticketNotWaiting": "The ticket is no longer waiting, so its waiting reason was not changed.",
-  "error.solutionMissing": "A ticket is resolved with its solution: write it in a reply to the requester or, with nobody to reply to, in an internal note.",
+  "error.solutionMissing": "A ticket is resolved with its solution: write it in a reply to the requester or, with nobody to reply to or where the help desk sends no mail, in an internal note.",
+  "error.mailNotConfigured": "The help desk sends no mail: whoever installs it sets HD_MAIL_FROM and HD_SMTP_URL. Until then a ticket is resolved with an internal note.",
+  "error.mailConfigured": "Nothing was changed: the help desk sends mail now, so the solution goes to the requesters in a message. Read the text again before sending it.",
   "error.ticketNotResolved": "Only a resolved ticket can be closed: resolve it first, with its solution.",
   "error.slaNameMissing": "Give the SLA a name.",
   "error.slaNameTooLong": "The name of an SLA is at most 100 characters long.",
@@ -472,7 +474,7 @@
   "ticket.confirmClose": "Close ticket #{number}? Closing is final: the ticket cannot be reopened, and a new message from the requester will open a new ticket.",
   "ticket.cannotResolve.work": "You cannot resolve this ticket: your role does not allow changing its state.",
   "ticket.cannotResolve.reply": "You cannot resolve this ticket: the solution is a reply to the requester, and your role does not allow replying.",
-  "ticket.cannotResolve.parentNote": "You cannot resolve this ticket: with nobody to reply to the solution is an internal note, and on a parent ticket only an agent with access to all customers writes one.",
+  "ticket.cannotResolve.parentNote": "You cannot resolve this ticket: its solution is an internal note, and on a parent ticket only an agent with access to all customers writes one.",
   "ticket.moved": "Ticket moved.",
   "ticket.movedWithRequester": {
     "one": "Moved {count} ticket of this requester.",
@@ -557,6 +559,8 @@
   "composer.hintPickAddress": "The requester has several addresses and has not written on this ticket: choose the one to write to.",
   "composer.hintClosed": "The ticket is closed, so it gets no more replies. Only agents see a note.",
   "composer.hintNote": "Only agents see a note. It is <strong>never sent</strong> to the requester.",
+  "composer.hintNoMail": "The help desk sends no mail, so no reply can be sent. Only agents see a note.",
+  "composer.noMailToReplyBy": "The help desk sends no mail, so no reply can be sent, and your role does not allow internal notes.",
   "composer.hintNoRequester": "This ticket has no requester and its customer has no key requesters, so there is nobody to reply to. Only agents see a note.",
   "composer.replyLabel": "Reply to the requester",
   "composer.replyKeyRequestersLabel": "Reply to the key requesters",
@@ -581,7 +585,9 @@
   "composer.solution.keyRequesters": "To resolve the ticket, write the solution: it is sent to the key requesters and kept as an internal note too.",
   "composer.solution.note": "To resolve the ticket, write the solution: only agents see it.",
   "composer.solution.notInNote": "This note does not resolve the ticket: the solution goes in a reply to the requester.",
+  "composer.solution.noteWithoutMail": "To resolve the ticket, write the solution in this internal note. The help desk sends no mail, so the requester will not receive it.",
   "composer.wasNote": "The text below was an internal note: read it again before sending it.",
+  "composer.wasReply": "The text below was a reply: read it again before adding it as a note.",
   "composer.draftsSaved": "Drafts are saved automatically.",
   "composer.draftSaving": "Saving the draft…",
   "composer.draftSaved": "Draft saved",
@@ -751,6 +757,19 @@
   "parent.resolveHint": {
     "one": "The {count} open or waiting child ticket is resolved. Its requester and the key requesters of its customer get this message, each in a message of their own. It is the ticket's solution. This ticket stays as it is.",
     "other": "The {count} open or waiting child tickets are resolved. Each child's requester and the key requesters of each child's customer get this message once, each in a message of their own. It is the solution of each of them. This ticket stays as it is."
+  },
+  "parent.solution": "Solution of the child tickets",
+  "parent.resolveHintWithoutMail": {
+    "one": "The {count} open or waiting child ticket is resolved, with this text as its solution in an internal note. The help desk sends no mail, so nobody will receive it. This ticket stays as it is.",
+    "other": "The {count} open or waiting child tickets are resolved, each with this text as its solution in an internal note. The help desk sends no mail, so nobody will receive it. This ticket stays as it is."
+  },
+  "parent.confirmResolveWithoutMail": {
+    "one": "Resolve {count} child ticket of #{number} with this solution as an internal note? Nobody will receive it.",
+    "other": "Resolve {count} child tickets of #{number} with this solution as an internal note on each? Nobody will receive it."
+  },
+  "parent.nobodyWrittenTo": {
+    "one": "The solution is an internal note on it: no message was sent.",
+    "other": "The solution is an internal note on each: no message was sent."
   },
   "parent.confirmResolve": {
     "one": "Resolve {count} child ticket of #{number} and send the message to its requester and key requesters?",

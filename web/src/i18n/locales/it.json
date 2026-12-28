@@ -8,7 +8,9 @@
   "error.unreachable": "Il core non è raggiungibile.",
   "error.addressOutsideDomains": "Solo un operatore con accesso a tutti i clienti può registrare un indirizzo fuori dai domini di posta del cliente.",
   "error.ticketNotWaiting": "Il ticket non è più in attesa: il motivo dell'attesa non è stato cambiato.",
-  "error.solutionMissing": "Un ticket si risolve con la sua soluzione: scrivila in una risposta al richiedente o, se non c'è nessuno a cui rispondere, in una nota interna.",
+  "error.solutionMissing": "Un ticket si risolve con la sua soluzione: scrivila in una risposta al richiedente o, se non c'è nessuno a cui rispondere o se l'help desk non invia posta, in una nota interna.",
+  "error.mailNotConfigured": "L'help desk non invia posta: chi lo installa imposta HD_MAIL_FROM e HD_SMTP_URL. Fino ad allora un ticket si risolve con una nota interna.",
+  "error.mailConfigured": "Non è stato modificato nulla: ora l'help desk invia posta, quindi la soluzione va ai richiedenti in un messaggio. Rileggi il testo prima di inviarlo.",
   "error.ticketNotResolved": "Puoi chiudere solo un ticket risolto: prima risolvilo, scrivendo la soluzione.",
   "error.agreedDatePast": "La data dell'intervento è passata: scegli oggi o un giorno successivo.",
   "error.slaNameMissing": "Dai un nome allo SLA.",
@@ -480,7 +482,7 @@
   "ticket.confirmClose": "Chiudere il ticket #{number}? La chiusura è definitiva: il ticket non potrà essere riaperto e un nuovo messaggio del richiedente aprirà un nuovo ticket.",
   "ticket.cannotResolve.work": "Non puoi risolvere questo ticket: il tuo ruolo non permette di cambiarne lo stato.",
   "ticket.cannotResolve.reply": "Non puoi risolvere questo ticket: la soluzione è una risposta al richiedente e il tuo ruolo non permette di rispondere.",
-  "ticket.cannotResolve.parentNote": "Non puoi risolvere questo ticket: se non c'è nessuno a cui rispondere la soluzione è una nota interna, e su un ticket padre la scrive solo un operatore con accesso a tutti i clienti.",
+  "ticket.cannotResolve.parentNote": "Non puoi risolvere questo ticket: la sua soluzione è una nota interna, e su un ticket padre la scrive solo un operatore con accesso a tutti i clienti.",
   "ticket.moved": "Ticket spostato.",
   "ticket.movedWithRequester": {
     "one": "Spostato {count} ticket di questo richiedente.",
@@ -568,6 +570,8 @@
   "composer.hintPickAddress": "Il richiedente ha più indirizzi e non ha scritto su questo ticket: scegli quello a cui scrivere.",
   "composer.hintClosed": "Il ticket è chiuso e non riceve altre risposte. Le note sono visibili solo agli operatori.",
   "composer.hintNote": "Le note sono visibili solo agli operatori e <strong>non vengono mai inviate</strong> al richiedente.",
+  "composer.hintNoMail": "L'help desk non invia posta, quindi non è possibile inviare una risposta. Le note sono visibili solo agli operatori.",
+  "composer.noMailToReplyBy": "L'help desk non invia posta, quindi non è possibile inviare una risposta, e il tuo ruolo non permette le note interne.",
   "composer.hintNoRequester": "Questo ticket non ha un richiedente e il suo cliente non ha richiedenti chiave, quindi non c'è nessuno a cui rispondere. Le note sono visibili solo agli operatori.",
   "composer.replyLabel": "Risposta al richiedente",
   "composer.replyKeyRequestersLabel": "Risposta ai richiedenti chiave",
@@ -593,7 +597,9 @@
   "composer.solution.keyRequesters": "Per risolvere il ticket scrivi la soluzione: viene inviata ai richiedenti chiave e resta anche come nota interna.",
   "composer.solution.note": "Per risolvere il ticket scrivi la soluzione: la vedono solo gli operatori.",
   "composer.solution.notInNote": "Questa nota non risolve il ticket: la soluzione va in una risposta al richiedente.",
+  "composer.solution.noteWithoutMail": "Per risolvere il ticket scrivi la soluzione in questa nota interna. L'help desk non invia posta, quindi il richiedente non la riceverà.",
   "composer.wasNote": "Il testo qui sotto era una nota interna: rileggilo prima di inviarlo.",
+  "composer.wasReply": "Il testo qui sotto era una risposta: rileggilo prima di aggiungerlo come nota.",
   "composer.draftsSaved": "Le bozze si salvano automaticamente.",
   "composer.draftSaving": "Salvataggio della bozza…",
   "composer.draftSaved": "Bozza salvata",
@@ -767,6 +773,19 @@
   "parent.resolveHint": {
     "one": "Il ticket figlio aperto o in attesa viene risolto. Il suo richiedente e i richiedenti chiave del suo cliente ricevono questo messaggio, ciascuno con un messaggio a sé. È la soluzione del ticket. Questo ticket resta com'è.",
     "other": "I {count} ticket figli aperti o in attesa vengono risolti. Il richiedente di ciascun figlio e i richiedenti chiave del cliente di ciascun figlio ricevono questo messaggio una volta, ciascuno con un messaggio a sé. È la soluzione di ciascuno di loro. Questo ticket resta com'è."
+  },
+  "parent.solution": "Soluzione dei ticket figli",
+  "parent.resolveHintWithoutMail": {
+    "one": "Il ticket figlio aperto o in attesa viene risolto, con questo testo come soluzione in una nota interna. L'help desk non invia posta, quindi non lo riceverà nessuno. Questo ticket resta com'è.",
+    "other": "I {count} ticket figli aperti o in attesa vengono risolti, ciascuno con questo testo come soluzione in una nota interna. L'help desk non invia posta, quindi non lo riceverà nessuno. Questo ticket resta com'è."
+  },
+  "parent.confirmResolveWithoutMail": {
+    "one": "Risolvere il ticket figlio di #{number} con questa soluzione come nota interna? Non la riceverà nessuno.",
+    "other": "Risolvere {count} ticket figli di #{number} con questa soluzione come nota interna su ciascuno? Non la riceverà nessuno."
+  },
+  "parent.nobodyWrittenTo": {
+    "one": "La soluzione è una sua nota interna: nessun messaggio è stato inviato.",
+    "other": "La soluzione è una nota interna su ciascuno: nessun messaggio è stato inviato."
   },
   "parent.confirmResolve": {
     "one": "Risolvere il ticket figlio di #{number} e inviare il messaggio al suo richiedente e ai richiedenti chiave?",

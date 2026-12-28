@@ -23,7 +23,7 @@ export interface CaretRequest {
 const composerMaxHeight = () => Math.min(window.innerHeight * 0.6, 520)
 
 export function Composer({
-  ticket, mayWrite, mayResolve, body, mode, then: pickedState, wasNote, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
+  ticket, mayWrite, mayResolve, body, mode, then: pickedState, wasNote, wasReply, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
   onLeave, onBeforeSend, onSendFailed, onDone, onTakeDraft, onChanged, onSignedOut,
 }: {
   ticket: TicketDetail
@@ -38,6 +38,8 @@ export function Composer({
   then: TicketState | null
   /** It writes a reply with a text that is an internal note (`noteInReply`). */
   wasNote: boolean
+  /** It writes a note with a text begun as a reply, as the help desk sends no mail (`replyInNote`). */
+  wasReply: boolean
   /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
   draftFrom: string | null
   /** A new request puts the caret after the text, and maybe brings the composer into view with the focus. */
@@ -83,7 +85,8 @@ export function Composer({
   const offered = thenStates(ticket, mode, mayResolve)
   const then = thenOf(pickedState, offered)
   const solution = solutionNotice(ticket, mode, pickedState)
-  const notice = [solution !== null && t(`composer.solution.${solution}`), wasNote && t('composer.wasNote')].filter(Boolean).join(' ')
+  const notice = [solution !== null && t(`composer.solution.${solution}`), wasNote && t('composer.wasNote'),
+    wasReply && t('composer.wasReply')].filter(Boolean).join(' ')
   const noticed = notice ? `${id}-solution ` : ''
   // The notice that came as the keyboard was put on the text, which is read with it: any other is said
   // on its own, as it comes from the buttons and the state below, or from the ticket while one types.
@@ -183,7 +186,9 @@ export function Composer({
             })
             : closed
               ? t('composer.hintClosed')
-              : requester || keyContacts.length > 0
+              : (requester || keyContacts.length > 0) && !ticket.can_send_mail
+                ? t('composer.hintNoMail')
+                : requester || keyContacts.length > 0
                 ? rich('composer.hintNote', { strong })
                 : t('composer.hintNoRequester')}
       </p>

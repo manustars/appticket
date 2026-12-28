@@ -10,6 +10,7 @@ import {
   clearParent,
   linkTicketService,
   listCustomerServices,
+  Refused,
   resolveChildren,
   setParent,
   unlinkTicketService,
@@ -256,13 +257,24 @@ function RelatedTicket({ ticket, children }: { ticket: NonNullable<TicketDetail[
 function Children({ ticket, onChanged, onSignedOut }: Props) {
   const { t } = useI18n()
   const card = useRef<HTMLElement>(null)
+  // Whether the text being written is a message, as the help desk sends mail; null while there is none.
+  const [begunWithMail, setBegunWithMail] = useState<boolean | null>(null)
   const session = useSession()
   const { resolvable: pending, howToGetChildren } = contextActions(ticket, session)
   const sending = useSending(ticket, contextCards(ticket, session).children, pending > 0, onSignedOut)
   if (!sending.drawn) return null
+  // Without mail nobody is written to: each child takes the text as an internal note. A text goes on as
+  // what the agent was told it is, also when that changes meanwhile: the core then refuses it.
+  const mail = begunWithMail ?? ticket.can_send_mail
 
   async function resolve(body: string) {
-    const done = await resolveChildren(ticket.number, body)
+    const done = await resolveChildren(ticket.number, body, !mail).catch((error) => {
+      // The refusal says so, and the form asks for the text again as what it can be now.
+      if (error instanceof Refused && error.code === 'mail_not_configured') setBegunWithMail(false)
+      if (error instanceof Refused && error.code === 'mail_configured') setBegunWithMail(true)
+      throw error
+    })
+    if (!mail) return `${t('parent.resolved', { count: done.resolved })} ${t('parent.nobodyWrittenTo', { count: done.resolved })}`
     return `${t('parent.resolved', { count: done.resolved })} ${t('parent.writtenTo', { count: done.people_written_to })}`
   }
 
@@ -276,10 +288,11 @@ function Children({ ticket, onChanged, onSignedOut }: Props) {
       {howToGetChildren && <p className="empty">{t('parent.noChildren')}</p>}
       {/* There while there is nothing to send either: what the last resolve did stays shown after
           the children it resolved have changed state. */}
-      <SendForm sending={sending} available={pending > 0} button={t('parent.resolveChildren')} field={t('parent.message')}
-        hint={t('parent.resolveHint', { count: pending })}
-        confirm={t('parent.confirmResolve', { count: pending, number: ticket.number })}
-        send={resolve} card={card} onChanged={onChanged} />
+      <SendForm sending={sending} available={pending > 0} button={t('parent.resolveChildren')}
+        field={t(mail ? 'parent.message' : 'parent.solution')}
+        hint={t(mail ? 'parent.resolveHint' : 'parent.resolveHintWithoutMail', { count: pending })}
+        confirm={t(mail ? 'parent.confirmResolve' : 'parent.confirmResolveWithoutMail', { count: pending, number: ticket.number })}
+        onText={(some) => setBegunWithMail(some ? mail : null)} send={resolve} card={card} onChanged={onChanged} />
     </Card>
   )
 }
@@ -326,6 +339,8 @@ interface SendFormProps {
   hint: string
   /** The question asked before sending. */
   confirm: string
+  /** Told whether there is a text, as it changes. */
+  onText?: (some: boolean) => void
   /** Sends the message; returns what to say once it is sent. */
   send: (body: string) => Promise<string>
   /** The card the form is in, which takes the keyboard when the form and its button are gone. */
@@ -337,7 +352,7 @@ interface SendFormProps {
  * A message written from a parent ticket to the people its failure affects: a button opens the
  * form, and sending asks first. What was done stays shown until the form is opened again.
  */
-function SendForm({ sending, available, button, field, hint, confirm, send, card, onChanged }: SendFormProps) {
+function SendForm({ sending, available, button, field, hint, confirm, onText, send, card, onChanged }: SendFormProps) {
   const { t } = useI18n()
   const { done, setDone } = sending
   const [open, setOpen] = useState(false)
@@ -373,6 +388,7 @@ function SendForm({ sending, available, button, field, hint, confirm, send, card
         flushSync(() => {
           setDone(said)
           setBody('')
+          onText?.(false)
           setOpen(false)
         })
       }
@@ -392,7 +408,10 @@ function SendForm({ sending, available, button, field, hint, confirm, send, card
         <form className="send-form" onSubmit={submit}>
           <label htmlFor={`${id}-body`}>{field}</label>
           <textarea ref={area} id={`${id}-body`} rows={4} value={body} aria-describedby={`${id}-hint`}
-            onChange={(e) => setBody(e.target.value)} />
+            onChange={(e) => {
+              setBody(e.target.value)
+              onText?.(e.target.value.trim() !== '')
+            }} />
           <p className="hint" id={`${id}-hint`}>{hint}</p>
           <div className="move-foot">
             <button type="button" onClick={cancel}>{t('action.cancel')}</button>

@@ -25,7 +25,7 @@ use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
 use crate::slas::{Day, PriorityTime, SlaRefused};
-use crate::solution::SolutionRefused;
+use crate::solution::{OutgoingMail, SolutionRefused};
 use crate::ticket_deadlines::Kind;
 use crate::waiting::WaitingRefused;
 use crate::working_time::NoAnswer;
@@ -380,6 +380,16 @@ pub struct AppState {
     pub what_ifs: what_ifs::WhatIfs,
 }
 
+impl AppState {
+    /// Whether the help desk sends mail, which decides how a ticket is resolved.
+    pub fn outgoing_mail(&self) -> OutgoingMail {
+        match self.sender {
+            Some(_) => OutgoingMail::Configured,
+            None => OutgoingMail::NotConfigured,
+        }
+    }
+}
+
 #[cfg(test)]
 impl AppState {
     pub fn for_tests(db: &PgPool) -> AppState {
@@ -538,6 +548,15 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// Refuses what goes by e-mail, a reply that resolves its ticket included, while the help desk sends no
+/// mail: what to set, and what to do until then.
+const NO_MAIL: &str = "this help desk sends no mail: whoever installs it sets HD_MAIL_FROM and \
+                       HD_SMTP_URL. Until then a ticket is resolved with an internal note";
+
+/// Refuses resolving the children of a parent with internal notes while the help desk sends mail.
+const MAIL_IS_SENT: &str = "this help desk sends mail: send the solution to the children's requesters \
+                            as a message, without as_note";
+
 /// An error answered to the client; details of internal errors go to the log only.
 #[derive(Debug)]
 pub enum ApiError {
@@ -559,6 +578,10 @@ pub enum ApiError {
     Waiting(WaitingRefused),
     /// A ticket is not resolved without its solution, or not closed before it is resolved.
     Solution(SolutionRefused),
+    /// A reply, or another message, asked for while the help desk sends no mail.
+    NoMail,
+    /// The children of a parent resolved with internal notes while the help desk sends mail.
+    MailIsSent,
     /// An SLA, a value of the settings that go with the SLAs or a customer's own value does not
     /// change as asked.
     Sla(SlaRefused),
@@ -624,12 +647,20 @@ impl IntoResponse for ApiError {
             }
             ApiError::Solution(why) => {
                 code = Some(match why {
-                    SolutionRefused::NoReply | SolutionRefused::NoNote => {
-                        ProblemCode::SolutionMissing
-                    }
+                    SolutionRefused::NoReply
+                    | SolutionRefused::NoNote
+                    | SolutionRefused::NoNoteWithoutMail => ProblemCode::SolutionMissing,
                     SolutionRefused::NotResolved => ProblemCode::TicketNotResolved,
                 });
                 (StatusCode::CONFLICT, why.to_string())
+            }
+            ApiError::NoMail => {
+                code = Some(ProblemCode::MailNotConfigured);
+                (StatusCode::CONFLICT, NO_MAIL.to_owned())
+            }
+            ApiError::MailIsSent => {
+                code = Some(ProblemCode::MailConfigured);
+                (StatusCode::CONFLICT, MAIL_IS_SENT.to_owned())
             }
             ApiError::Sla(why) => {
                 let (what, about) = sla_refusal(&why);
@@ -844,8 +875,13 @@ pub enum ProblemCode {
     /// A change asked for only if the ticket is still waiting, on one that waits no longer.
     TicketNotWaiting,
     /// A ticket moved to Resolved without its solution: a reply to its requester or, on a ticket
-    /// with nobody to reply to, an internal note.
+    /// with nobody to reply to and on any while the help desk sends no mail, an internal note.
     SolutionMissing,
+    /// A reply, an announcement or a message to the requesters of a parent's children, while the help
+    /// desk sends no mail.
+    MailNotConfigured,
+    /// The children of a parent resolved with an internal note on each, while the help desk sends mail.
+    MailConfigured,
     /// A ticket closed that is not resolved.
     TicketNotResolved,
     /// An SLA with no name.

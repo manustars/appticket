@@ -202,7 +202,7 @@ pub async fn add_note(
     number: i64,
     body: &str,
 ) -> Result<Uuid> {
-    crate::tickets::write_note(db, clock, number, NoteAuthor::Addon(addon), body, false).await
+    crate::tickets::write_note(db, clock, number, NoteAuthor::Addon(addon), body, None).await
 }
 
 /// Resolves a ticket `addon` opened, open or waiting, with `ticket.state_changed` naming the
@@ -232,7 +232,7 @@ pub async fn resolve(db: &PgPool, clock: &Clock, addon: Uuid, number: i64) -> Re
     }
     let (to, by) = (NewState::Resolved, Changer::Addon(addon));
     let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
-    crate::tickets::change_state(&mut tx, ticket, to, by, Written::Nothing, at).await?;
+    crate::tickets::change_state(&mut tx, ticket, to, by, Written::Unasked, at).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -907,7 +907,8 @@ mod tests {
         resolve(&db, &Clock::system(), watchtower, reopened)
             .await
             .unwrap();
-        crate::tickets::set_state(&db, &Clock::system(), reopened, NewState::Open, marco)
+        let (clock, mail) = (Clock::system(), crate::solution::OutgoingMail::Configured);
+        crate::tickets::set_state(&db, &clock, reopened, NewState::Open, marco, mail)
             .await
             .unwrap();
         assert!(worked_on(reopened).await, "reopened by hand, with no note");
@@ -1066,7 +1067,7 @@ mod tests {
         crate::parents::resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             failure,
             marco,
             "The storage array is back.",

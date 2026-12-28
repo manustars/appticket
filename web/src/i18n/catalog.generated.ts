@@ -14,6 +14,8 @@ export interface Messages {
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
   "error.ticketNotWaiting": { plural: false; placeholders: never; tags: never }
   "error.solutionMissing": { plural: false; placeholders: never; tags: never }
+  "error.mailNotConfigured": { plural: false; placeholders: never; tags: never }
+  "error.mailConfigured": { plural: false; placeholders: never; tags: never }
   "error.ticketNotResolved": { plural: false; placeholders: never; tags: never }
   "error.slaNameMissing": { plural: false; placeholders: never; tags: never }
   "error.slaNameTooLong": { plural: false; placeholders: never; tags: never }
@@ -522,6 +524,8 @@ export interface Messages {
   "composer.hintPickAddress": { plural: false; placeholders: never; tags: never }
   "composer.hintClosed": { plural: false; placeholders: never; tags: never }
   "composer.hintNote": { plural: false; placeholders: never; tags: "strong" }
+  "composer.hintNoMail": { plural: false; placeholders: never; tags: never }
+  "composer.noMailToReplyBy": { plural: false; placeholders: never; tags: never }
   "composer.hintNoRequester": { plural: false; placeholders: never; tags: never }
   "composer.replyLabel": { plural: false; placeholders: never; tags: never }
   "composer.replyKeyRequestersLabel": { plural: false; placeholders: never; tags: never }
@@ -543,7 +547,9 @@ export interface Messages {
   "composer.solution.keyRequesters": { plural: false; placeholders: never; tags: never }
   "composer.solution.note": { plural: false; placeholders: never; tags: never }
   "composer.solution.notInNote": { plural: false; placeholders: never; tags: never }
+  "composer.solution.noteWithoutMail": { plural: false; placeholders: never; tags: never }
   "composer.wasNote": { plural: false; placeholders: never; tags: never }
+  "composer.wasReply": { plural: false; placeholders: never; tags: never }
   "composer.draftsSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftSaving": { plural: false; placeholders: never; tags: never }
   "composer.draftSaved": { plural: false; placeholders: never; tags: never }
@@ -693,6 +699,10 @@ export interface Messages {
   "parent.resolveChildren": { plural: false; placeholders: never; tags: never }
   "parent.message": { plural: false; placeholders: never; tags: never }
   "parent.resolveHint": { plural: true; placeholders: "count"; tags: never }
+  "parent.solution": { plural: false; placeholders: never; tags: never }
+  "parent.resolveHintWithoutMail": { plural: true; placeholders: "count"; tags: never }
+  "parent.confirmResolveWithoutMail": { plural: true; placeholders: "count" | "number"; tags: never }
+  "parent.nobodyWrittenTo": { plural: true; placeholders: "count"; tags: never }
   "parent.confirmResolve": { plural: true; placeholders: "count" | "number"; tags: never }
   "parent.resolved": { plural: true; placeholders: "count"; tags: never }
   "parent.writtenTo": { plural: true; placeholders: "count"; tags: never }

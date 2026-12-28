@@ -19,7 +19,7 @@ const helpDesk = { id: 'help-desk', name: 'Help desk', is_help_desk: true }
 const parent = { number: 3, title: 'Mail is down', state: 'open', customer_name: 'Help desk' }
 const child = (state: string) => ({ number: 4, title: 'No mail', state, customer_name: 'Brightfield' })
 const ticket = (fields: object = {}) => ({
-  state: 'open', customer, services: [], parent: null, is_parent: false, children: [], ...fields,
+  state: 'open', customer, services: [], parent: null, is_parent: false, children: [], can_send_mail: true, ...fields,
 }) as unknown as TicketDetail
 
 /** The names of the cards drawn. */
@@ -90,6 +90,13 @@ describe('what the context lets the agent do', () => {
     expect(contextActions(t, agent(['tickets.work'])).resolvable).toBe(0)
     expect(contextActions(t, agent(['tickets.reply'])).resolvable).toBe(0)
     expect(contextActions(t, agent(['tickets.work', 'tickets.reply'], false)).resolvable).toBe(0)
+  })
+
+  it('resolves the children without the permission to reply where the help desk sends no mail', () => {
+    const t = ticket({ customer: helpDesk, children: [child('open')], can_send_mail: false })
+    expect(contextActions(t, agent(['tickets.work'])).resolvable).toBe(1)
+    expect(contextActions(t, agent(['tickets.reply'])).resolvable).toBe(0)
+    expect(contextActions(t, agent(['tickets.work'], false)).resolvable).toBe(0)
   })
 
   it('announces from a parent not closed, with the permission to reply and access to all customers', () => {

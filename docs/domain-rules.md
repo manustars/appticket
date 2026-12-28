@@ -301,15 +301,18 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   sender sees nothing of it. Tickets opened any other way follow none.
 - An agent resolves a ticket only with its solution written: the reply sent to the requester with the
   change of state or, on a ticket with nobody to reply to (without a requester, or whose departed
-  requester has no address left), an internal note written in the same change. Where a ticket without
-  a requester has key requesters, a reply to them that resolves it is kept as such a note too. Spaces
-  alone are no solution. Without one the ticket is not resolved and nothing changes, whatever asked
-  for it: the ticket's page, a command, an Undo or the API. A ticket already resolved asks for no
-  other solution; one reopened since does. Resolving takes the permission to work tickets, and with a
-  requester also the one to reply; a parent without a requester is resolved by an agent with access to
-  all customers, as its notes are theirs to write. Where the help desk sends no mail there is no
-  reply, so a ticket with a requester who has an address is not resolved until sending mail is
-  configured.
+  requester has no address left) or where the help desk sends no mail, an internal note written in the
+  same change. Where a ticket without a requester has key requesters, a reply to them that resolves it
+  is kept as such a note too. Spaces alone are no solution. Without one the ticket is not resolved and
+  nothing changes, whatever asked for it: the ticket's page, a command, an Undo or the API. A ticket
+  already resolved asks for no other solution; one reopened since does. Resolving takes the permission
+  to work tickets, and where the solution is a reply also the one to reply; a parent whose solution is
+  a note is resolved by an agent with access to all customers, as its notes are theirs to write.
+- A help desk sends no mail while no address to send from is configured, and no reply can then be
+  written: the requester does not receive the solution, and the ticket's page says so to the agent.
+  A mail server that is not set, or does not answer, is another matter: the reply is written, and waits
+  to be sent. Once sending mail is configured the tickets resolved before stay so, their notes are never
+  sent, and the next solution to a requester is a reply.
 - Only a resolved ticket is closed, however it was resolved: an open or a waiting one is resolved
   first, and one reopened is resolved again. Tickets closed from another state before this rule, and
   those resolved with nothing written, stay as they are.
@@ -420,17 +423,19 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   included. No ticket is ever left breaking the rules above.
 - A parent ticket belongs to the help desk's own organization; its children keep their own customer
   and requester. Resolving the children of a parent sends a message to each child's requester and to
-  the key requesters of each child's customer, each person once, and resolves every child that is
-  open or waiting; the parent itself is resolved separately. The message is the solution of each
-  child, and its first reply when it had none, also on a child whose requester was sent it on another
-  child: it is kept there too, and says on which ticket it was sent. A child with nobody to reply to
-  keeps it as an internal note. Before that, at any time and as often
-  as needed, an agent who can reply to requesters sends an announcement from a parent that is not
-  closed: it goes to the key requesters of its children's customers and of the customers that use
-  the services the parent links. Apart from a ticket that follows a closed one of another
-  customer's (see above), this is the only link between tickets of different customers.
-  Parents are one level deep, a parent stays with the help desk's own organization, and closed
-  tickets are neither attached nor detached.
+  the key requesters of each child's customer, each person once, and resolves every child that is open
+  or waiting; the parent itself is resolved separately. The message is the solution of each child, and
+  its first reply when it had none, also on a child whose requester was sent it on another child: it
+  is kept there too, and says on which ticket it was sent. A child with nobody to reply to keeps it as
+  an internal note. Where the help desk sends no mail nobody is written to, and every child keeps it
+  as an internal note: it then takes the permission to work tickets and not the one to reply. The
+  agent asks for the message or for the note, as the help desk is when they write it; when it is the
+  other way by then, they are refused and nothing changes. Before that, at any time and as often as
+  needed, an agent who can reply to requesters sends an announcement from a parent that is not closed:
+  it goes to the key requesters of its children's customers and of the customers that use the services
+  the parent links. Apart from a ticket that follows a closed one of another customer's (see above),
+  this is the only link between tickets of different customers. Parents are one level deep, a parent
+  stays with the help desk's own organization, and closed tickets are neither attached nor detached.
 
 ## Topics
 
@@ -559,17 +564,18 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - Both times count, within the coverage, from when the ticket is opened, or start again as said
   below when its priority changes or it moves; never from when a message arrived: the time a
   message waited in the inbox is not part of them.
-- The first response time ends with the first reply an agent writes on the ticket: the deadline is
-  met up to its due instant, that instant included, and missed after it, and later replies change
-  nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
-  message sent as the children of a parent are resolved is a reply on each child it is written on,
-  whether it goes there to the requester or to a key requester, and on each child whose requester was
-  sent it on another. So a ticket resolved with a reply nobody had replied to before, as one solved on
-  the phone, ends its first response time at that reply. A solution written as a note, with nobody to
-  reply to, ends it too, as closing the ticket does (see below): one missed by then is missed, one not
-  missed counts neither as met nor as missed; while the ticket stays resolved with it no other starts,
-  whatever its priority or its customer becomes. Until the ticket is closed nothing else stops the first
-  response time: not waiting, nor an add-on resolving a ticket without a text.
+- The first response time ends with the first reply an agent writes on the ticket: the deadline is met
+  up to its due instant, that instant included, and missed after it, and later replies change nothing.
+  Automatic messages, announcements and notes are no reply, nor is a draft not sent. The message sent
+  as the children of a parent are resolved is a reply on each child it is written on, whether it goes
+  there to the requester or to a key requester, and on each child whose requester was sent it on
+  another. So a ticket resolved with a reply nobody had replied to before, as one solved on the phone,
+  ends its first response time at that reply. A solution written as a note, with nobody to reply to or
+  where the help desk sends no mail, ends it too, as closing the ticket does (see below): one missed
+  by then is missed, one not missed counts neither as met nor as missed; while the ticket stays
+  resolved with it no other starts, whatever its priority or its customer becomes. Until the ticket is
+  closed nothing else stops the first response time: not waiting, nor an add-on resolving a ticket
+  without a text.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
   waiting reason, and runs on when the ticket returns to Open: meanwhile the deadline has no due

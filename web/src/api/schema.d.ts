@@ -3186,8 +3186,9 @@ export interface paths {
         /**
          * Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is
          *     resolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no
-         *     address left. On another the change is refused with the `code` `solution_missing`, and nothing is
-         *     written. On a parent ticket, which has children or sent
+         *     address left. While the help desk sends no mail (`can_send_mail` of the ticket) it is so for any
+         *     ticket. Otherwise the change is refused with the `code` `solution_missing`, and nothing is written.
+         *     On a parent ticket, which has children or sent
          *     announcements, it needs access to all customers: notes there are about every customer the
          *     failure affects, and a limited agent does not see them.
          */
@@ -3253,6 +3254,9 @@ export interface paths {
          *     refused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as
          *     an internal note too. With `closed`, a ticket that is not resolved is refused with
          *     `ticket_not_resolved`, and the reply is not sent.
+         *
+         *     While the help desk sends no mail (`can_send_mail` of the ticket) every reply is refused with the
+         *     `code` `mail_not_configured`, and a ticket is resolved with a note.
          */
         post: operations["reply"];
         delete?: never;
@@ -3274,7 +3278,12 @@ export interface paths {
          * Resolves every open or waiting child of this parent ticket, writing to each child's requester
          *     and to the key requesters of each child's customer, one message to each person. The message is the
          *     solution of every child: a reply also on one whose requester is written to on another child, and an
-         *     internal note on one with nobody to reply to. Needs access to all customers.
+         *     internal note on one with nobody to reply to. Needs access to all customers, and the permissions to
+         *     work tickets and to reply.
+         * @description While the help desk sends no mail (`can_send_mail` of the ticket) this is refused with the `code`
+         *     `mail_not_configured`. With `as_note` the solution is then an internal note on every child, nobody is
+         *     written to, and the permission to reply is not needed; while the help desk sends mail that is refused
+         *     with `mail_configured`. Nothing changes when refused.
          */
         post: operations["resolve_children"];
         delete?: never;
@@ -3319,9 +3328,10 @@ export interface paths {
          *     change refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
          *
          *     A ticket is resolved only with its solution, which this call does not take: with a reply that has
-         *     `resolved` in `then` or, on a ticket with nobody to reply to, with a note that has `resolve`. Asked
-         *     for here, the change is refused with the `code` `solution_missing`, unless the ticket is resolved
-         *     already. Only a resolved ticket is closed: another is refused with `ticket_not_resolved`.
+         *     `resolved` in `then` or, on a ticket with nobody to reply to and on any while the help desk sends
+         *     no mail, with a note that has `resolve`. Asked for here, the change is refused with the `code`
+         *     `solution_missing`, unless the ticket is resolved already. Only a resolved ticket is closed:
+         *     another is refused with `ticket_not_resolved`.
          */
         put: operations["set_state"];
         post?: never;
@@ -3941,6 +3951,12 @@ export interface components {
              */
             agreed_date?: string | null;
             agreed_date_reached?: components["schemas"]["AgreedDateReached"] | null;
+            /**
+             * @description Whether the help desk sends mail, the same for every ticket: whether it has an address to send
+             *     from. False, no reply can be sent, and every ticket is resolved with an internal note. True also
+             *     while the mail server does not answer, or is not set, and replies wait to be sent.
+             */
+            can_send_mail: boolean;
             /** @description The ticket's deadlines, as the ticket list gives them. */
             deadlines: components["schemas"]["TicketDeadline"][];
             /** @description How the ticket came to be. */
@@ -5164,8 +5180,9 @@ export interface components {
         NewNote: {
             body: string;
             /**
-             * @description Resolve the ticket with the note as its solution, both or neither: for a ticket with nobody to
-             *     reply to. One whose requester can be replied to is resolved with a reply.
+             * @description Resolve the ticket with the note as its solution, both or neither. For a ticket with nobody to
+             *     reply to, and for any ticket while the help desk sends no mail; any other is resolved with a
+             *     reply.
              */
             resolve?: boolean;
         };
@@ -5524,7 +5541,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "ticket_not_waiting" | "solution_missing" | "ticket_not_resolved" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports" | "too_many_what_ifs" | "what_if_too_long";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "ticket_not_waiting" | "solution_missing" | "mail_not_configured" | "mail_configured" | "ticket_not_resolved" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports" | "too_many_what_ifs" | "what_if_too_long";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -5855,8 +5872,14 @@ export interface components {
         };
         ResolveChildren: {
             /**
-             * @description Sent to each child's requester and to the key requesters of each child's customer, each
-             *     person once.
+             * @description Write `body` as an internal note on each child, and to nobody: for while the help desk sends no
+             *     mail, and refused while it does.
+             */
+            as_note?: boolean;
+            /**
+             * @description The solution of the children: the message sent to each child's requester and to the key
+             *     requesters of each child's customer, each person once, or with `as_note` an internal note on each
+             *     child.
              */
             body: string;
         };

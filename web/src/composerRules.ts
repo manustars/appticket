@@ -8,26 +8,32 @@ export interface MayWrite {
   note: boolean
 }
 
-/** Whether the ticket has a requester to reply to: one who departed can be left with no address. */
+/** Whether the ticket has a requester with an address: one who departed can be left with none. */
 const requesterReachable = ({ requester }: Pick<TicketDetail, 'requester'>) => Boolean(requester) && requester!.addresses.length > 0
 
 /**
- * Whether a reply can be written: the ticket has a requester to reply to, or none while its customer
- * has key requesters, who get the replies on its tickets without one; it is not closed; and the role
- * allows it.
+ * Who a reply on the ticket reaches: its requester or, on a ticket without one, the key requesters of
+ * its customer. Null when there is nobody to reply to, and while the help desk sends no mail.
  */
+function replyReaches(ticket: Pick<TicketDetail, 'requester' | 'key_requesters' | 'can_send_mail'>): 'requester' | 'keyRequesters' | null {
+  if (!ticket.can_send_mail) return null
+  if (ticket.requester) return requesterReachable(ticket) ? 'requester' : null
+  return (ticket.key_requesters ?? []).length > 0 ? 'keyRequesters' : null
+}
+
+/** Whether a reply can be written: it reaches somebody, the ticket is not closed, and the role allows it. */
 export const replyPossible = (ticket: TicketDetail, mayWrite: MayWrite) =>
-  mayWrite.reply && ticket.state !== 'closed'
-  && (ticket.requester ? requesterReachable(ticket) : (ticket.key_requesters ?? []).length > 0)
+  mayWrite.reply && ticket.state !== 'closed' && replyReaches(ticket) !== null
 
 /** Whether the ticket is still to be resolved. */
 const unresolved = ({ state }: Pick<TicketDetail, 'state'>) => state === 'open' || state === 'waiting'
 
 /**
  * How the solution a ticket is resolved with is written, as the core asks for it: a reply to its
- * requester, or an internal note where there is nobody to reply to.
+ * requester, or an internal note where there is nobody to reply to or the help desk sends no mail.
  */
-export const solutionMode = (ticket: Pick<TicketDetail, 'requester'>): DraftMode => (requesterReachable(ticket) ? 'reply' : 'note')
+export const solutionMode = (ticket: Pick<TicketDetail, 'requester' | 'key_requesters' | 'can_send_mail'>): DraftMode =>
+  (replyReaches(ticket) === 'requester' ? 'reply' : 'note')
 
 /**
  * What keeps the agent from resolving the ticket: the permission to work tickets, the one to reply, or
@@ -57,12 +63,15 @@ export const thenOf = (chosen: TicketState | null, offered: readonly (TicketStat
 
 /**
  * What the composer says while the ticket is to be resolved: that the solution is needed, and who gets
- * it; or, in a note on a ticket whose requester can be replied to, that the note is not one.
+ * it; or, in a note on a ticket whose requester can be replied to, that the note is not one. Where the
+ * help desk sends no mail, it says that the requester does not get the note.
  */
-export function solutionNotice(ticket: TicketDetail, mode: DraftMode, chosen: TicketState | null): 'reply' | 'keyRequesters' | 'note' | 'notInNote' | null {
+export function solutionNotice(ticket: TicketDetail, mode: DraftMode, chosen: TicketState | null):
+'reply' | 'keyRequesters' | 'note' | 'notInNote' | 'noteWithoutMail' | null {
   if (chosen !== 'resolved' || !unresolved(ticket)) return null
   if (solutionMode(ticket) === 'reply') return mode === 'reply' ? 'reply' : 'notInNote'
-  return mode === 'reply' ? 'keyRequesters' : 'note'
+  if (mode === 'reply') return 'keyRequesters'
+  return !ticket.can_send_mail && requesterReachable(ticket) ? 'noteWithoutMail' : 'note'
 }
 
 /**
@@ -79,6 +88,13 @@ export function writtenAs(was: DraftMode | null, mode: DraftMode, body: string):
  * it says so until the text is sent, emptied or in a note again.
  */
 export const noteInReply = (mode: DraftMode, written: DraftMode | null): boolean => mode === 'reply' && written === 'note'
+
+/**
+ * Whether a text begun as a reply is in a note because the help desk sends no mail: the composer says
+ * so until it is edited there, as it was meant for the requester.
+ */
+export const replyInNote = (ticket: Pick<TicketDetail, 'can_send_mail'>, mode: DraftMode, written: DraftMode | null): boolean =>
+  !ticket.can_send_mail && mode === 'note' && written === 'reply'
 
 /** The draft kept of the text: a note in a reply stays a note, so that it is never read back as a reply. */
 export const draftOf = (mode: DraftMode, written: DraftMode | null, body: string): { mode: DraftMode; body: string } =>
