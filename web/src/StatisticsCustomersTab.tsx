@@ -84,7 +84,13 @@ function Customers({ answer, filtered, filteredOn }: {
   const { by_customer: customers, hours } = answer
   const { shown, more } = useFirstRows(customers, 'statistics.sla.allCustomers')
   const title = t('statistics.customers.byCustomer')
-  if (customers.length === 0) return <Card title={title}><p className="empty">{t('statistics.customers.noCustomer')}</p></Card>
+  if (customers.length === 0) {
+    return (
+      <Card title={title}>
+        <p className="empty">{t('statistics.customers.noCustomer')}{!answer.times_told && <>{' '}{t('statistics.notPerAgent')}</>}</p>
+      </Card>
+    )
+  }
   const href = (id: string) => filteredOn({ customer: id === filtered ? '' : id })
   const most = Math.max(...customers.map(({ opened }) => opened))
   return (

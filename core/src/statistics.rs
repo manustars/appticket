@@ -397,9 +397,9 @@ pub struct Covered {
     /// Whether the figures that single out an agent are on as these are read, and since when, which
     /// the page says to every agent.
     figures_per_agent: FiguresPerAgent,
-    /// Whether the tab tells how long tickets take and the deadlines, those of the inbox included: not
-    /// while the figures are filtered on an agent, whoever reads them. Every figure of the two is then
-    /// null, which is neither none nor that the help desk has no SLA.
+    /// Whether these filters let times and deadlines be told, the inbox time limit included, on the tabs
+    /// that have them: not while the figures are filtered on an agent, whoever reads them. Every figure
+    /// of theirs is then null, which is neither none nor that the help desk has no SLA.
     times_told: bool,
 }
 
@@ -1024,8 +1024,9 @@ async fn complete_from(
 /// running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
 /// customer, the topic and the priority its ticket has now.
 ///
-/// While `times_told` is false every figure of the deadlines is null, and only the tickets whose
-/// priority changed and those reopened are told.
+/// While `times_told` is false every figure of the deadlines and that of the inbox messages are null: the
+/// figures told are the tickets whose priority changed and those reopened, beside the default SLA and the
+/// share to respect, which are settings.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsSla)]
 pub struct SlaFigures {
@@ -1310,30 +1311,35 @@ pub async fn sla(
     let figure = |of: fn(EndedOfBoth) -> i64| {
         times_told.then(|| Figure::new(of(in_period), compared.then(|| of(before))))
     };
-    let buckets = (1..)
-        .zip(span.buckets)
-        .map(|(at, bucket)| {
-            let ended = ended(&rows, |row| row.bucket == Some(at));
-            SharesInBucket {
-                bucket,
-                first_response: ended.first_response.share(to_respect_percent),
-                solution: ended.solution.share(to_respect_percent),
-            }
-        })
-        .collect();
-    let by_priority = PRIORITIES
-        .into_iter()
-        .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
-        .map(|priority| {
-            let ended = ended(&rows, |row| row.priority == Some(priority));
-            SharesOfPriority {
-                priority,
-                first_response: ended.first_response.share(to_respect_percent),
-                solution: ended.solution.share(to_respect_percent),
-                missed: ended.missed(),
-            }
-        })
-        .collect();
+    let over_time = times_told.then(|| SharesOverTime {
+        bucket_size: span.bucket_size,
+        buckets: (1..)
+            .zip(span.buckets)
+            .map(|(at, bucket)| {
+                let ended = ended(&rows, |row| row.bucket == Some(at));
+                SharesInBucket {
+                    bucket,
+                    first_response: ended.first_response.share(to_respect_percent),
+                    solution: ended.solution.share(to_respect_percent),
+                }
+            })
+            .collect(),
+    });
+    let by_priority = times_told.then(|| {
+        PRIORITIES
+            .into_iter()
+            .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
+            .map(|priority| {
+                let ended = ended(&rows, |row| row.priority == Some(priority));
+                SharesOfPriority {
+                    priority,
+                    first_response: ended.first_response.share(to_respect_percent),
+                    solution: ended.solution.share(to_respect_percent),
+                    missed: ended.missed(),
+                }
+            })
+            .collect()
+    });
     Ok(SlaFigures {
         covered: span.covered,
         default_sla: default_sla.map(|(name, content)| DefaultSla {
@@ -1345,11 +1351,8 @@ pub async fn sla(
         solution: share_figure(in_period.solution, before.solution),
         met: figure(EndedOfBoth::met),
         missed: figure(EndedOfBoth::missed),
-        over_time: times_told.then_some(SharesOverTime {
-            bucket_size: span.bucket_size,
-            buckets,
-        }),
-        by_priority: times_told.then_some(by_priority),
+        over_time,
+        by_priority,
         by_customer,
         now: match open {
             Some(open) => Some(DeadlinesNow::of(db, open, now).await?),
