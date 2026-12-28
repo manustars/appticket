@@ -439,8 +439,8 @@ of the ticket since:
 - A ticket opened before the help desk kept changes of state has no times, and says whether it was
   reopened, or its priority changed, only where that is known. The replies of a resolved ticket are
   those until its solution.
-- Of the page filtered on an agent it has the same columns, with those of times and deadlines, and
-  `first_response_at`, empty; its name then ends in `_without-times-and-deadlines`.
+- Of the page filtered on an agent it has the same columns, with those of times and deadlines,
+  `first_response_at` and `solution_at` empty; its name then ends in `_without-times-and-deadlines`.
 - An apostrophe stands before each `=`, `+`, `-` or `@` that would start a cell in a title or a name,
   so that a spreadsheet reads a text and not a formula.
 

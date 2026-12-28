@@ -140,16 +140,33 @@ struct Row {
 }
 
 impl Row {
-    /// The ticket as it is told where times and deadlines are not.
+    /// The ticket as it is told where times and deadlines are not. Every field is here, so that a new one
+    /// does not compile until it is said which it is.
     fn without_times(self) -> Row {
         Row {
+            id: self.id,
+            number: self.number,
+            title: self.title,
+            created_at: self.created_at,
+            customer_id: self.customer_id,
+            customer: self.customer,
+            topic_id: self.topic_id,
+            priority: self.priority,
+            origin: self.origin,
+            asset: self.asset,
+            state: self.state,
+            version: self.version,
             replied_at: None,
             first_response_given: None,
             first_response_outcome: None,
+            solved_at: None,
             solution_given: None,
             solution_due_at: None,
             solution_outcome: None,
-            ..self
+            replies: self.replies,
+            reopened: self.reopened,
+            priority_changed: self.priority_changed,
+            assignee: self.assignee,
         }
     }
 }
@@ -414,7 +431,8 @@ struct File {
     language: Language,
     counters: Counters,
     /// Whether it says how long the tickets took and how their deadlines went: else those columns are
-    /// empty, and so is when each was first replied to, which tells nothing but how long that took.
+    /// empty, and so are the instants of its first response and of its solution, which beside that of
+    /// its opening tell how long they took.
     times_told: bool,
     with_assignee: bool,
     csv: csv::Writer<Vec<u8>>,
@@ -432,18 +450,17 @@ impl File {
         // Its times are in no figure, though its instants are told where there are any.
         let before_history = older_than(self.states_since);
         let counted = |at: Option<OffsetDateTime>| {
-            at.filter(|_| self.times_told && !before_history)
-                .map(|at| TicketRow {
-                    id: ticket.id,
-                    in_period: true,
-                    before_history,
-                    customer_id: ticket.customer_id,
-                    priority: ticket.priority,
-                    topic_id: ticket.topic_id,
-                    version: ticket.version,
-                    created_at: ticket.created_at,
-                    at,
-                })
+            at.filter(|_| !before_history).map(|at| TicketRow {
+                id: ticket.id,
+                in_period: true,
+                before_history,
+                customer_id: ticket.customer_id,
+                priority: ticket.priority,
+                topic_id: ticket.topic_id,
+                version: ticket.version,
+                created_at: ticket.created_at,
+                at,
+            })
         };
         let wait = counted(ticket.replied_at).and_then(|ticket| self.counters.wait(&ticket));
         let solution = counted(ticket.solved_at)

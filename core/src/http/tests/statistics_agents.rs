@@ -112,6 +112,19 @@ impl Team {
         self.desk.signed_in(&format!("{name}@northgate.test")).await
     }
 
+    /// The first ticket in `state` assigned to the agent of that name, or to nobody for none.
+    async fn numbered(&self, assignee: &str, state: &str) -> i64 {
+        let file = File::of(&self.agent("dora").await, DAY).await;
+        let mut tickets = file.column("number").into_iter();
+        let of = file
+            .column("assignee")
+            .into_iter()
+            .zip(file.column("state"));
+        let is_it = of.map(|(of, is)| of == assignee && is == state);
+        let at = is_it.into_iter().position(|is_it| is_it).unwrap();
+        tickets.nth(at).unwrap().parse().unwrap()
+    }
+
     async fn marco(&self) -> Uuid {
         let agents = self.desk.admin().await.get("/api/agents").await;
         let marco = |agent: &&Value| agent["name"] == "marco";
@@ -314,8 +327,7 @@ async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
         );
         assert_eq!(overview["over_time"]["buckets"][0]["open_at_end"], 3);
         let sla = of("sla").await;
-        assert_eq!(sla["priority_changed"]["value"], 0);
-        assert_eq!(sla["reopened"]["value"], 0);
+        assert_eq!(sla["times_told"], false);
         let times = of("times").await;
         assert_eq!(times["single_reply"]["of"], 1);
         let customers = of("customers").await;
@@ -329,76 +341,110 @@ async fn every_tab_is_filtered_on_an_agent(db: PgPool) {
     }
 }
 
-/// The figures of the page filtered on an agent: volumes. Every other key of a tab is null there, but
-/// for what the read of every tab says, so that a figure the core gains is not told of an agent until it
+/// What the read of every tab says beside its figures.
+const OF_EVERY_TAB: &str = "times_told period.from period.to period_before.from period_before.to
+     figures_per_agent.on figures_per_agent.since";
+
+/// Of each tab all that is told while the page is filtered on an agent: volumes, what they are of and, on
+/// the SLA tab, two settings. What the core gains anywhere in an answer is not told of an agent until it
 /// is among these.
-const TOLD_OF_AN_AGENT: [(&str, &[&str]); 5] = [
+const TOLD_OF_AN_AGENT: [(&str, &str); 5] = [
     (
         "overview",
-        &[
-            "opened",
-            "resolved",
-            "over_time",
-            "open_now",
-            "open_by_age",
-            "arrivals",
-            "by_origin",
-            "by_priority",
-        ],
+        "opened.value opened.before opened.change_percent
+         resolved.value resolved.before resolved.change_percent
+         over_time.bucket_size over_time.buckets.from over_time.buckets.to over_time.buckets.whole
+         over_time.buckets.opened over_time.buckets.resolved over_time.buckets.open_at_end
+         open_now.tickets open_now.waiting_for_help_desk open_now.unassigned
+         open_by_age.from_days open_by_age.to_days open_by_age.tickets
+         arrivals.day arrivals.by_hour by_origin.origin by_origin.tickets
+         by_priority.priority by_priority.tickets",
     ),
-    // The first two are settings, not figures.
     (
         "sla",
-        &[
-            "default_sla",
-            "to_respect_percent",
-            "priority_changed",
-            "reopened",
-        ],
+        "default_sla.name
+         default_sla.times.urgent.first_response.amount default_sla.times.urgent.first_response.unit
+         default_sla.times.urgent.solution.amount default_sla.times.urgent.solution.unit
+         default_sla.times.normal.first_response.amount default_sla.times.normal.first_response.unit
+         default_sla.times.normal.solution.amount default_sla.times.normal.solution.unit
+         default_sla.times.urgent.at_all_hours default_sla.times.high.at_all_hours
+         default_sla.times.normal.at_all_hours default_sla.times.low.at_all_hours
+         to_respect_percent
+         priority_changed.value priority_changed.before priority_changed.change_percent
+         reopened.value reopened.before reopened.change_percent",
     ),
-    ("times", &["single_reply"]),
+    (
+        "times",
+        "single_reply.tickets single_reply.of single_reply.percent single_reply.before.tickets single_reply.before.of single_reply.before.percent",
+    ),
     (
         "customers",
-        &[
-            "customers_with_ticket",
-            "tickets_with_asset",
-            "tickets_from_portal",
-            "tickets_from_addons",
-            "by_customer",
-            "by_topic",
-            "requesters",
-            "assets",
-        ],
+        "customers_with_ticket.value customers_with_ticket.before customers_with_ticket.change_percent
+         tickets_with_asset.tickets tickets_with_asset.of tickets_with_asset.percent
+         tickets_with_asset.before.tickets tickets_with_asset.before.of tickets_with_asset.before.percent
+         tickets_from_portal.tickets tickets_from_portal.of tickets_from_portal.percent
+         tickets_from_portal.before.tickets tickets_from_portal.before.of tickets_from_portal.before.percent
+         tickets_from_addons.tickets tickets_from_addons.of tickets_from_addons.percent
+         tickets_from_addons.before.tickets tickets_from_addons.before.of tickets_from_addons.before.percent
+         by_customer.id by_customer.name by_customer.offboarded by_customer.opened by_customer.resolved by_customer.open_now
+         by_customer.to_respect_percent by_topic.topic by_topic.tickets
+         requesters.of requesters.requesters.id requesters.requesters.name requesters.requesters.address
+         requesters.requesters.departed requesters.requesters.customer_name requesters.requesters.tickets
+         assets.of assets.assets.id assets.assets.name assets.assets.kind assets.assets.retired
+         assets.assets.customer_name assets.assets.tickets",
     ),
     (
         "team",
-        &[
-            "open_now",
-            "by_agent",
-            "proposals",
-            "proposals_by_kind",
-            "remote_sessions",
-            "remote_sessions_by_view",
-        ],
+        "open_now.tickets open_now.waiting_for_help_desk open_now.unassigned
+         by_agent.agents.id by_agent.agents.name by_agent.agents.deactivated by_agent.agents.open_now
+         by_agent.agents.waiting_for_help_desk by_agent.agents.waiting by_agent.agents.resolved
+         by_agent.unassigned by_agent.resolved_complete_from
+         proposals.accepted proposals.of proposals.percent
+         proposals.before.accepted proposals.before.of proposals.before.percent
+         proposals_by_kind.kind proposals_by_kind.accepted proposals_by_kind.of proposals_by_kind.percent
+         remote_sessions.value remote_sessions.before remote_sessions.change_percent
+         remote_sessions_by_view.view remote_sessions_by_view.opened",
     ),
 ];
 
+/// The value of every key of `answer`, however deep, by the names that lead to it: `opened.value`. The
+/// items of a list are all under its name.
+fn values<'a>(answer: &'a Value, path: &str, into: &mut Vec<(String, &'a Value)>) {
+    match answer {
+        Value::Object(keys) => {
+            for (key, value) in keys {
+                let path = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                values(value, &path, into);
+            }
+        }
+        Value::Array(items) if items.iter().any(Value::is_object) => {
+            for item in items {
+                values(item, path, into);
+            }
+        }
+        _ => into.push((path.to_owned(), answer)),
+    }
+}
+
 /// Filtered on an agent no tab tells how long tickets take, nor how deadlines went or stand: for who
 /// has the permission, for the agent themself and for one limited to some customers, with any other
-/// filter and in any hours, and with no SLA to count by. Each tab says so, apart from there being none; and
-/// without that filter each tells them.
+/// filter and in any hours. Each tab says so, apart from there being none; and without that filter each
+/// tells them.
 #[sqlx::test]
 async fn filtered_on_an_agent_no_tab_tells_times_or_deadlines(db: PgPool) {
     let team = Team::new(db).await;
     team.turned(true).await;
-    let of_all = [
-        "period",
-        "period_before",
-        "complete_from",
-        "figures_per_agent",
-        "times_told",
-    ];
     let brightfield = team.desk.brightfield;
+    // For the list of the assets to have a row.
+    let printer = testing::asset(&team.desk.db, brightfield, "Printer", "A-1").await;
+    let solved = team.numbered("nina", "resolved").await;
+    let uri = format!("/api/tickets/{solved}/assets/{printer}");
+    let (status, answer) = team.desk.admin().await.call("PUT", &uri, None).await;
+    assert!(status.is_success(), "{answer}");
     let more = [
         String::new(),
         "&hours=clock".to_owned(),
@@ -413,21 +459,30 @@ async fn filtered_on_an_agent_no_tab_tells_times_or_deadlines(db: PgPool) {
     ] {
         let agent = team.agent(name).await;
         for (of, told) in TOLD_OF_AN_AGENT {
+            let told: Vec<_> = [OF_EVERY_TAB, told]
+                .iter()
+                .flat_map(|paths| paths.split_whitespace())
+                .collect();
             for more in &more {
                 let answer = tab(&agent, of, &format!("&agent={on}{more}")).await;
                 assert_eq!(answer["times_told"], false, "{name} {of}{more}");
-                for (key, value) in answer.as_object().unwrap() {
-                    let left_out = !of_all.contains(&&**key) && !told.contains(&&**key);
-                    assert!(!left_out || value.is_null(), "{name} {of}{more} {key}");
+                let mut found = Vec::new();
+                values(&answer, "", &mut found);
+                for (path, value) in &found {
+                    // A list with no rows stands for the paths its rows would have.
+                    let rows = format!("{path}.");
+                    let no_rows = value.as_array().is_some_and(Vec::is_empty)
+                        && told.iter().any(|told| told.starts_with(&rows));
+                    let listed = no_rows || told.contains(&path.as_str());
+                    assert!(
+                        listed || value.is_null(),
+                        "{name} {of}{more}: {path} {value}"
+                    );
                 }
-                for key in told {
-                    assert!(!answer[key].is_null(), "{name} {of}{more} {key}");
-                }
-                if of == "customers" {
-                    for row in answer["by_customer"].as_array().unwrap() {
-                        for time in ["solution", "deadlines"] {
-                            assert_eq!(row[time], Value::Null, "{name}{more} {time}");
-                        }
+                if on == team.nina && more.is_empty() {
+                    for path in &told {
+                        let there = found.iter().any(|(found, _)| found == path);
+                        assert!(there, "{name} {of}: no {path}");
                     }
                 }
             }
@@ -446,6 +501,39 @@ async fn filtered_on_an_agent_no_tab_tells_times_or_deadlines(db: PgPool) {
     }
 }
 
+/// The tickets whose priority changed and those reopened are, filtered on an agent, those assigned to
+/// them alone.
+#[sqlx::test]
+async fn the_changes_of_an_agent_s_tickets_are_counted_alone(db: PgPool) {
+    let team = Team::new(db).await;
+    team.turned(true).await;
+    for (of, state) in [("nina", "waiting"), ("dora", "open")] {
+        let number = team.numbered(of, state).await;
+        team.desk
+            .gives(number, "high", "2026-03-03T11:10:00Z")
+            .await;
+    }
+    for of in ["nina", ""] {
+        let number = team.numbered(of, "resolved").await;
+        let again = [("open", "2026-03-03T11:20:00Z")];
+        team.desk.moves(number, &again).await;
+    }
+    let marco = team.agent("marco").await;
+    for (filter, priority_changed, reopened) in [
+        (String::new(), 2, 2),
+        (format!("&agent={}", team.nina), 1, 1),
+        (format!("&agent={}", team.dora), 1, 0),
+        (format!("&agent={}", team.lena), 0, 0),
+    ] {
+        let sla = tab(&marco, "sla", &filter).await;
+        assert_eq!(
+            sla["priority_changed"]["value"], priority_changed,
+            "{filter}"
+        );
+        assert_eq!(sla["reopened"]["value"], reopened, "{filter}");
+    }
+}
+
 /// Without an SLA the page filtered on an agent says the same: not that there is nothing to count by.
 #[sqlx::test]
 async fn filtered_on_an_agent_times_are_not_told_without_an_sla_either(db: PgPool) {
@@ -457,7 +545,7 @@ async fn filtered_on_an_agent_times_are_not_told_without_an_sla_either(db: PgPoo
         .as_str()
         .unwrap()
         .to_owned();
-    for (of, _) in TOLD_OF_AN_AGENT {
+    for of in TABS {
         for (more, told) in [(String::new(), true), (format!("&agent={own}"), false)] {
             let answer = tab(&marco, of, &more).await;
             assert_eq!(answer["times_told"], told, "{of}");
@@ -496,23 +584,28 @@ async fn a_deadline_alone_brings_no_customer_while_filtered_on_an_agent(db: PgPo
 }
 
 /// The file of the page filtered on an agent has the columns it always has, with those of times and
-/// deadlines empty, and when a ticket was first replied to, which only tells how long that took. Its name
-/// says so, and names no hours that times are counted in. The rest, and the file without that filter, are
-/// as ever.
+/// deadlines empty, and the instants of the first response and of the solution, which beside that of the
+/// opening tell how long they took. Its name says so, and names no hours that times are counted in. The
+/// rest, and the file without that filter, are as ever.
 #[sqlx::test]
 async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
     let team = Team::new(db).await;
     team.turned(true).await;
-    let empty = [
-        "first_response_at",
-        "first_response_hours",
-        "first_response_sla_hours",
-        "first_response_outcome",
-        "solution_hours",
-        "solution_hours_without_waiting",
-        "solution_sla_hours",
-        "solution_due_at",
-        "solution_outcome",
+    // Any other column has to be empty, also one the file gains.
+    let filled = [
+        "number",
+        "title",
+        "opened_at",
+        "customer",
+        "topic",
+        "priority",
+        "origin",
+        "asset",
+        "state",
+        "replies",
+        "reopened",
+        "priority_changed",
+        "assignee",
     ];
     for name in ["marco", "dora", "lena", "nina"] {
         let agent = team.agent(name).await;
@@ -527,7 +620,7 @@ async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
             for column in all.columns().split(';') {
                 let of_these = of_nina.column(column);
                 let every = all.column(column);
-                if empty.contains(&column) {
+                if !filled.contains(&column) {
                     assert!(every.iter().any(|cell| !cell.is_empty()), "{column}");
                     assert!(of_these.iter().all(String::is_empty), "{name} {column}");
                     continue;

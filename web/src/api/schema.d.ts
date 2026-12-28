@@ -2773,7 +2773,7 @@ export interface paths {
          *     A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
          *     deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
          *     of one from before the ticket moved to another customer the time the SLA gave is left out.
-         *     Filtered on an agent, those columns and `first_response_at` are empty, and the name of the file says so.
+         *     Filtered on an agent, those columns, `first_response_at` and `solution_at` are empty, and the name of the file says so.
          *     Only while figures per agent are on, and for an agent who may see those of others, a last column,
          *     `assignee`, names who each ticket is assigned to; never in the file of a report for the customer,
          *     which also leaves out the due instant of a deadline with no outcome yet, or that another customer's
@@ -6225,9 +6225,9 @@ export interface components {
             /** @description The period each figure is compared with. */
             period_before: components["schemas"]["StatisticsPeriod"];
             /**
-             * @description Whether the tab tells how long tickets take and the deadlines, those of the inbox included: not
-             *     while the figures are filtered on an agent, whoever reads them. Every figure of the two is then
-             *     null, which is neither none nor that the help desk has no SLA.
+             * @description Whether these filters let times and deadlines be told, the inbox time limit included, on the tabs
+             *     that have them: not while the figures are filtered on an agent, whoever reads them. Every figure
+             *     of theirs is then null, which is neither none nor that the help desk has no SLA.
              */
             times_told: boolean;
         };
@@ -6705,8 +6705,9 @@ export interface components {
          *     running or stopped. Every deadline counts, also when a ticket has several of a kind, under the
          *     customer, the topic and the priority its ticket has now.
          *
-         *     While `times_told` is false every figure of the deadlines is null, and only the tickets whose
-         *     priority changed and those reopened are told.
+         *     While `times_told` is false every figure of the deadlines and that of the inbox messages are null: the
+         *     figures told are the tickets whose priority changed and those reopened, beside the default SLA and the
+         *     share to respect, which are settings.
          */
         StatisticsSla: components["schemas"]["StatisticsCovered"] & {
             /**

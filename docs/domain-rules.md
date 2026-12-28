@@ -860,8 +860,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   from: the customers of the agent's customer access, and the assignee only for an agent who may
   see the figures of other agents while figures per agent are on.
 - An export filtered on an agent has the same columns, with those of times and deadlines empty, and so
-  the instant of the first response, which tells nothing but how long it took. When a ticket was opened
-  and solved stays, as what the volumes count. The name of the file says that it is without them.
+  the instants of the first response and of the solution, which beside that of the opening tell how long
+  they took. The ticket's state says whether it is resolved, and the name of the file that it is without
+  times and deadlines.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for the customer has only that customer's SLA, times and volumes, and no agent's name,
   whatever is turned on. It is made, on paper and as a file, from the page filtered on that customer,
