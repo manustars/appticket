@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::slas::SlaRefused;
+use crate::solution::SolutionRefused;
 use crate::waiting::WaitingRefused;
 
 #[derive(Debug)]
@@ -23,6 +24,8 @@ pub enum Error {
     AddressOutsideDomains,
     /// The ticket is not put in Waiting as asked: a rule as `Rule`, with a code in the API.
     Waiting(WaitingRefused),
+    /// The ticket is not resolved or closed as asked: a rule as `Rule`, with a code in the API.
+    Solution(SolutionRefused),
     /// The SLA, the installation's settings that go with the SLAs or a customer's own values do not
     /// change as asked: a rule as `Rule`, with a code in the API.
     Sla(SlaRefused),
@@ -73,6 +76,7 @@ impl fmt::Display for Error {
                  customer's mail domains",
             ),
             Error::Waiting(why) => write!(f, "{why}"),
+            Error::Solution(why) => write!(f, "{why}"),
             Error::Sla(why) => write!(f, "{why}"),
             Error::SessionEnded => f.write_str("the session has ended"),
             Error::Internal(error) => write!(f, "{error:#}"),

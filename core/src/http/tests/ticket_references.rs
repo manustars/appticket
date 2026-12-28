@@ -47,14 +47,7 @@ async fn an_addon_opens_one_ticket_per_reference_through_the_api(db: PgPool) {
         "The add-on reader lacks the scope tickets:write."
     );
     let n = open(&watchtower, disk, StatusCode::CREATED).await;
-    let (status, json) = api
-        .call(
-            "PUT",
-            &format!("/api/tickets/{n}/state"),
-            Some(json!({"state": "closed"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    api.moves(n, "closed").await;
     let before = api.get(&format!("/api/tickets/{n}")).await;
 
     let other = json!({"customer_id": harbor, "title": "Something else", "priority": "urgent",

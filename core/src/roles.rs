@@ -146,6 +146,11 @@ pub struct Grant {
     pub permissions: Vec<Permission>,
 }
 
+/// The refusal of what `permission` allows, to an agent whose role does not have it.
+pub(crate) fn not_allowed(permission: Permission) -> Error {
+    Error::Forbidden(format!("your role does not allow {}", permission.doing()))
+}
+
 impl Grant {
     /// The command line, run by whoever runs the server: it may do everything.
     pub fn command_line() -> Grant {
@@ -171,10 +176,7 @@ impl Grant {
         if self.has(permission) {
             Ok(())
         } else {
-            Err(Error::Forbidden(format!(
-                "your role does not allow {}",
-                permission.doing()
-            )))
+            Err(not_allowed(permission))
         }
     }
 

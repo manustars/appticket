@@ -37,14 +37,7 @@ async fn desk(db: &PgPool) -> Desk {
     let otto = testing::requester(db, oakmont, "otto@oakmont.test").await;
     let closed = testing::ticket(db, brightfield, Some(ada), PRINTER_JAMS).await;
     let agent = Client::new(db).await;
-    let (status, answer) = agent
-        .call(
-            "PUT",
-            &format!("/api/tickets/{closed}/state"),
-            Some(json!({"state": "closed"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    agent.moves(closed, "closed").await;
     Desk {
         agent,
         brightfield,

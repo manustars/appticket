@@ -55,14 +55,7 @@ async fn open(agent: &Client, customer: Uuid, title: &str, assets: &[Uuid]) -> i
 
 /// Moves the ticket to `state` as `agent`.
 async fn set_state(agent: &Client, number: i64, state: &str) {
-    let (status, json) = agent
-        .call(
-            "PUT",
-            &format!("/api/tickets/{number}/state"),
-            Some(super::state_change(state)),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    agent.moves(number, state).await;
 }
 
 async fn asset_tickets(db: &PgPool) -> AssetTickets {

@@ -28,6 +28,9 @@ const refusals: Partial<Record<NonNullable<Refused['code']>, Key>> = {
   agreed_date_past: 'error.agreedDatePast',
   // A message can reopen the ticket while its waiting reason is being changed.
   ticket_not_waiting: 'error.ticketNotWaiting',
+  // The ticket can change between what the bench offers and what is asked for.
+  solution_missing: 'error.solutionMissing',
+  ticket_not_resolved: 'error.ticketNotResolved',
   // Any screen that registers an address can be refused so: the customer's and the requester's
   // pages, a new ticket and the inbox.
   address_outside_domains: 'error.addressOutsideDomains',

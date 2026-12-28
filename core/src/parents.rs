@@ -1,10 +1,11 @@
 //! Parent and child tickets: one failure that affects several customers is tracked by a parent
 //! ticket of the help desk's own organization, and each customer's ticket about it is a child.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -12,9 +13,9 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
-use crate::ticket_history::{Changer, instant_on};
+use crate::solution::Written;
+use crate::ticket_history::instant_on;
 use crate::tickets::{self, TicketState};
-use crate::waiting::NewState;
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct RelatedTicket {
@@ -283,8 +284,12 @@ pub(crate) const RESOLVE_CHILDREN: &str = "resolve the children of a parent tick
 /// and to the key requesters of each child's customer. Each person gets one message of their own:
 /// a requester on the first of their children where their address is known, at the address a reply
 /// there goes to; a key requester who is not one of those requesters on a child of their customer,
-/// one without a requester first, at their contact address. A child with neither, or whose
-/// departed requester has no address left, is only resolved. The parent itself is not changed.
+/// one without a requester first, at their contact address. The parent itself is not changed.
+///
+/// `body` is the solution of every child. One whose requester is written to on another child keeps it
+/// as a reply too, not sent again; one with nobody to reply to, without a requester or whose departed
+/// requester has no address left, keeps it as an internal note, also when key requesters are written
+/// to there.
 pub async fn resolve_children(
     db: &PgPool,
     clock: &Clock,
@@ -318,6 +323,8 @@ pub async fn resolve_children(
     // Who is written to, and on which child.
     let mut written: HashSet<Uuid> = HashSet::new();
     let mut messages: Vec<(Uuid, String)> = Vec::new();
+    // The child each requester is written to on, and at which address.
+    let mut reached: HashMap<Uuid, (Uuid, String)> = HashMap::new();
     // A reply goes where its requester last wrote from on the child, else where an agent's last
     // reply there went. A requester with several addresses and neither on all their children needs
     // an agent to pick one: refuse before changing anything.
@@ -339,6 +346,7 @@ pub async fn resolve_children(
             Ok(to) => {
                 written.insert(requester);
                 undecided.remove(&requester);
+                reached.insert(requester, (child.id, to.clone()));
                 messages.push((child.id, to));
             }
             Err(_) => undecided.entry(requester).or_default().push(child.number),
@@ -369,30 +377,50 @@ pub async fn resolve_children(
         }
     }
 
-    // The children written on, in order, each with its recipients.
-    let mut on_child: Vec<(Uuid, Vec<String>)> = Vec::new();
-    for (ticket, to) in &messages {
-        match on_child.iter_mut().find(|(t, _)| t == ticket) {
-            Some((_, recipients)) => recipients.push(to.clone()),
-            None => on_child.push((*ticket, vec![to.clone()])),
-        }
-    }
     let reply = tickets::Reply {
         author,
         body,
         then: TicketState::Resolved,
+        works: true,
     };
-    for (ticket, recipients) in &on_child {
-        let at = instant_on(&mut tx, *ticket, clock).await?;
-        tickets::send(&mut tx, sender, *ticket, &reply, recipients, at).await?;
-    }
-    // The children written on are resolved already; the others now.
+    // The message that went to each requester, which their other children keep the reply by.
+    let mut sent: HashMap<Uuid, Uuid> = HashMap::new();
+    let mut elsewhere: Vec<(&Child, &str, OffsetDateTime)> = Vec::new();
     for child in &children {
-        if !on_child.iter().any(|(ticket, _)| *ticket == child.id) {
-            let (to, by) = (NewState::Resolved, Changer::Agent(author));
-            let at = instant_on(&mut tx, child.id, clock).await?;
-            tickets::change_state(&mut tx, child.id, to, by, at).await?;
+        let at = instant_on(&mut tx, child.id, clock).await?;
+        let recipients: Vec<String> = messages
+            .iter()
+            .filter(|(on, _)| *on == child.id)
+            .map(|(_, to)| to.clone())
+            .collect();
+        let requester = child.requester_id.and_then(|r| Some((r, reached.get(&r)?)));
+        if recipients.is_empty() {
+            let written = match requester {
+                Some(_) => Written::Reply,
+                None => Written::Note,
+            };
+            tickets::settle(&mut tx, child.id, &reply, written, at).await?;
+        } else {
+            let queued = tickets::send(&mut tx, sender, child.id, &reply, &recipients, at).await?;
+            // The requester is the first written to on the child they are written to on.
+            if let Some((requester, (on, _))) = requester
+                && *on == child.id
+            {
+                sent.insert(requester, queued[0]);
+            }
         }
+        if let Some((_, (on, to))) = requester
+            && *on != child.id
+        {
+            elsewhere.push((child, to, at));
+        }
+    }
+    for (child, to, at) in elsewhere {
+        let sent_with = child
+            .requester_id
+            .and_then(|requester| sent.get(&requester))
+            .expect("the message to the requester");
+        tickets::keep_sent_elsewhere(&mut tx, sender, child.id, &reply, to, *sent_with, at).await?;
     }
     tx.commit().await?;
     Ok(ResolvedChildren {
@@ -566,6 +594,7 @@ mod tests {
             {
                 if let tickets::TimelineEntry::Message(m) = entry
                     && m.direction == tickets::Direction::Outbound
+                    && m.sent_on_ticket.is_none()
                 {
                     sent.push((child, m.to_address.unwrap()));
                 }
@@ -721,6 +750,7 @@ mod tests {
                 author: agent,
                 body: "Which address?",
                 then: TicketState::Waiting,
+                works: true,
             },
             Some("ivo@harbor.test"),
         )

@@ -115,10 +115,14 @@ impl Desk {
     /// The Administrator replies on ticket `number`, which goes to the state `then`.
     pub(super) async fn replies(&self, number: i64, then: &str) {
         let uri = format!("/api/tickets/{number}/replies");
-        let reply = json!({"body": "Restart it.", "then": then});
+        let closes = then == "closed";
+        let reply = json!({"body": "Restart it.", "then": if closes { "open" } else { then }});
         self.admin
             .does("POST", &uri, reply, StatusCode::ACCEPTED)
             .await;
+        if closes {
+            self.admin.moves_as_before(number, then).await;
+        }
     }
 
     /// The Administrator gives ticket `number` the priority `priority`.
@@ -647,7 +651,7 @@ async fn a_missed_deadline_stays_missed(db: PgPool) {
         let uri = format!("/api/tickets/{number}/customer");
         let to = json!({"customer_id": oakmont, "requester": "remove"});
         desk.admin.does("PUT", &uri, to, StatusCode::OK).await;
-        desk.admin.moves(number, "closed").await;
+        desk.admin.moves_as_before(number, "closed").await;
     }
     desk.all_stand(&[resolved, not_yet], &missed).await;
 
@@ -675,10 +679,10 @@ async fn a_ticket_closed_without_being_resolved_is_judged_as_it_was_closed(db: P
     let in_time = desk.opens(desk.brightfield).await;
     let late = desk.opens(desk.brightfield).await;
     desk.at(DUE);
-    desk.admin.moves(in_time, "closed").await;
+    desk.admin.moves_as_before(in_time, "closed").await;
     assert_eq!(desk.stands(in_time).await, "Standard 1");
     desk.at(LATE);
-    desk.admin.moves(late, "closed").await;
+    desk.admin.moves_as_before(late, "closed").await;
     for instant in [LATE, "2026-06-01T09:00:00Z"] {
         desk.at(instant);
         assert_eq!(desk.stands(in_time).await, "Standard 1");
@@ -1015,7 +1019,7 @@ async fn the_first_response_time_never_stops(db: PgPool) {
     let mut tickets = Vec::new();
     for state in ["waiting", "resolved", "waiting"] {
         let number = desk.ada_writes().await;
-        desk.admin.moves(number, state).await;
+        desk.admin.moves_as_before(number, state).await;
         tickets.push(number);
     }
     for (instant, state) in [
@@ -1134,7 +1138,7 @@ async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
         "Standard 1: first_response by 2026-03-02T11:00:00Z running, solution stopped",
         "another priority and a wait"
     );
-    admin.moves(number, "resolved").await;
+    admin.moves_as_before(number, "resolved").await;
     assert_eq!(
         desk.stands(number).await,
         "Standard 1: first_response by 2026-03-02T11:00:00Z running, solution met"
@@ -1159,10 +1163,9 @@ async fn nothing_but_a_reply_ends_the_first_response(db: PgPool) {
 }
 
 /// The message an agent sends as they resolve the children of a parent is a reply on each child it
-/// is written on. A child resolved without one, its requester written to on another, got no reply:
-/// its first response time runs on.
+/// is written on, and on a child whose requester was written to on another too.
 #[sqlx::test]
-async fn resolving_the_children_replies_on_those_it_writes_on(db: PgPool) {
+async fn resolving_the_children_replies_on_each(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
     testing::requester(&db, desk.brightfield, ADA).await;
     make(&desk.admin, "Standard", office_hours()).await;
@@ -1174,10 +1177,10 @@ async fn resolving_the_children_replies_on_those_it_writes_on(db: PgPool) {
     let uri = format!("/api/tickets/{parent}/resolve-children");
     let body = json!({"body": "It works again."});
     desk.admin.does("POST", &uri, body, StatusCode::OK).await;
-    for (number, first) in [(written_on, "met"), (other, "running")] {
+    for number in [written_on, other] {
         assert_eq!(
             desk.stands(number).await,
-            format!("Standard 1: first_response by {REPLY_DUE} {first}, solution by {DUE} met")
+            format!("Standard 1: first_response by {REPLY_DUE} met, solution by {DUE} met")
         );
     }
 }
@@ -1194,15 +1197,15 @@ async fn a_ticket_closed_without_a_reply_is_judged_as_it_was_closed(db: PgPool) 
     let resolved = desk.ada_writes().await;
     let resolved_late = desk.ada_writes().await;
     for number in [resolved, resolved_late] {
-        desk.admin.moves(number, "resolved").await;
+        desk.admin.moves_as_before(number, "resolved").await;
     }
     desk.at(REPLY_DUE);
     for number in [in_time, resolved] {
-        desk.admin.moves(number, "closed").await;
+        desk.admin.moves_as_before(number, "closed").await;
     }
     desk.at(REPLY_LATE);
     for number in [late, resolved_late] {
-        desk.admin.moves(number, "closed").await;
+        desk.admin.moves_as_before(number, "closed").await;
     }
     for instant in [REPLY_LATE, "2026-06-01T09:00:00Z"] {
         desk.at(instant);
@@ -1298,7 +1301,7 @@ async fn the_nearest_deadline_is_the_one_due_first_of_those_not_ended(db: PgPool
         "missed, and not ended"
     );
     assert_eq!(desk.nearest(unanswered).await, first, "both missed");
-    desk.admin.moves(unanswered, "resolved").await;
+    desk.admin.moves_as_before(unanswered, "resolved").await;
     assert_eq!(
         desk.nearest(unanswered).await,
         first,
@@ -1502,7 +1505,7 @@ async fn a_reopened_ticket_is_judged_at_its_last_solution(db: PgPool) {
     desk.all_stand(&[after, closed], "by 2026-03-10T09:00:00Z running")
         .await;
     // Closed without another solution, it counts as neither met nor missed.
-    desk.admin.moves(closed, "closed").await;
+    desk.admin.moves_as_before(closed, "closed").await;
     desk.at("2026-03-10T09:00:01Z");
     desk.admin.moves(after, "resolved").await;
     desk.all_stand(&[after], "by 2026-03-10T09:00:00Z missed")
@@ -1636,8 +1639,8 @@ async fn closing_a_waiting_ticket_ends_its_deadline(db: PgPool) {
     for state in ["waiting", "closed"] {
         desk.at("2026-06-01T09:00:00Z");
         if state == "closed" {
-            desk.admin.moves(in_time, "closed").await;
-            desk.admin.moves(late, "closed").await;
+            desk.admin.moves_as_before(in_time, "closed").await;
+            desk.admin.moves_as_before(late, "closed").await;
             assert_eq!(desk.stands(in_time).await, "Standard 1");
         }
         desk.all_stand(&[late], &format!("by {DUE} missed")).await;
@@ -2137,7 +2140,7 @@ async fn a_change_to_a_priority_without_a_time_leaves_no_deadline(db: PgPool) {
     desk.replies(replied, "waiting").await;
     for number in [replied, not_replied] {
         for state in ["open", "resolved", "open"] {
-            desk.admin.moves(number, state).await;
+            desk.admin.moves_as_before(number, state).await;
         }
     }
     assert_eq!(desk.stands(replied).await, "Standard 1");
@@ -2225,7 +2228,7 @@ async fn a_priority_changed_while_resolved_counts_once_the_ticket_is_reopened(db
     let all = [reopened, waits, closed, no_time];
     desk.at("2026-03-02T10:00:00Z");
     for number in all.into_iter().chain([from_mail]) {
-        desk.admin.moves(number, "resolved").await;
+        desk.admin.moves_as_before(number, "resolved").await;
     }
     desk.at("2026-03-02T11:00:00Z");
     for number in [reopened, waits, closed, from_mail] {

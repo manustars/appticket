@@ -1359,6 +1359,7 @@ mod tests {
                 author: agent,
                 body: "Hi.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -1388,7 +1389,8 @@ mod tests {
                 &tickets::Reply {
                     author: agent,
                     body: "Hi.",
-                    then: TicketState::Waiting
+                    then: TicketState::Waiting,
+                    works: true,
                 },
                 None
             )

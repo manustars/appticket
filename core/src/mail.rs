@@ -833,6 +833,7 @@ mod tests {
                 author: agent,
                 body: "Restart it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -870,6 +871,7 @@ mod tests {
                 author: agent,
                 body: "The backup failed overnight; we are on it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )

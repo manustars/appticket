@@ -149,7 +149,7 @@ async fn an_agent_resolving_or_closing_the_ticket_acknowledges_the_problem_and_c
         })
         .await
         .unwrap();
-    core.set_state(own.number, "resolved").await;
+    core.resolve(own.number).await;
     // Nor does one whose problem Zabbix no longer has, such as one its housekeeper removed.
     let gone = core
         .addon()
@@ -159,12 +159,12 @@ async fn an_agent_resolving_or_closing_the_ticket_acknowledges_the_problem_and_c
         })
         .await
         .unwrap();
-    core.set_state(gone.number, "resolved").await;
+    core.resolve(gone.number).await;
 
-    core.set_state(closable.2, "resolved").await;
-    core.set_state(fixed.2, "closed").await;
-    core.set_state(kept.2, "resolved").await;
-    core.set_state(recovered.2, "closed").await;
+    core.resolve(closable.2).await;
+    core.resolve(fixed.2).await;
+    core.resolve(kept.2).await;
+    core.close(recovered.2).await;
     core.wait_for_deliveries().await;
 
     let admin = "Admin".to_owned();
@@ -195,7 +195,7 @@ async fn an_agent_resolving_or_closing_the_ticket_acknowledges_the_problem_and_c
             admin.clone(),
             ACKNOWLEDGED,
             format!(
-                "Ticket {} was closed in the help desk by {AGENT}; the problem stays open in \
+                "Ticket {} was resolved in the help desk by {AGENT}; the problem stays open in \
                  Zabbix, since its trigger does not allow closing it by hand.",
                 fixed.2
             )
@@ -361,7 +361,7 @@ async fn a_problem_zabbix_refuses_to_close_is_acknowledged_with_its_reason() {
         .unwrap_or_else(|| panic!("no ticket in {answer}"))
         .parse()
         .unwrap();
-    core.set_state(number, "resolved").await;
+    core.resolve(number).await;
     core.wait_for_deliveries().await;
 
     let made = said(&zabbix, &event).await;
@@ -567,7 +567,7 @@ async fn the_event_menu_opens_the_ticket_and_the_add_on_s_own_acknowledgement_an
 
     // The agent resolves it: the add-on acknowledges and closes the problem, and Zabbix sends
     // that update and the recovery to the add-on, which add no note and resolve nothing again.
-    core.set_state(number, "resolved").await;
+    core.resolve(number).await;
     core.wait_for_deliveries().await;
     assert_eq!(
         said(&zabbix, &event).await,

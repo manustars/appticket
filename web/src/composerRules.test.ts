@@ -1,6 +1,6 @@
 // When the composer sends and when it does not.
 import { describe, expect, it } from 'vitest'
-import { canSend, composerMode, isSendKey } from './composerRules'
+import { canSend, composerMode, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve } from './composerRules'
 
 const ctrlEnter = { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
 
@@ -40,7 +40,7 @@ describe('a text to send', () => {
 })
 
 describe('what the composer writes', () => {
-  const ticket = { requester: { id: 'r1' }, key_requesters: [], state: 'open' } as unknown as Parameters<typeof composerMode>[0]
+  const ticket = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open' } as unknown as Parameters<typeof composerMode>[0]
   const all = { reply: true, note: true }
   it('is a reply until the agent picks a note', () => {
     expect(composerMode(ticket, null, all)).toBe('reply')
@@ -51,5 +51,56 @@ describe('what the composer writes', () => {
     expect(composerMode(ticket, 'reply', { reply: false, note: true })).toBe('note')
     expect(composerMode({ ...ticket, state: 'closed' }, 'reply', all)).toBe('note')
     expect(composerMode({ ...ticket, requester: null }, 'reply', all)).toBe('note')
+  })
+})
+
+describe('the solution a ticket is resolved with', () => {
+  type Ticket = Parameters<typeof composerMode>[0]
+  const all = { reply: true, note: true }
+  const adas = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open' } as unknown as Ticket
+  const nobodys: Ticket = { ...adas, requester: null }
+  const departed = { ...adas, requester: { id: 'r1', addresses: [] } } as unknown as Ticket
+  const ofKeys = { ...nobodys, key_requesters: [{ contact_address: 'ivo@example.com' }] } as unknown as Ticket
+
+  it('is a reply to the requester, and a note where there is nobody to reply to', () => {
+    expect([adas, nobodys, departed, ofKeys].map(solutionMode)).toEqual(['reply', 'note', 'note', 'note'])
+    expect(replyPossible(departed, all)).toBe(false)
+  })
+
+  it('is refused to who may not work tickets, or not write it, saying which', () => {
+    expect(whyNotResolve(adas, true, all)).toBeNull()
+    expect(whyNotResolve(adas, false, { reply: true, note: false })).toBe('work')
+    expect(whyNotResolve(adas, true, { reply: false, note: true })).toBe('reply')
+    expect(whyNotResolve(nobodys, true, { reply: false, note: true })).toBeNull()
+    expect(whyNotResolve(nobodys, true, { reply: true, note: false })).toBe('parentNote')
+    expect(whyNotResolve({ ...adas, state: 'resolved' }, false, all), 'nothing left to resolve').toBeNull()
+  })
+
+  it('is offered with a reply, and with a note only where the note is one; closing is not', () => {
+    expect(thenStates(adas, 'reply', true)).toEqual(['open', 'waiting', 'resolved'])
+    expect(thenStates(adas, 'reply', false)).toEqual(['open', 'waiting'])
+    expect(thenStates({ ...adas, state: 'resolved' }, 'reply', false), 'it stays resolved').toContain('resolved')
+    expect(thenStates(adas, 'note', true)).toEqual([null])
+    expect(thenStates(nobodys, 'note', true)).toEqual([null, 'resolved'])
+    expect(thenStates(nobodys, 'note', false)).toEqual([null])
+    expect(thenStates({ ...nobodys, state: 'resolved' }, 'note', true)).toEqual([null])
+    expect(thenStates(ofKeys, 'reply', true)).toContain('resolved')
+  })
+
+  it('stays chosen where it is offered; else a reply leaves the ticket waiting, and a note as it is', () => {
+    expect(thenOf('resolved', ['open', 'waiting', 'resolved'])).toBe('resolved')
+    expect(thenOf('resolved', ['open', 'waiting'])).toBe('waiting')
+    expect(thenOf('resolved', [null])).toBeNull()
+    expect(thenOf(null, ['open', 'waiting', 'resolved'])).toBe('waiting')
+    expect(thenOf(null, [null, 'resolved'])).toBeNull()
+  })
+
+  it('is asked for in the words of who gets it, until the ticket is resolved', () => {
+    expect(solutionNotice(adas, 'reply', 'resolved')).toBe('reply')
+    expect(solutionNotice(adas, 'note', 'resolved')).toBe('notInNote')
+    expect(solutionNotice(nobodys, 'note', 'resolved')).toBe('note')
+    expect(solutionNotice(ofKeys, 'reply', 'resolved')).toBe('keyRequesters')
+    expect(solutionNotice(adas, 'reply', 'waiting')).toBeNull()
+    expect(solutionNotice({ ...adas, state: 'resolved' }, 'reply', 'resolved')).toBeNull()
   })
 })

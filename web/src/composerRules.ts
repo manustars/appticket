@@ -1,6 +1,6 @@
 // What the open ticket's composer writes, where a reply goes, and when it sends, apart from how it
 // is drawn (Composer.tsx).
-import type { DraftMode, TicketDetail } from './api/client'
+import type { DraftMode, TicketDetail, TicketState } from './api/client'
 
 /** What the agent's role lets them write: replies to requesters, internal notes. */
 export interface MayWrite {
@@ -8,12 +8,62 @@ export interface MayWrite {
   note: boolean
 }
 
+/** Whether the ticket has a requester to reply to: one who departed can be left with no address. */
+const requesterReachable = ({ requester }: Pick<TicketDetail, 'requester'>) => Boolean(requester) && requester!.addresses.length > 0
+
 /**
- * Whether a reply can be written: the ticket has a requester, or its customer key requesters, who
- * get the replies on its tickets without one; it is not closed; and the role allows it.
+ * Whether a reply can be written: the ticket has a requester to reply to, or none while its customer
+ * has key requesters, who get the replies on its tickets without one; it is not closed; and the role
+ * allows it.
  */
 export const replyPossible = (ticket: TicketDetail, mayWrite: MayWrite) =>
-  mayWrite.reply && (Boolean(ticket.requester) || (ticket.key_requesters ?? []).length > 0) && ticket.state !== 'closed'
+  mayWrite.reply && ticket.state !== 'closed'
+  && (ticket.requester ? requesterReachable(ticket) : (ticket.key_requesters ?? []).length > 0)
+
+/** Whether the ticket is still to be resolved. */
+const unresolved = ({ state }: Pick<TicketDetail, 'state'>) => state === 'open' || state === 'waiting'
+
+/**
+ * How the solution a ticket is resolved with is written, as the core asks for it: a reply to its
+ * requester, or an internal note where there is nobody to reply to.
+ */
+export const solutionMode = (ticket: Pick<TicketDetail, 'requester'>): DraftMode => (requesterReachable(ticket) ? 'reply' : 'note')
+
+/**
+ * What keeps the agent from resolving the ticket: the permission to work tickets, the one to reply, or
+ * notes on a parent, which are for who has access to all customers. Null when nothing does.
+ */
+export type CannotResolve = 'work' | 'reply' | 'parentNote'
+export function whyNotResolve(ticket: TicketDetail, works: boolean, mayWrite: MayWrite): CannotResolve | null {
+  if (!unresolved(ticket)) return null
+  if (!works) return 'work'
+  if (solutionMode(ticket) === 'reply') return mayWrite.reply ? null : 'reply'
+  return mayWrite.note ? null : 'parentNote'
+}
+
+/**
+ * The states what is written can send the ticket to. Closed is left out on purpose: closing is final
+ * and goes through the state control and its confirmation. A note leaves the ticket as it is, but for
+ * the one that is its solution: null is that it does.
+ */
+export function thenStates(ticket: TicketDetail, mode: DraftMode, mayResolve: boolean): (TicketState | null)[] {
+  if (mode === 'reply') return mayResolve || ticket.state === 'resolved' ? ['open', 'waiting', 'resolved'] : ['open', 'waiting']
+  return mayResolve && unresolved(ticket) && solutionMode(ticket) === 'note' ? [null, 'resolved'] : [null]
+}
+
+/** The state chosen when it is one of `offered`, else the one there is until the agent chooses. */
+export const thenOf = (chosen: TicketState | null, offered: readonly (TicketState | null)[]): TicketState | null =>
+  (offered.includes(chosen) ? chosen : offered.includes(null) ? null : 'waiting')
+
+/**
+ * What the composer says while the ticket is to be resolved: that the solution is needed, and who gets
+ * it; or, in a note on a ticket whose requester can be replied to, that the note is not one.
+ */
+export function solutionNotice(ticket: TicketDetail, mode: DraftMode, chosen: TicketState | null): 'reply' | 'keyRequesters' | 'note' | 'notInNote' | null {
+  if (chosen !== 'resolved' || !unresolved(ticket)) return null
+  if (solutionMode(ticket) === 'reply') return mode === 'reply' ? 'reply' : 'notInNote'
+  return mode === 'reply' ? 'keyRequesters' : 'note'
+}
 
 /** What the composer writes: the agent's pick when both are possible, else the one that is. */
 export function composerMode(ticket: TicketDetail, picked: DraftMode | null, mayWrite: MayWrite): DraftMode {

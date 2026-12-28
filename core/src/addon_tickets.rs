@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::clock::Clock;
 use crate::error::{Error, Result, rule};
+use crate::solution::Written;
 use crate::ticket_history::Changer;
 use crate::tickets::{NoteAuthor, Opener, Opening, Priority, TicketState};
 use crate::waiting::NewState;
@@ -201,7 +202,7 @@ pub async fn add_note(
     number: i64,
     body: &str,
 ) -> Result<Uuid> {
-    crate::tickets::write_note(db, clock, number, NoteAuthor::Addon(addon), body).await
+    crate::tickets::write_note(db, clock, number, NoteAuthor::Addon(addon), body, false).await
 }
 
 /// Resolves a ticket `addon` opened, open or waiting, with `ticket.state_changed` naming the
@@ -231,7 +232,7 @@ pub async fn resolve(db: &PgPool, clock: &Clock, addon: Uuid, number: i64) -> Re
     }
     let (to, by) = (NewState::Resolved, Changer::Addon(addon));
     let at = crate::ticket_history::instant_on(&mut tx, ticket, clock).await?;
-    crate::tickets::change_state(&mut tx, ticket, to, by, at).await?;
+    crate::tickets::change_state(&mut tx, ticket, to, by, Written::Nothing, at).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -563,6 +564,7 @@ mod tests {
                 author: marco,
                 body: "Last night's backup failed; we are rerunning it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -895,6 +897,7 @@ mod tests {
                 author: marco,
                 body: "We are renewing it.",
                 then: TicketState::Open,
+                works: true,
             },
             None,
         )

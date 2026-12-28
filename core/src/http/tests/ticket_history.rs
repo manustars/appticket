@@ -160,7 +160,8 @@ async fn every_change_of_state_is_in_the_history(db: PgPool) {
     replies(&agent, number, Some("open")).await;
     e_mail(&db, ADA, "Ada Fenwright", "Re: Printer jams", Some(&first)).await;
     agent.moves(number, "closed").await;
-    expected.push((state("open", "closed"), marco()));
+    expected.push((state("open", "resolved"), marco()));
+    expected.push((state("resolved", "closed"), marco()));
     let uri = format!("/api/tickets/{number}/state");
     let reopen = json!({"state": "open"});
     agent.does("PUT", &uri, reopen, StatusCode::CONFLICT).await;
@@ -262,7 +263,7 @@ async fn every_change_of_priority_is_in_the_history(db: PgPool) {
     ];
     assert_eq!(told(&history(&agent, number).await), expected);
 
-    agent.moves(number, "closed").await;
+    agent.moves_as_before(number, "closed").await;
     let high = json!({"priority": "high"});
     agent.does("PUT", &uri, high, StatusCode::CONFLICT).await;
     assert_eq!(told(&history(&agent, number).await)[1..], expected);
@@ -280,7 +281,7 @@ async fn every_move_is_in_the_history(db: PgPool) {
     let closed = testing::ticket(&db, bright.0, Some(ada), "<1@brightfield.test>").await;
     let open = testing::ticket(&db, bright.0, Some(ada), "<2@brightfield.test>").await;
     let alone = testing::ticket(&db, bright.0, Some(ada), "<3@brightfield.test>").await;
-    agent.moves(closed, "closed").await;
+    agent.moves_as_before(closed, "closed").await;
     let marco = || by(&agent, "marco");
     let move_ticket = async |number: i64, to: Uuid, requester: &str, answer: StatusCode| {
         let uri = format!("/api/tickets/{number}/customer");

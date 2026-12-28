@@ -190,7 +190,7 @@ async fn a_ticket_waits_for_one_of_three_reasons(db: PgPool) {
 
     for left in ["open", "resolved", "closed"] {
         desk.waits_until("2026-12-14").await;
-        desk.asks(json!({"state": left}), DONE).await;
+        desk.admin.moves_as_before(desk.number, left).await;
         assert_eq!(desk.stands().await, (json!(left), Value::Null, Value::Null));
         let last = &desk.history().await[0];
         assert_eq!(last, &state("waiting", left, Value::Null, Value::Null));
@@ -383,7 +383,7 @@ async fn what_a_waiting_ticket_waits_for_can_be_changed(db: PgPool) {
     assert_eq!(desk.ticket().await["turn_since"], since);
     assert_eq!(testing::state_changes(&desk.db).await, told);
 
-    desk.asks(json!({"state": "closed"}), DONE).await;
+    desk.admin.moves(desk.number, "closed").await;
     let answer = desk.asks(waiting("customer", Value::Null), REFUSED).await;
     assert_eq!(
         answer["error"],
@@ -417,7 +417,7 @@ async fn a_reopened_ticket_is_not_put_back_in_waiting_by_a_change_of_reason(db: 
             // Said without that, it puts the ticket in Waiting, as ever.
             desk.waits_for("customer").await;
             assert_eq!(desk.stands().await, waits("customer", Value::Null));
-            desk.asks(json!({"state": left}), DONE).await;
+            desk.admin.moves_as_before(desk.number, left).await;
         }
         let told = testing::state_changes(&desk.db).await;
         let (before, history) = (desk.ticket().await, desk.history().await);

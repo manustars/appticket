@@ -107,13 +107,18 @@ export function DeadlineLine({ ticket, now }: { ticket: TicketDetail; now: numbe
   )
 }
 
+/** How long a pause ends a word typed on a select, in ms. */
+const wordPause = 500
+
 /**
  * The ticket's state, priority, assignee and topic as compact selects, each showing what the ticket
  * has: a change refused leaves it so. Waiting, chosen, asks what the ticket waits for before
- * anything changes; a waiting ticket says it beside its state, where a press asks it again. Only what
- * the agent's role allows can be changed, and nothing on a closed ticket.
+ * anything changes; a waiting ticket says it beside its state, where a press asks it again. Resolved,
+ * chosen, changes nothing either: it asks for the solution in the composer (`onResolve`). Closed is
+ * there on a resolved ticket only. Only what the agent's role allows can be changed, and nothing on a
+ * closed ticket.
  */
-export function TicketControls({ ticket, now, agents, busy, onChange, onUndoableChange, onSignedOut }: {
+export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange, onUndoableChange, onResolve, onSignedOut }: {
   ticket: TicketDetail
   /** The instant that says which day today is. */
   now: number
@@ -121,10 +126,14 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
   agents: AgentEntry[]
   /** While a change is on its way. */
   busy: boolean
+  /** Whether the agent can write the solution the ticket is resolved with. */
+  mayResolve: boolean
   /** Runs a change and reads the ticket again; resolves to whether the core took it. */
   onChange: (change: () => Promise<void>) => Promise<boolean>
   /** The same for a change of state or of assignee, which a toast then names and offers to undo. */
   onUndoableChange: (change: Change) => Promise<boolean>
+  /** Asks for the solution the ticket is resolved with. */
+  onResolve: () => void
   onSignedOut: () => void
 }) {
   const { t, locale } = useI18n()
@@ -168,6 +177,11 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
     const opener = before === 'change' ? reason.current : null
     ;(opener ?? controls.current?.querySelector('select'))?.focus()
   }, [asking])
+  // A state typed by its first letters is chosen at the first: the composer takes the keyboard once
+  // the typing stops, or the rest of the word would end in what is written to the requester.
+  const typing = useRef(false)
+  const askedForSolution = useRef<number>(undefined)
+  useEffect(() => () => window.clearTimeout(askedForSolution.current), [number])
   const reasonInWords = waitingWords(ticket, { t, locale })
 
   /** Asks what the ticket is to wait for in place of what it waits for now. */
@@ -187,18 +201,28 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
   }
 
   function changeState(state: TicketState) {
+    window.clearTimeout(askedForSolution.current)
     setAsking(state === 'waiting' ? 'put' : null)
     if (state === 'waiting') return
+    if (state === 'resolved') {
+      if (typing.current) askedForSolution.current = window.setTimeout(onResolve, wordPause)
+      else onResolve()
+      return
+    }
     if (state === 'closed' && !window.confirm(t('ticket.confirmClose', { number }))) return
     void onUndoableChange({ state: { state } })
   }
 
   return (
     <>
-      <div className="ticket-controls" role="group" aria-label={t('ticket.controls')} ref={controls}>
+      <div className="ticket-controls" role="group" aria-label={t('ticket.controls')} ref={controls}
+        onKeyDownCapture={(e) => { typing.current = e.key.length === 1 && e.key !== ' ' }}
+        onPointerDownCapture={() => { typing.current = false }}>
         <CompactSelect label={t('ticket.state')} value={ticket.state} disabled={closed || !canWork} busy={busy}
           onChange={(state) => changeState(state as TicketState)}>
-          {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
+          {states.filter((s) => s !== 'closed' || closed || ticket.state === 'resolved').map((s) => (
+            <option key={s} value={s} disabled={s === 'resolved' && !mayResolve}>{t(`state.${s}`)}</option>
+          ))}
         </CompactSelect>
         {reasonInWords !== null && (canWork ? (
           <button type="button" className="compact-select reason" ref={reason} aria-disabled={busy || undefined}

@@ -494,9 +494,12 @@ export function getTicketHistory(number: number, ownRefresh: OwnRefresh = false)
   return json('GET', `${ticketPath(number)}/history`, undefined, { ownRefresh, timeoutMs: ticketTimeoutMs })
 }
 
-/** A note is internal: it is never sent to anyone. */
-export async function addNote(number: number, body: string): Promise<void> {
-  const request: Schemas['NewNote'] = { body }
+/**
+ * A note is internal: it is never sent to anyone. With `resolve` it is the solution the ticket is
+ * resolved with, where there is nobody to reply to.
+ */
+export async function addNote(number: number, body: string, resolve: boolean): Promise<void> {
+  const request: Schemas['NewNote'] = { body, resolve }
   await call('POST', `${ticketPath(number)}/notes`, request)
 }
 

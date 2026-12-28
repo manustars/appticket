@@ -91,12 +91,6 @@ async fn desk(db: &PgPool) -> Desk {
         ),
         (
             "PUT",
-            format!("/api/tickets/{ada_closed}/state"),
-            json!({"state": "closed"}),
-            StatusCode::NO_CONTENT,
-        ),
-        (
-            "PUT",
             format!("/api/tickets/{announcing}/services/{mail}"),
             json!({}),
             StatusCode::NO_CONTENT,
@@ -111,6 +105,7 @@ async fn desk(db: &PgPool) -> Desk {
         let (status, answer) = agent.call(method, &uri, Some(body)).await;
         assert_eq!(status, expected, "{method} {uri}: {answer}");
     }
+    agent.moves_as_before(ada_closed, "closed").await;
     // The order of their last change: Ada's open ticket, then her child, last.
     for number in [ada_closed, ada_open, ada_child] {
         sqlx::query("UPDATE tickets SET updated_at = clock_timestamp() WHERE number = $1")

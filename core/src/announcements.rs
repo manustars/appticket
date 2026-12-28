@@ -645,6 +645,7 @@ mod tests {
                 author: agent,
                 body: "Which address?",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -661,6 +662,7 @@ mod tests {
                 author: agent,
                 body: "We are on it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             Some("sara@northgate.test"),
         )
@@ -755,6 +757,7 @@ mod tests {
                 author: agent,
                 body: "Brightfield is affected too.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )

@@ -58,6 +58,7 @@ mod sentences;
 mod sign_in_limits;
 mod sites;
 mod slas;
+mod solution;
 mod spreadsheet;
 mod statistics;
 mod supplied_assets;

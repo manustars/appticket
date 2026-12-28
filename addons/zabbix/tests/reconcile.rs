@@ -449,7 +449,7 @@ async fn more_tickets_than_the_limit_open_a_safety_ticket_and_the_problems_wait_
     // An agent resolves the safety ticket: the problems still active get their tickets, counted
     // under the limit again, and one more than it starts another wait with a safety ticket of
     // its own.
-    core.set_state(safety.number, "resolved").await;
+    core.resolve(safety.number).await;
     let round = restarted.reconcile().await.unwrap();
     assert_eq!((round.opened, round.held_back), (2, 1), "{round:?}");
     assert!(round.holding);
@@ -467,7 +467,8 @@ async fn more_tickets_than_the_limit_open_a_safety_ticket_and_the_problems_wait_
     assert_eq!(no_ticket.unwrap_err().status(), Some(404));
 
     // Closed, it lets the last one through, at the next problem of the webhook.
-    core.set_state(latest.number, "closed").await;
+    core.resolve(latest.number).await;
+    core.close(latest.number).await;
     let fifth = tagged(&common::post_event(&url, SECRET, common::problem_sent(&events[4])).await);
     assert_eq!(fifth, ticket_of(&core, &events[4]).await);
     assert!(!restarted.holding());
@@ -661,7 +662,7 @@ async fn a_recovery_the_webhook_received_is_not_handled_again_after_a_restart_an
         || async { alert_statuses(&zabbix, &received_recovery, &media_type).await == ["1"] },
     )
     .await;
-    core.set_state(received_ticket, "open").await;
+    core.reopen(received_ticket).await;
     let received_notes = core.addon_notes(received_ticket).await.len();
 
     // The webhook goes down; the second problem recovers, and Zabbix gives up sending it. Then

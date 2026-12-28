@@ -588,7 +588,7 @@ async fn mail_state(
     agent.grant.require(Permission::ViewMail)?;
     let (waiting, oldest_waiting_at): (i64, Option<OffsetDateTime>) = sqlx::query_as(
         "SELECT count(*), min(created_at) FROM messages
-         WHERE direction = 'outbound' AND sent_at IS NULL",
+         WHERE direction = 'outbound' AND sent_at IS NULL AND sent_with IS NULL",
     )
     .fetch_one(&state.db)
     .await?;

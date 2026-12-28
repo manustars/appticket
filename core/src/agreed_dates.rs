@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::clock::Clock;
 use crate::error::Result;
+use crate::solution::Written;
 use crate::ticket_history::{self, Changer};
 use crate::tickets::change_state;
 use crate::waiting::{NewState, WaitingReason};
@@ -182,7 +183,8 @@ async fn return_one(db: &PgPool, clock: &Clock, ticket: &Agreed) -> Result<bool>
     if !still_waits {
         return Ok(false);
     }
-    change_state(&mut tx, ticket.id, NewState::Open, Changer::Product, at).await?;
+    let (to, by) = (NewState::Open, Changer::Product);
+    change_state(&mut tx, ticket.id, to, by, Written::Nothing, at).await?;
     tx.commit().await?;
     Ok(true)
 }

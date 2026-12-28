@@ -14,9 +14,11 @@ use super::{ApiError, AppState, Problem, optional_id};
 use crate::asset_states;
 use crate::auth::SignedIn;
 use crate::catalog;
+use crate::error::Error;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::slas::{self, TicketSla};
+use crate::solution::SolutionRefused;
 use crate::ticket_deadlines::{self, Risk, TicketDeadline};
 use crate::ticket_history::{self, TicketChange};
 use crate::tickets::{
@@ -741,9 +743,16 @@ async fn get_history(
 #[derive(Deserialize, ToSchema)]
 pub struct NewNote {
     body: String,
+    /// Resolve the ticket with the note as its solution, both or neither: for a ticket with nobody to
+    /// reply to. One whose requester can be replied to is resolved with a reply.
+    #[serde(default)]
+    resolve: bool,
 }
 
-/// Adds an internal note, seen only by agents. On a parent ticket, which has children or sent
+/// Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is
+/// resolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no
+/// address left. On another the change is refused with the `code` `solution_missing`, and nothing is
+/// written. On a parent ticket, which has children or sent
 /// announcements, it needs access to all customers: notes there are about every customer the
 /// failure affects, and a limited agent does not see them.
 #[utoipa::path(post, path = "/api/tickets/{number}/notes", tag = "tickets",
@@ -764,15 +773,45 @@ async fn add_note(
             .require_all(tickets::NOTE_ON_A_PARENT)?;
     }
     agent.grant.require(Permission::WorkTickets)?;
-    tickets::add_note(&state.db, &state.clock, number, agent.id, &note.body).await?;
+    let AppState { db, clock, .. } = &state;
+    if note.resolve {
+        let resolved = tickets::resolve_with_note(db, clock, number, agent.id, &note.body).await;
+        if let Err(why) = resolved {
+            return Err(not_resolved(&state, &agent, number, why).await);
+        }
+    } else {
+        tickets::add_note(db, clock, number, agent.id, &note.body).await?;
+    }
     Ok(StatusCode::CREATED)
+}
+
+/// Why a ticket was not resolved, as `agent` reads it: one who could not write the solution reads
+/// that, and not that it is missing.
+async fn not_resolved(state: &AppState, agent: &SignedIn, number: i64, why: Error) -> ApiError {
+    let may_write = async {
+        match why {
+            Error::Solution(SolutionRefused::NoReply) => agent.grant.require(Permission::Reply),
+            Error::Solution(SolutionRefused::NoNote)
+                if crate::parents::is_parent(&state.db, number).await? =>
+            {
+                agent.customer_access.require_all(tickets::NOTE_ON_A_PARENT)
+            }
+            _ => Ok(()),
+        }
+    };
+    match may_write.await {
+        Err(not_allowed) => not_allowed.into(),
+        Ok(()) => why.into(),
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct NewReply {
     body: String,
     /// The state the ticket moves to; waiting when omitted. A reply that leaves the ticket waiting
-    /// gives it the reason `customer`, whatever it waited for before.
+    /// gives it the reason `customer`, whatever it waited for before. One that resolves the ticket is
+    /// its solution, and `closed` is only for a ticket already resolved: moving a ticket to either
+    /// needs the permission to work tickets too.
     #[serde(default)]
     then: Option<TicketState>,
     /// One of the requester's addresses, picked by the agent on a ticket the requester has not
@@ -786,6 +825,11 @@ pub struct NewReply {
 /// Queues a reply to the ticket's requester or, on a ticket without one, to each key requester of
 /// its customer at their contact address, in a message of their own; a ticket with neither cannot
 /// be replied to. It is sent by e-mail shortly after.
+///
+/// With `resolved` in `then` the reply is the solution the ticket is resolved with; an empty one is
+/// refused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as
+/// an internal note too. With `closed`, a ticket that is not resolved is refused with
+/// `ticket_not_resolved`, and the reply is not sent.
 #[utoipa::path(post, path = "/api/tickets/{number}/replies", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = NewReply,
@@ -813,6 +857,7 @@ async fn reply(
             author: agent.id,
             body: &reply.body,
             then: reply.then.unwrap_or(TicketState::Waiting),
+            works: agent.grant.has(Permission::WorkTickets),
         },
         reply.to.as_deref(),
     )
@@ -846,6 +891,11 @@ pub struct StateChange {
 /// again, a waiting ticket changes its reason, or the date, and waits since when it did; with
 /// `only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the
 /// change refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
+///
+/// A ticket is resolved only with its solution, which this call does not take: with a reply that has
+/// `resolved` in `then` or, on a ticket with nobody to reply to, with a note that has `resolve`. Asked
+/// for here, the change is refused with the `code` `solution_missing`, unless the ticket is resolved
+/// already. Only a resolved ticket is closed: another is refused with `ticket_not_resolved`.
 #[utoipa::path(put, path = "/api/tickets/{number}/state", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = StateChange,
@@ -864,12 +914,16 @@ async fn set_state(
         change.waiting_reason,
         change.agreed_date.as_deref(),
     )?;
-    if change.only_if_waiting {
-        tickets::set_state_if_waiting(&state.db, &state.clock, number, to, agent.id).await?;
+    let AppState { db, clock, .. } = &state;
+    let moved = if change.only_if_waiting {
+        tickets::set_state_if_waiting(db, clock, number, to, agent.id).await
     } else {
-        tickets::set_state(&state.db, &state.clock, number, to, agent.id).await?;
+        tickets::set_state(db, clock, number, to, agent.id).await
+    };
+    match moved {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(why) => Err(not_resolved(&state, &agent, number, why).await),
     }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -1044,8 +1098,9 @@ pub struct ResolveChildren {
 }
 
 /// Resolves every open or waiting child of this parent ticket, writing to each child's requester
-/// and to the key requesters of each child's customer, one message to each person. Needs access to
-/// all customers.
+/// and to the key requesters of each child's customer, one message to each person. The message is the
+/// solution of every child: a reply also on one whose requester is written to on another child, and an
+/// internal note on one with nobody to reply to. Needs access to all customers.
 #[utoipa::path(post, path = "/api/tickets/{number}/resolve-children", tag = "tickets",
     params(("number" = i64, Path, description = "The parent ticket's number")),
     request_body = ResolveChildren,
