@@ -8,11 +8,13 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth;
+use crate::clock::Clock;
 use crate::customer_access::{
     CustomerAccess, CustomerAccessChange, CustomerAccessView, DefaultCustomerAccess,
 };
 use crate::error::{Error, Result, rule};
 use crate::roles::{self, Grant, Permission};
+use crate::ticket_history::{NewAssignee, UnassignedBecause};
 
 /// The shortest password an agent may choose; generated ones are longer.
 pub const MIN_PASSWORD_CHARS: usize = 12;
@@ -350,10 +352,11 @@ pub async fn set_role(db: &PgPool, by: &Grant, agent: Uuid, role: Uuid) -> Resul
 /// Gives another agent access to all customers or to a list of them, which applies from their next
 /// request. The Administrator always has access to all customers, so a list is refused for them.
 /// The tickets assigned to the agent that are not closed lose their assignee unless their customer
-/// is on the list, as when the agent is deactivated; returns how many did. The caller checks that
-/// `by` has access to all customers.
+/// is on the list, as when the agent is deactivated, which their history says; returns how many did.
+/// The agent `actor`, who makes the change, needs access to all customers.
 pub async fn set_customer_access(
     db: &PgPool,
+    clock: &Clock,
     by: &Grant,
     actor: Uuid,
     agent: Uuid,
@@ -371,6 +374,7 @@ pub async fn set_customer_access(
         // a customer that then records the agent who makes it.
         crate::customers::lock_to_refer_to(&mut tx, customer_ids).await?;
     }
+    lock_acting_on(&mut tx, actor, agent).await?;
     let role = lock_for_change(
         &mut tx,
         by,
@@ -421,7 +425,8 @@ pub async fn set_customer_access(
             .bind(&wanted)
             .execute(&mut *tx)
             .await?;
-            unassign(&mut tx, agent, &wanted).await?
+            let because = UnassignedBecause::CustomerAccessChanged;
+            unassign(&mut tx, clock, agent, &wanted, because, Some(actor)).await?
         }
     };
     tx.commit().await?;
@@ -429,8 +434,16 @@ pub async fn set_customer_access(
 }
 
 /// Takes the agent off the tickets assigned to them that are not closed, but those of the
-/// customers in `keep`: every one of them when `keep` is empty. Returns how many.
-async fn unassign(tx: &mut Transaction<'_, Postgres>, agent: Uuid, keep: &[Uuid]) -> Result<u64> {
+/// customers in `keep`: every one of them when `keep` is empty. Their history says why and who, if an
+/// agent, made the change that did it, locked by the caller as `agent` is. Returns how many.
+async fn unassign(
+    tx: &mut Transaction<'_, Postgres>,
+    clock: &Clock,
+    agent: Uuid,
+    keep: &[Uuid],
+    because: UnassignedBecause,
+    actor: Option<Uuid>,
+) -> Result<u64> {
     // By number, as linking an asset into another by hand takes the ones it changes.
     let tickets: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM tickets
@@ -442,6 +455,8 @@ async fn unassign(tx: &mut Transaction<'_, Postgres>, agent: Uuid, keep: &[Uuid]
     .bind(keep)
     .fetch_all(&mut **tx)
     .await?;
+    let to = NewAssignee::Lost(because);
+    crate::ticket_history::record_assignee(tx, &tickets, to, actor, clock.now()).await?;
     Ok(
         sqlx::query("UPDATE tickets SET assignee_id = NULL, updated_at = now() WHERE id = ANY($1)")
             .bind(&tickets)
@@ -449,6 +464,32 @@ async fn unassign(tx: &mut Transaction<'_, Postgres>, agent: Uuid, keep: &[Uuid]
             .await?
             .rows_affected(),
     )
+}
+
+/// Locks `actor`, who makes a change to `agent` that the history of tickets records them for, and
+/// `agent`, in the one order of agents, after the Administrator role as [`lock_for_change`] does, which
+/// then finds them locked. The actor's session has ended when they were deactivated meanwhile, and they
+/// may no longer manage agents without access to all customers.
+async fn lock_acting_on(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: Uuid,
+    agent: Uuid,
+) -> Result<()> {
+    roles::lock_administrator_role(tx).await?;
+    // Only the one who changes is held against what merely refers to them.
+    for id in [actor.min(agent), actor.max(agent)] {
+        if id == agent {
+            sqlx::query("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        } else {
+            crate::tickets::lock_agents(tx, &[id]).await?;
+        }
+    }
+    lock_signed_in(tx, actor)
+        .await?
+        .require_all("manage agents")
 }
 
 /// Locks the agent making a change to the customer, before its tickets, and checks that they still
@@ -575,10 +616,21 @@ pub async fn change_own_password(
 }
 
 /// Deactivates an agent, who leaves the help desk: their sessions end and the tickets assigned to
-/// them that are not closed lose their assignee. Returns how many tickets did.
-pub async fn deactivate(db: &PgPool, by: &Grant, agent: Uuid) -> Result<u64> {
+/// them that are not closed lose their assignee, which their history says. Returns how many tickets
+/// did. `actor` is the agent who makes the change, who needs access to all customers; `None` from the
+/// command line.
+pub async fn deactivate(
+    db: &PgPool,
+    clock: &Clock,
+    by: &Grant,
+    actor: Option<Uuid>,
+    agent: Uuid,
+) -> Result<u64> {
     by.require(Permission::ManageAgents)?;
     let mut tx = db.begin().await?;
+    if let Some(actor) = actor {
+        lock_acting_on(&mut tx, actor, agent).await?;
+    }
     lock_for_change(&mut tx, by, agent, "deactivate this agent").await?;
     sqlx::query("UPDATE agents SET deactivated_at = coalesce(deactivated_at, now()) WHERE id = $1")
         .bind(agent)
@@ -588,7 +640,8 @@ pub async fn deactivate(db: &PgPool, by: &Grant, agent: Uuid) -> Result<u64> {
         .bind(agent)
         .execute(&mut *tx)
         .await?;
-    let unassigned = unassign(&mut tx, agent, &[]).await?;
+    let because = UnassignedBecause::AgentDeactivated;
+    let unassigned = unassign(&mut tx, clock, agent, &[], because, actor).await?;
     an_administrator_remains(&mut tx).await?;
     tx.commit().await?;
     Ok(unassigned)
@@ -767,7 +820,7 @@ mod tests {
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            deactivate(&db, &cli, ada).await,
+            deactivate(&db, &Clock::system(), &cli, None, ada).await,
             Err(Error::Rule(_))
         ));
 
@@ -776,7 +829,9 @@ mod tests {
             .await
             .unwrap()
             .id;
-        deactivate(&db, &cli, bo).await.unwrap();
+        deactivate(&db, &Clock::system(), &cli, None, bo)
+            .await
+            .unwrap();
         // A deactivated Administrator does not count.
         assert!(matches!(
             set_role(&db, &cli, ada, agent).await,
@@ -822,12 +877,19 @@ mod tests {
             Err(Error::Forbidden(_))
         ));
         assert!(matches!(
-            deactivate(&db, &manager, ada).await,
+            deactivate(&db, &Clock::system(), &manager, None, ada).await,
             Err(Error::Forbidden(_))
         ));
         reset_password(&db, &manager, bo, None).await.unwrap();
         assert!(matches!(
-            deactivate(&db, &grant(&[Permission::WorkTickets]), bo).await,
+            deactivate(
+                &db,
+                &Clock::system(),
+                &grant(&[Permission::WorkTickets]),
+                None,
+                bo
+            )
+            .await,
             Err(Error::Forbidden(_))
         ));
     }
@@ -857,13 +919,18 @@ mod tests {
         let open = testing::ticket(&db, customer, None, "<a@brightfield.test>").await;
         let closed = testing::ticket(&db, customer, None, "<b@brightfield.test>").await;
         for number in [open, closed] {
-            crate::tickets::assign(&db, number, Some(bo)).await.unwrap();
+            testing::assign(&db, number, Some(bo)).await.unwrap();
         }
         testing::set_state(&db, closed, crate::tickets::TicketState::Closed)
             .await
             .unwrap();
 
-        assert_eq!(deactivate(&db, &cli, bo).await.unwrap(), 1);
+        assert_eq!(
+            deactivate(&db, &Clock::system(), &cli, None, bo)
+                .await
+                .unwrap(),
+            1
+        );
         assert!(!auth::tests::works(&db, &token).await);
         assert!(
             auth::sign_in(&db, "bo@helpdesk.test", "bo's password", auth::tests::now())
@@ -872,7 +939,7 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            crate::tickets::assign(&db, open, Some(bo)).await,
+            testing::assign(&db, open, Some(bo)).await,
             Err(Error::Rule(_))
         ));
         let assignee = |number: i64| {

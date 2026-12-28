@@ -9917,7 +9917,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Sets or clears the ticket's assignee.",
+        "summary": "Sets or clears the ticket's assignee, which is in its history. Giving the one it has changes\nnothing; a ticket that got another one while this was asked is refused, to be read again first.",
         "operationId": "set_assignee",
         "parameters": [
           {
@@ -10154,7 +10154,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "The ticket's history: every change of its state, of what it waits for, of its priority and of\nits customer, newest first, with who or what made it. A customer outside the agent's customer\naccess that the ticket moved from or to is null. Changes made before the help desk ran the\nrelease that brought the history are there only where it had recorded them, which it did for\nthose of state.",
+        "summary": "The ticket's history: every change of its state, of what it waits for, of its priority, of its\ncustomer and of its assignee, newest first, with who or what made it. A customer outside the agent's customer\naccess that the ticket moved from or to is null. Changes made before the help desk ran the\nrelease that brought the history are there only where it had recorded them, which it did for\nthose of state.",
         "operationId": "get_history",
         "parameters": [
           {
@@ -20031,6 +20031,52 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The ticket was assigned to an agent, passed from one to another, or left to nobody. Null is\nnobody, never on both sides. The assignee a ticket had before the help desk ran the release that\nrecords these changes is known only from the first one after.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "because": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UnassignedBecause",
+                    "description": "Why the ticket lost its assignee, when nobody asked for that itself. Null when somebody did."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "assignee"
+                ]
+              },
+              "new": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Party"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "old": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Party"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         ],
         "description": "What changed, from its old value to its new one, which are never the same."
@@ -20039,7 +20085,7 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "An agent: by hand, with a reply, by attaching an inbox message to the ticket, by accepting a\nproposal, by moving its requester, or by resolving the children of a parent ticket.",
+            "description": "An agent: by hand, with a reply, by attaching an inbox message to the ticket, by accepting a\nproposal, by moving its requester, by resolving the children of a parent ticket, or by the\nchange of an agent that took the assignee off their tickets.",
             "required": [
               "agent",
               "kind"
@@ -20099,6 +20145,21 @@
                 "type": "string",
                 "enum": [
                   "addon"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No agent known to the core: a ticket lost its assignee as they were deactivated from the command\nline.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "nobody"
                 ]
               }
             }
@@ -20984,6 +21045,15 @@
               }
             }
           }
+        ]
+      },
+      "UnassignedBecause": {
+        "type": "string",
+        "description": "The change that took the assignee off a ticket, which nobody asked for itself.",
+        "enum": [
+          "agent_deactivated",
+          "customer_access_changed",
+          "ticket_moved"
         ]
       },
       "UncoveredName": {

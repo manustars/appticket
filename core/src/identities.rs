@@ -384,8 +384,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        crate::agents::deactivate(&db, &cli, piet).await.unwrap();
-        crate::agents::deactivate(&db, &cli, rhea).await.unwrap();
+        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
+            .await
+            .unwrap();
+        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, rhea)
+            .await
+            .unwrap();
 
         for refused in [
             member("sub-piet", "piet.oak@example.com", true, "Piet Oak"),
@@ -650,8 +654,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        crate::agents::deactivate(&db, &cli, piet).await.unwrap();
-        crate::agents::deactivate(&db, &cli, rhea).await.unwrap();
+        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
+            .await
+            .unwrap();
+        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, rhea)
+            .await
+            .unwrap();
 
         // Not linked yet: found by e-mail, and not linked.
         let piet_at_provider = identity("sub-piet", "piet.oak@example.com", true, "Piet Oak");
@@ -729,7 +737,9 @@ mod tests {
         let cli = Grant::command_line();
         agent(&db, "lena.marsh@example.com", "Lena").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
-        crate::agents::deactivate(&db, &cli, piet).await.unwrap();
+        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
+            .await
+            .unwrap();
         let link = sqlx::query(
             "INSERT INTO agent_identities (issuer, subject, agent_id) VALUES ($1, 'sub-piet', $2)",
         )

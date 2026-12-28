@@ -34,7 +34,9 @@
 //!    (`roles::lock_administrator_role`); then agents, by id, after [`FIRST_SIGN_INS`] when one signs in through
 //!    an identity provider for the first time; then their roles, sessions and identities. An agent
 //!    whom a change records, as the author of what they write or in the ticket's history, is taken
-//!    here too (`agents::lock_signed_in`).
+//!    here too (`agents::lock_signed_in`), and so are the assignees a change takes off tickets, whom
+//!    the history names. One given to a ticket while its move waited for it is taken after the ticket,
+//!    but not waited for: the move is refused instead (`tickets::hold_assignees`).
 //! 8. Tickets, by number (their numbers follow the order they were opened in), a parent and its
 //!    children included.
 //! 9. What is written on tickets or after them: their history, deadlines, services, topics (of two
@@ -60,8 +62,6 @@
 //!
 //! - moving a ticket on its own takes its parent after the ticket, as it writes the ticket more
 //!   than once;
-//! - an assignee given to a ticket while its move waited is taken after the ticket
-//!   (`tickets::unassign_without_access`);
 //! - a ticket being closed takes the sites it keeps after it;
 //! - an e-mail that opens a ticket takes the requester, then their customer;
 //! - an address passing from a requester who departed from another customer is taken after the customer

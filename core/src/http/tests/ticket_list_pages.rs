@@ -534,6 +534,7 @@ async fn the_filters_work_with_the_cursor(db: PgPool) {
         ..Default::default()
     };
     crate::requesters::update(&db, ada, &at_site).await.unwrap();
+    testing::let_tickets_change_past_the_core(&db).await;
     sqlx::query(
         "UPDATE tickets SET requester_id = $2, assignee_id = $3, topic_id = $4 WHERE number = ANY($1)",
     )

@@ -22,7 +22,7 @@ const DONE: StatusCode = StatusCode::NO_CONTENT;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The history of ticket `number` as `agent` reads it, newest first.
-async fn history(agent: &Client, number: i64) -> Vec<Value> {
+pub(super) async fn history(agent: &Client, number: i64) -> Vec<Value> {
     let read = agent.get(&format!("/api/tickets/{number}/history")).await;
     let changes = read.as_array().unwrap().clone();
     let instants: Vec<_> = changes.iter().map(|c| instant(&c["at"])).collect();
@@ -31,7 +31,7 @@ async fn history(agent: &Client, number: i64) -> Vec<Value> {
 }
 
 /// What changed and who made it, for each of `changes`.
-fn told(changes: &[Value]) -> Vec<(Value, Value)> {
+pub(super) fn told(changes: &[Value]) -> Vec<(Value, Value)> {
     changes
         .iter()
         .map(|c| (c["change"].clone(), c["made_by"].clone()))
@@ -39,7 +39,7 @@ fn told(changes: &[Value]) -> Vec<(Value, Value)> {
 }
 
 /// A change of state; one to Waiting is for the customer, as [`Client::moves`] and replies make it.
-fn state(old: &str, new: &str) -> Value {
+pub(super) fn state(old: &str, new: &str) -> Value {
     let reason = (new == "waiting").then_some("customer");
     json!({"kind": "state", "old": old, "new": new, "waiting_reason": reason, "agreed_date": null})
 }
@@ -54,13 +54,13 @@ fn priority(old: &str, new: &str) -> Value {
     json!({"kind": "priority", "old": old, "new": new})
 }
 
-fn moved((old, old_name): (Uuid, &str), (new, new_name): (Uuid, &str)) -> Value {
+pub(super) fn moved((old, old_name): (Uuid, &str), (new, new_name): (Uuid, &str)) -> Value {
     json!({"kind": "customer", "old": {"id": old, "name": old_name},
            "new": {"id": new, "name": new_name}})
 }
 
 /// The change was made by the agent of `client`, whose name is `name`.
-fn by(client: &Client, name: &str) -> Value {
+pub(super) fn by(client: &Client, name: &str) -> Value {
     json!({"kind": "agent", "agent": {"id": client.agent, "name": name}})
 }
 
@@ -73,7 +73,7 @@ async fn by_the_last_message(agent: &Client, number: i64) -> Value {
 }
 
 /// Sends `body` to `uri` as `client`, which opens a ticket; its number.
-async fn opened(client: &Client, uri: &str, body: Value) -> i64 {
+pub(super) async fn opened(client: &Client, uri: &str, body: Value) -> i64 {
     let answer = client.does("POST", uri, body, StatusCode::CREATED).await;
     answer["number"].as_i64().unwrap()
 }
@@ -625,9 +625,9 @@ async fn the_history_is_for_agents_within_their_customer_access(db: PgPool) {
 }
 
 /// The database keeps the history also when the code is bypassed: a change of a ticket's state,
-/// priority or customer that writes no row of it is refused as it is saved, the customer that
-/// follows the requester's included; a row says one change, of one maker; and none is changed or
-/// deleted.
+/// priority, customer or assignee that writes no row of it is refused as it is saved, the customer that
+/// follows the requester's included; a row says one change, of one maker, but for an assignee lost with
+/// no agent's doing; and none is changed or deleted.
 #[sqlx::test]
 async fn the_database_keeps_the_history(db: PgPool) {
     let agent = Client::new(&db).await;
@@ -654,6 +654,7 @@ async fn the_database_keeps_the_history(db: PgPool) {
         &format!("UPDATE requesters SET customer_id = '{oakmont}'"),
         "UPDATE tickets SET waiting_reason = 'third_party'",
         "UPDATE tickets SET waiting_reason = 'agreed_intervention', agreed_date = '2027-06-29'",
+        &format!("UPDATE tickets SET assignee_id = '{}'", agent.agent),
         // Not to be mended before the end, nor with a row from another value than the ticket has.
         "UPDATE tickets SET state = 'open', waiting_reason = NULL;
          UPDATE tickets SET state = 'waiting', waiting_reason = 'customer'",
@@ -728,6 +729,32 @@ async fn the_database_keeps_the_history(db: PgPool) {
             "old_waiting_reason, new_waiting_reason, agent_id",
             format!("'customer', 'agreed_intervention', '{marco}'"),
             "ticket_history_agreed_intervention_has_its_date",
+        ),
+        (
+            "old_assignee_id, new_assignee_id, agent_id",
+            format!("'{marco}', '{marco}', '{marco}'"),
+            "ticket_history_is_a_change",
+        ),
+        (
+            "new_assignee_id, old_priority, new_priority, agent_id",
+            format!("'{marco}', 'low', 'high', '{marco}'"),
+            "ticket_history_one_change",
+        ),
+        // Nobody makes a change that somebody asks for, or a move.
+        (
+            "new_assignee_id",
+            format!("'{marco}'"),
+            "ticket_history_one_maker",
+        ),
+        (
+            "old_assignee_id, unassigned_because",
+            format!("'{marco}', 'ticket_moved'"),
+            "ticket_history_one_maker",
+        ),
+        (
+            "new_assignee_id, unassigned_because, agent_id",
+            format!("'{marco}', 'agent_deactivated', '{marco}'"),
+            "ticket_history_why_a_ticket_lost_its_assignee",
         ),
     ] {
         let why = refused(row(columns, &values)).await;

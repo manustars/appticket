@@ -131,6 +131,7 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
     crate::figures_per_agent::switch(&db, &Clock::system(), turned_on_by, true, true)
         .await
         .unwrap();
+    testing::let_tickets_change_past_the_core(&db).await;
     for agent in [&t.limited_agent, &t.all_customers_agent] {
         sqlx::query("UPDATE tickets SET assignee_id = $1")
             .bind(agent.agent)

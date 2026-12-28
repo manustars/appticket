@@ -874,11 +874,9 @@ mod tests {
         assert!(!worked_on(untouched).await);
 
         let assigned = opened("Backup failed").await;
-        crate::tickets::assign(&db, assigned, Some(marco))
-            .await
-            .unwrap();
+        testing::assign(&db, assigned, Some(marco)).await.unwrap();
         assert!(worked_on(assigned).await, "an assignee");
-        crate::tickets::assign(&db, assigned, None).await.unwrap();
+        testing::assign(&db, assigned, None).await.unwrap();
         assert!(worked_on(assigned).await, "still, once unassigned");
 
         let noted = opened("UPS on battery").await;
@@ -1127,6 +1125,7 @@ mod tests {
         assert!(!worked_on(by_addon).await, "a note of an add-on");
 
         let assigned = testing::ticket(&db, brightfield, None, "a2@brightfield.test").await;
+        testing::let_tickets_change_past_the_core(&db).await;
         run(
             "UPDATE tickets SET assignee_id = $2 WHERE number = $1 AND $3::uuid IS NOT NULL",
             assigned,

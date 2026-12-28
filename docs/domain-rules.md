@@ -385,17 +385,27 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   further on comes again there, as it is then. A change that is saved only after a page was read
   can be missed in the same way, as it counts from before: from when it was made in the order of
   the bench, from when it began among the last changed.
-- The core keeps the history of every ticket: each change of its state and of its priority, and
-  each move to another customer, with its time and who or what made it (an agent, a received
-  message or an add-on), and, for a change to Waiting, the reason and its date.
+- The core keeps the history of every ticket: each change of its state, of its priority and of its
+  assignee, and each move to another customer, with its time and who or what made it (an agent, a
+  received message or an add-on), and, for a change to Waiting, the reason and its date.
   Another reason or date while the ticket waits is a change of its own there, with both the old and
   the new; add-ons are told of none, as the ticket's state is the same. The history lasts
   as long as the ticket, and nobody changes or deletes it. It is apart from the events stored for
   add-ons, and is filled at the upgrade from the changes of state they recorded; changes of
-  priority and moves made before the upgrade are not known.
+  priority, moves and changes of assignee made before the upgrade are not known. Who a ticket was
+  assigned to then is known only from its first change of assignee after it, which says from whom.
+- A change of assignee is in the history from whom to whom, nobody being one of the two when the ticket
+  had no assignee or is left with none. A ticket also loses its assignee by another change: the agent
+  is deactivated, loses the ticket's customer from their customer access, or has no access to the
+  customer the ticket moves to. The history then says which of the three it was, and names who made that
+  change; an agent deactivated from the command line leaves nobody to name, and nobody is. A move that
+  takes the assignee off is two changes at one instant, the move first. A ticket is opened with no
+  assignee, so that one assigned as it is opened has that in its history. Statistics count none of
+  these changes: a ticket counts for the assignee it has.
 - Every agent who can read a ticket reads its history, newest first; requesters and add-ons do not.
-  What changes nothing, such as a ticket given the priority it has, is not in it, and nor is the
-  opening, which the ticket itself says.
+  What changes nothing, such as a ticket given the priority or the assignee it has, is not in it, and
+  nor is the opening, which the ticket itself says. An agent who changes the assignee of a ticket that
+  got another one meanwhile is refused, and reads it again first.
 - When a ticket was opened, when a message or a note was written on it and the instants of its
   history and of its turn are of the core's own clock, not of the database's. They never go back on
   a ticket: what a core whose clock is behind another's writes on it or changes comes just after the

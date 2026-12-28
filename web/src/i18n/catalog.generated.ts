@@ -482,6 +482,22 @@ export interface Messages {
   "entry.customerChanged.agent.toOutside": { plural: false; placeholders: "name" | "old"; tags: never }
   "entry.customerChanged.agent.fromOutside": { plural: false; placeholders: "name" | "new"; tags: never }
   "entry.customerChanged.agent.bothOutside": { plural: false; placeholders: "name"; tags: never }
+  "entry.assignee.taken": { plural: false; placeholders: "name"; tags: never }
+  "entry.assignee.takenFrom": { plural: false; placeholders: "name" | "old"; tags: never }
+  "entry.assignee.assigned": { plural: false; placeholders: "new"; tags: never }
+  "entry.assignee.assigned.agent": { plural: false; placeholders: "name" | "new"; tags: never }
+  "entry.assignee.passedOn": { plural: false; placeholders: "new" | "old"; tags: never }
+  "entry.assignee.passedOn.assignee": { plural: false; placeholders: "name" | "new"; tags: never }
+  "entry.assignee.passedOn.agent": { plural: false; placeholders: "name" | "new" | "old"; tags: never }
+  "entry.assignee.left": { plural: false; placeholders: "old"; tags: never }
+  "entry.assignee.left.assignee": { plural: false; placeholders: "name"; tags: never }
+  "entry.assignee.left.agent": { plural: false; placeholders: "name" | "old"; tags: never }
+  "entry.assignee.deactivated": { plural: false; placeholders: "old"; tags: never }
+  "entry.assignee.deactivated.oneself": { plural: false; placeholders: "old"; tags: never }
+  "entry.assignee.deactivated.agent": { plural: false; placeholders: "name" | "old"; tags: never }
+  "entry.assignee.access": { plural: false; placeholders: "old"; tags: never }
+  "entry.assignee.access.agent": { plural: false; placeholders: "name" | "old"; tags: never }
+  "entry.assignee.moved": { plural: false; placeholders: "old"; tags: never }
   "entry.changesNotRead": { plural: false; placeholders: "error"; tags: never }
   "entry.writtenInPortal": { plural: false; placeholders: never; tags: never }
   "entry.automatic": { plural: false; placeholders: never; tags: never }

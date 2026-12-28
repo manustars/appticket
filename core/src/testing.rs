@@ -289,8 +289,23 @@ pub async fn set_state(
     crate::tickets::set_state_as_before(db, &Clock::system(), number, to, desk(db).await).await
 }
 
-/// Lets a test change a ticket's state, priority or customer in the database itself, past the core
-/// and so without its history, which the database otherwise refuses (migration 0076).
+/// Assigns the ticket to `agent`, or to nobody, as [`desk`].
+pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> crate::error::Result<()> {
+    let from = sqlx::query_scalar("SELECT assignee_id FROM tickets WHERE number = $1")
+        .bind(number)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    let assigning = crate::tickets::Assigning {
+        from,
+        to: agent,
+        by: desk(db).await,
+    };
+    crate::tickets::assign(db, &Clock::system(), number, assigning).await
+}
+
+/// Lets a test change a ticket's state, priority, customer or assignee in the database itself, past the
+/// core and so without its history, which the database otherwise refuses (migrations 0076 and 0089).
 pub async fn let_tickets_change_past_the_core(db: &PgPool) {
     sqlx::query("ALTER TABLE tickets DISABLE TRIGGER tickets_changes_are_in_their_history")
         .execute(db)

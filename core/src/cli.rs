@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::agents;
+use crate::clock::Clock;
 use crate::roles::{self, Grant, Permission};
 
 #[derive(Subcommand)]
@@ -179,7 +180,9 @@ pub async fn agent(db: &PgPool, command: AgentCommand) -> anyhow::Result<()> {
         }
         AgentCommand::Deactivate { email } => {
             let agent = agents::id_by_email(db, &email).await.map_err(fail)?;
-            let unassigned = agents::deactivate(db, &cli, agent).await.map_err(fail)?;
+            let unassigned = agents::deactivate(db, &Clock::system(), &cli, None, agent)
+                .await
+                .map_err(fail)?;
             println!("deactivated; {unassigned} ticket(s) lost their assignee");
         }
         AgentCommand::Reactivate { email } => {

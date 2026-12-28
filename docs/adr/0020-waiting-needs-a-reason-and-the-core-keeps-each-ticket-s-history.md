@@ -28,6 +28,13 @@ for add-ons, which exist to be delivered. At the upgrade it is filled from the c
 those events already recorded; changes of priority and moves were never recorded, so those made
 before the upgrade stay unknown.
 
+The history also keeps every change of the ticket's assignee, from whom to whom, nobody included. No
+time or figure needs it: agents do, to read who had a ticket and since when, and what is not recorded
+cannot be recovered later. A ticket can lose its assignee because of a change made elsewhere: an agent
+is deactivated or loses the customer from their access, or the ticket moves to a customer they have no
+access to. The history then says why, and names whoever made that change if an agent did. It
+is the one change that can have no maker, as agents are deactivated from the command line too.
+
 The core also records on each ticket its origin: mail, the portal, an add-on, or an agent who
 opened it by hand. A ticket an agent opens from a message in the inbox comes from mail. An SLA
 needs the origin to say which deadlines a ticket has, and statistics count by it; until now it
@@ -60,4 +67,7 @@ could only be guessed from the ticket's first message.
 - A ticket that is waiting when an installation upgrades is waiting for the customer, which is
   what Waiting meant until then.
 - For the time before the upgrade, the history knows a ticket's states but neither its
-  priorities nor its moves.
+  priorities nor its moves nor its assignees.
+- The history says which agent had each ticket and when, so it can tell of the work of single people
+  as statistics per agent do (ADR 0021). It is read ticket by ticket, by the agents who can read the
+  ticket, and no figure is made of it.
