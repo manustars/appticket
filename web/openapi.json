@@ -10623,7 +10623,7 @@
           "tickets"
         ],
         "summary": "Moves the ticket to another state. A closed ticket never changes.",
-        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with\n`ticket_not_waiting`. A ticket that leaves `waiting` has no reason.",
+        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the\nchange refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.",
         "operationId": "set_state",
         "parameters": [
           {

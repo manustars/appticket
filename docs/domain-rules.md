@@ -304,9 +304,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   waiting for a supplier or another third party, an intervention agreed for a date. The last has
   its date, which is required and not in the past, by the installation's time zone: today is not
   past. The others have none. Agents change the reason, or the date, while the ticket waits, and it
-  waits since when it did. Such a change made on the bench never puts back in Waiting a ticket that
-  a message, or anyone else, took out of it meanwhile: it is refused. A reply that leaves it
-  waiting makes it wait for the customer, whatever it waited for before. A requester's message
+  waits since when it did. Such a change can be asked for only if the ticket still waits, as the bench
+  always asks: it is then refused on a ticket that a message, or anyone else, took out of Waiting
+  meanwhile, a closed one too, and never puts it back there. A reply that leaves the ticket waiting
+  makes it wait for the customer, whatever it waited for before. A requester's message
   reopens a waiting ticket whatever the reason
   ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
 - A ticket waiting for an intervention agreed for a date returns to Open by itself on that day,

@@ -8,7 +8,7 @@ import type { I18n } from './i18n/translate'
 import { hoursAndMinutes, waitWords } from './queue'
 import { priorityTimesWords, timeWords } from './slaWords'
 import type { Standing } from './StandingTag'
-import { dayWords } from './statisticsWords'
+import { agreedDayWords } from './waitingWords'
 
 /**
  * When a deadline is due, or was, by the calendar of the reader's browser, always with its time:
@@ -158,7 +158,7 @@ type OfTicket = Pick<TicketDetail, 'state' | 'priority' | 'waiting_reason' | 'ag
 /** Why the solution time of a waiting ticket is stopped; a ticket that does not wait has no reason. */
 function stoppedSentence({ waiting_reason: reason, agreed_date: date }: OfTicket, { t, locale }: Words): string {
   if (!reason) return t('deadline.stopped.solution')
-  if (reason === 'agreed_intervention' && date) return t('deadline.stopped.agreed', { date: dayWords(date, locale) })
+  if (reason === 'agreed_intervention' && date) return t('deadline.stopped.agreed', { date: agreedDayWords(date, locale) })
   return t(reason === 'third_party' ? 'deadline.stopped.thirdParty' : 'deadline.stopped.customer')
 }
 

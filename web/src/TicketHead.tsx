@@ -27,10 +27,11 @@ import { TopicPath, TopicPicker } from './TopicPicker'
 import { useLoad } from './useAction'
 import { useDeadlineNow } from './useDeadlineNow'
 import { useShortcuts } from './useShortcuts'
-import { waitingWords, type WaitsFor } from './waitingWords'
+import { reasonOf, sameReason, waitingWords, type WaitsFor } from './waitingWords'
 
 const states: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 const priorities: Priority[] = ['low', 'normal', 'high', 'urgent']
+const noReason: WaitsFor = { waiting_reason: null, agreed_date: null }
 const waitingReasons: WaitingReason[] = ['customer', 'third_party', 'agreed_intervention']
 
 /**
@@ -140,11 +141,23 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
   // Whether what the ticket waits for is being asked, to put it in Waiting or to change it: on a
   // ticket that came to wait, or waits no longer, meanwhile, there is nothing left to ask.
   const [asking, setAsking] = useState<'put' | 'change' | null>(null)
+  // What the ticket waited for as the question to change it opened, and the answer being sent. When it
+  // comes to wait for something else meanwhile, and not by that answer, the question starts again from
+  // there and says so: an answer to what it was would undo another agent's change.
+  const [openedOn, setOpenedOn] = useState<WaitsFor>(noReason)
+  const [answered, setAnswered] = useState<WaitsFor | null>(null)
+  const [overtaken, setOvertaken] = useState(0)
   const controls = useRef<HTMLDivElement>(null)
   const reason = useRef<HTMLButtonElement>(null)
   const question = useId()
   const waits = ticket.state === 'waiting'
   if (asking && (closed || !canWork || waits !== (asking === 'change'))) setAsking(null)
+  else if (asking === 'change' && !sameReason(ticket, openedOn)) {
+    if (answered && sameReason(ticket, answered)) setAsking(null)
+    else setOvertaken(overtaken + 1)
+    setOpenedOn(reasonOf(ticket))
+    setAnswered(null)
+  }
   // The question gives the keyboard back, when it goes with it, to what it was opened from: the
   // state, or the reason while the ticket waits.
   const asked = useRef(asking)
@@ -155,13 +168,22 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
     const opener = before === 'change' ? reason.current : null
     ;(opener ?? controls.current?.querySelector('select'))?.focus()
   }, [asking])
-  const waitsFor = waitingWords(ticket, { t, locale })
+  const reasonInWords = waitingWords(ticket, { t, locale })
+
+  /** Asks what the ticket is to wait for in place of what it waits for now. */
+  function askToChange() {
+    setOpenedOn(reasonOf(ticket))
+    setAnswered(null)
+    setOvertaken(0)
+    setAsking('change')
+  }
 
   /** Whether the question can go: the answer was taken, or is what the ticket waits for already. */
   async function answer(waitFor: WaitsFor): Promise<boolean> {
     if (!waits) return onUndoableChange({ state: { state: 'waiting', ...waitFor } })
-    return (waitFor.waiting_reason === ticket.waiting_reason && waitFor.agreed_date === (ticket.agreed_date ?? null))
-      || onUndoableChange({ state: { state: 'waiting', ...waitFor, only_if_waiting: true } })
+    if (sameReason(waitFor, openedOn)) return true
+    setAnswered(waitFor)
+    return onUndoableChange({ state: { state: 'waiting', ...waitFor, only_if_waiting: true } })
   }
 
   function changeState(state: TicketState) {
@@ -178,15 +200,15 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
           onChange={(state) => changeState(state as TicketState)}>
           {states.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
         </CompactSelect>
-        {waitsFor !== null && (canWork ? (
-          <button type="button" className="compact-select fixed reason" ref={reason} aria-disabled={busy || undefined}
+        {reasonInWords !== null && (canWork ? (
+          <button type="button" className="compact-select reason" ref={reason} aria-disabled={busy || undefined}
             aria-expanded={asking === 'change'} aria-controls={asking === 'change' ? question : undefined}
-            onClick={() => { if (!busy) setAsking(asking === 'change' ? null : 'change') }}>
-            <span>{t('ticket.waiting.reason')}</span> <strong>{waitsFor}</strong>
+            onClick={() => { if (!busy) { if (asking === 'change') setAsking(null); else askToChange() } }}>
+            <span>{t('ticket.waiting.reason')}</span> <strong>{reasonInWords}</strong>
           </button>
         ) : (
-          <span className="compact-select fixed">
-            <span>{t('ticket.waiting.reason')}</span> <strong>{waitsFor}</strong>
+          <span className="compact-select fixed reason">
+            <span>{t('ticket.waiting.reason')}</span> <strong>{reasonInWords}</strong>
           </span>
         ))}
         <CompactSelect label={t('ticket.priority')} value={ticket.priority} disabled={closed || !canWork} busy={busy}
@@ -215,7 +237,8 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
         )}
       </div>
       {asking && (
-        <WaitingQuestion key={asking} id={question} now={now} busy={busy} waitsFor={asking === 'change' ? ticket : null}
+        <WaitingQuestion key={`${asking} ${overtaken}`} id={question} now={now} busy={busy}
+          waitsFor={asking === 'change' ? openedOn : null} overtaken={asking === 'change' && overtaken > 0}
           onSignedOut={onSignedOut} onCancel={() => setAsking(null)}
           onAnswer={async (waitFor) => { if (await answer(waitFor)) setAsking(null) }} />
       )}
@@ -226,30 +249,37 @@ export function TicketControls({ ticket, now, agents, busy, onChange, onUndoable
 /**
  * Asks what the ticket is to wait for, and the date of an intervention agreed for one, before it is
  * put in Waiting. No reason is chosen beforehand: it is the agent who says it. Of a ticket that waits
- * already, it asks from what it waits for, `waitsFor`. A change refused leaves the question as it was
+ * already, it asks from what it waits for, `waitsFor`, and says when that changed under the question
+ * (`overtaken`). A change refused leaves the question as it was
  * answered.
  *
  * The date field takes no day before today where the help desk is, by its time zone and not the
  * browser's; while that is not known it takes any, and the core refuses a day that is past.
  */
-function WaitingQuestion({ id, now, busy, waitsFor, onAnswer, onCancel, onSignedOut }: {
+function WaitingQuestion({ id, now, busy, waitsFor, overtaken, onAnswer, onCancel, onSignedOut }: {
   id: string
   now: number
   busy: boolean
   waitsFor: WaitsFor | null
+  overtaken: boolean
   /** The date is null for a reason that has none. */
   onAnswer: (waitFor: WaitsFor) => void
   onCancel: () => void
   onSignedOut: () => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const settings = useLoad(getSlaSettings, onSignedOut).data
   const [reason, setReason] = useState<WaitingReason | null>(waitsFor?.waiting_reason ?? null)
   const [date, setDate] = useState(waitsFor?.agreed_date ?? '')
   // The reason chosen as the question opens, else the first.
   const [start] = useState(reason ?? waitingReasons[0])
   const first = useRef<HTMLInputElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  // Started again, the question takes the keyboard only from the one it follows, not from the reply
+  // being written.
+  const again = useRef(overtaken)
+  useEffect(() => {
+    if (!again.current || document.activeElement === document.body) first.current?.focus()
+  }, [])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -261,6 +291,11 @@ function WaitingQuestion({ id, now, busy, waitsFor, onAnswer, onCancel, onSigned
 
   return (
     <form className="waiting-question" id={id} onSubmit={submit} onKeyDown={leave}>
+      {overtaken && waitsFor && (
+        <p className="warning" role="alert">
+          {t('ticket.waiting.changedMeanwhile', { reason: waitingWords(waitsFor, { t, locale }) ?? '' })}
+        </p>
+      )}
       <fieldset>
         <legend>{t('ticket.waiting.reason')}</legend>
         {waitingReasons.map((r) => (

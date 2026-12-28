@@ -26,9 +26,10 @@ import { useSession } from './session'
 import { TicketDetails } from './TicketDetails'
 import { DeadlineLine, TicketAbout, TicketControls, TurnBand } from './TicketHead'
 import { TicketFamily, TicketFollows, TicketServices } from './TicketLinks'
-import { send, type Change, type Standing } from './ticketChanges'
+import { goesOnWaiting, send, type Change, type Standing } from './ticketChanges'
 import { usePoll } from './usePoll'
 import { lastEnded, type Made, type Undoing } from './useUndo'
+import { sameReason } from './waitingWords'
 
 interface Props {
   number: number
@@ -279,17 +280,23 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
   /**
    * Changes the state or the assignee of the ticket, and has it said with the way to undo it. The
    * ticket is read before too: the page's may be some seconds old, and what is put back is what
-   * there was. One that cannot be read then is taken as the page has it.
+   * there was. One that cannot be read then is taken as the page has it. Another reason for a waiting
+   * ticket whose reason is no longer the page's is not sent: the agent did not see what it replaces,
+   * and the question it was given to says so once the ticket is read (TicketHead.tsx).
    */
   async function changeUndoably(to: Change): Promise<boolean> {
     if (!ticket) return false
     let before: Standing = ticket
+    let overtaken = false
     const done = await change(async () => {
       before = await getTicket(number).catch(() => before)
-      await send(number, to)
+      overtaken = 'state' in to && goesOnWaiting(ticket.state, to.state.state)
+        && before.state === 'waiting' && !sameReason(before, ticket)
+      if (!overtaken) await send(number, to)
     }, setControlError)
-    if (done) onUndoable({ number, change: to, before, after: lastRead.current })
-    return done
+    if (!done || overtaken) return false
+    onUndoable({ number, change: to, before, after: lastRead.current })
+    return true
   }
 
   /** Puts an accepted draft reply into the composer, in reply mode; it is not sent. */

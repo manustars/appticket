@@ -777,8 +777,8 @@ pub struct StateChange {
 /// date: without them the change is refused with the `code` `waiting_reason_missing` or
 /// `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
 /// again, a waiting ticket changes its reason, or the date, and waits since when it did; with
-/// `only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with
-/// `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
+/// `only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the
+/// change refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
 #[utoipa::path(put, path = "/api/tickets/{number}/state", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = StateChange,
@@ -797,15 +797,11 @@ async fn set_state(
         change.waiting_reason,
         change.agreed_date.as_deref(),
     )?;
-    tickets::set_state(
-        &state.db,
-        &state.clock,
-        number,
-        to,
-        change.only_if_waiting,
-        agent.id,
-    )
-    .await?;
+    if change.only_if_waiting {
+        tickets::set_state_if_waiting(&state.db, &state.clock, number, to, agent.id).await?;
+    } else {
+        tickets::set_state(&state.db, &state.clock, number, to, agent.id).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

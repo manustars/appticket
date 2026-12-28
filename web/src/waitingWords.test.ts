@@ -23,16 +23,16 @@ const agreed: WaitsFor = { waiting_reason: 'agreed_intervention', agreed_date: '
 it.each([
   [customer, 'Waiting for the customer', 'In attesa del cliente'],
   [supplier, 'Waiting for a supplier or another third party', 'In attesa di un fornitore o di un altro terzo'],
-  [agreed, 'Intervention agreed for 14 Dec 2026', 'Intervento concordato (14 dic 2026)'],
+  [agreed, 'Intervention agreed for Mon, 14 Dec 2026', 'Intervento concordato per lun 14 dic 2026'],
 ])('says to agents %o', (ticket, inEnglish, inItalian) => {
   expect(waitingWords(ticket, en)).toBe(inEnglish)
   expect(waitingWords(ticket, itWords)).toBe(inItalian)
 })
 
 it.each([
-  [customer, 'Waiting for an answer from your side', 'In attesa di una vostra risposta'],
+  [customer, 'Waiting for an answer from your side', 'In attesa di una risposta da parte tua'],
   [supplier, 'Waiting for a supplier or another third party', 'In attesa di un fornitore o di un altro terzo'],
-  [agreed, 'Intervention agreed for 14 Dec 2026', 'Intervento concordato (14 dic 2026)'],
+  [agreed, 'Intervention agreed for Mon, 14 Dec 2026', 'Intervento concordato per lun 14 dic 2026'],
 ])('says to requesters %o', (ticket, inEnglish, inItalian) => {
   expect(portalWaitingWords(ticket, en)).toBe(inEnglish)
   expect(portalWaitingWords(ticket, itWords)).toBe(inItalian)

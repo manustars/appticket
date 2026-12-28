@@ -232,8 +232,8 @@ async fn a_parent_ticket_is_never_shown_not_even_to_its_requester(db: PgPool) {
 }
 
 /// The list gives each ticket's number, title, state, what it waits for, whose it is, topic and
-/// last change, and nothing else; a requester who is not a key requester's list names no customer, and every
-/// ticket in it is their own.
+/// last change, and nothing else; a requester who is not a key requester's list names no customer,
+/// and every ticket in it is their own.
 #[sqlx::test]
 async fn the_list_gives_number_title_state_whose_topic_and_last_change(db: PgPool) {
     let desk = desk(&db).await;

@@ -303,8 +303,11 @@ reasons makes every ticket then waiting wait for the customer. A script of yours
 Waiting through the API (`PUT /api/tickets/{number}/state`) has to give a `waiting_reason` from then
 on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting.
 The bench shows what a waiting ticket waits for, on its row and beside its state, where the reason and
-the date can be changed. Requesters read both in the portal, where the state of their waiting ticket
-says them, never the ticket's deadlines.
+the date can be changed. A script that changes only the reason or the date sends `"only_if_waiting":
+true` too, as the bench does: if the ticket waits no longer, because a message reopened it meanwhile
+for instance, it is left as it is and the answer is a 409 with the `code` `ticket_not_waiting`.
+Without it the ticket is put back in Waiting. Requesters read the reason and the date in the portal,
+where the state of their waiting ticket says them, never the ticket's deadlines.
 
 A ticket waiting for an intervention agreed for a date returns to Open by itself on that day, so that
 it is among the tickets to act on when the day's work starts: as the coverage of its SLA starts, of
