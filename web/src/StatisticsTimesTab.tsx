@@ -15,10 +15,26 @@ import { useI18n } from './i18n/context'
 import { MeasureBar } from './MeasureBar'
 import { percentWords, shareChangeWords, ticketsShare } from './statisticsWords'
 import { TimeBox, TimesLeftOut } from './TimeBox'
+import { TimesNotTold, type WithTimes } from './TimesNotTold'
 import { TopicPath } from './TopicPicker'
 import { useFirstRows } from './useFirstRows'
 
+type AllTimes = WithTimes<StatisticsTimes,
+  'hours' | 'first_response' | 'solution' | 'first_response_bands' | 'solution_bands' | 'time_spent' | 'by_priority' | 'by_topic'>
+
+const tellsTimes = (answer: StatisticsTimes): answer is AllTimes => answer.times_told
+
 export function StatisticsTimesTab({ answer }: { answer: StatisticsTimes }) {
+  if (tellsTimes(answer)) return <Times answer={answer} />
+  return (
+    <>
+      <div className="count-boxes"><SingleReplyBox figure={answer.single_reply} /></div>
+      <TimesNotTold />
+    </>
+  )
+}
+
+function Times({ answer }: { answer: AllTimes }) {
   const i18n = useI18n()
   const { t } = i18n
   const { first_response: first, solution, hours } = answer
@@ -94,7 +110,7 @@ function Bands({ title, line, none, bands }: {
 }
 
 /** The time to the solution, split into what the tickets were worked on and what they waited for. */
-function TimeSpent({ spent: { whole_seconds: whole, parts } }: { spent: StatisticsTimes['time_spent'] }) {
+function TimeSpent({ spent: { whole_seconds: whole, parts } }: { spent: AllTimes['time_spent'] }) {
   const i18n = useI18n()
   const { t } = i18n
   return (

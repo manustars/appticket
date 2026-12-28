@@ -119,29 +119,32 @@ pub struct TimeFigure {
 /// Both times count from the ticket's opening. The times of a ticket opened before the core kept the
 /// changes of state are left out, and those of one whose hours cannot be counted, as in a coverage
 /// with no hours: `left_out` says how many.
+///
+/// While `times_told` is false every time is null, and only the tickets resolved with a single reply are
+/// told.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = StatisticsTimes)]
 pub struct TimesFigures {
     #[serde(flatten)]
     covered: Covered,
-    hours: HoursCounted,
-    first_response: TimeFigure,
+    hours: Option<HoursCounted>,
+    first_response: Option<TimeFigure>,
     /// Without the time a ticket spent resolved before it was reopened.
-    solution: TimeFigure,
+    solution: Option<TimeFigure>,
     single_reply: SingleReplyFigure,
     /// The first responses of the period by how long they took: every band, also with no ticket.
-    first_response_bands: Vec<TicketsInBand>,
+    first_response_bands: Option<Vec<TicketsInBand>>,
     /// The solutions of the period, likewise.
-    solution_bands: Vec<TicketsInBand>,
+    solution_bands: Option<Vec<TicketsInBand>>,
     /// Where the time to the solutions of the period went.
-    time_spent: TimeSpent,
+    time_spent: Option<TimeSpent>,
     /// By the priority the ticket has now, the most urgent first: every one, also with no ticket, or
     /// the one the figures are filtered on.
-    by_priority: Vec<TimesOfPriority>,
+    by_priority: Option<Vec<TimesOfPriority>>,
     /// By the topic the ticket has now, those with a ticket: the one with the most solutions first.
     /// A ticket counts under its topic and under each above it, up to the one the figures are filtered
     /// on; those without a topic are last.
-    by_topic: Vec<TimesOfTopic>,
+    by_topic: Option<Vec<TimesOfTopic>>,
 }
 
 /// How many of the tickets resolved that got a reply were resolved with that one alone.
@@ -518,6 +521,24 @@ impl Taken {
                 })
                 .collect(),
         }
+    }
+
+    fn by_priority(&self, filtered: Option<Priority>) -> Vec<TimesOfPriority> {
+        PRIORITIES
+            .into_iter()
+            .filter(|priority| filtered.is_none_or(|asked| asked == *priority))
+            .map(|priority| {
+                let of = |ended: &Ended| {
+                    let tickets = ended.in_period().filter(|t| t.priority == priority);
+                    Time::of(tickets, &self.hours)
+                };
+                TimesOfPriority {
+                    priority,
+                    first_response: of(&self.first_responses),
+                    solution: of(&self.solutions),
+                }
+            })
+            .collect()
     }
 
     fn by_topic(&self, list: Vec<Topic>, filtered: Option<Uuid>) -> Vec<TimesOfTopic> {
@@ -971,39 +992,38 @@ pub async fn times(
     let access = reader.access;
     let from = CountedFrom::ChangesOfState(access, filters);
     let (mut tx, span) = begin_read(db, reader, asked, filters, from, now).await?;
-    let taken = Taken::read(&mut tx, access, filters, &span, hours).await?;
+    let taken = if span.covered.times_told {
+        Some(Taken::read(&mut tx, access, filters, &span, hours).await?)
+    } else {
+        None
+    };
     let [single_reply, single_reply_before] =
         single_replies(&mut tx, access, filters, &span).await?;
     tx.commit().await?;
     let compared = span.covered.complete_from.is_none();
     Ok(TimesFigures {
-        first_response: taken.first_response(compared),
-        solution: taken.solution(compared),
+        first_response: taken.as_ref().map(|taken| taken.first_response(compared)),
+        solution: taken.as_ref().map(|taken| taken.solution(compared)),
         single_reply: SingleReplyFigure {
             single_reply,
             before: compared.then_some(single_reply_before),
         },
-        first_response_bands: in_bands(taken.first_responses.in_period(), &FIRST_RESPONSE_BANDS),
-        solution_bands: in_bands(taken.solutions.in_period(), &SOLUTION_BANDS),
-        time_spent: taken.time_spent(),
-        by_priority: PRIORITIES
-            .into_iter()
-            .filter(|priority| filters.priority.is_none_or(|asked| asked == *priority))
-            .map(|priority| {
-                let of = |ended: &Ended| {
-                    let tickets = ended.in_period().filter(|t| t.priority == priority);
-                    Time::of(tickets, &taken.hours)
-                };
-                TimesOfPriority {
-                    priority,
-                    first_response: of(&taken.first_responses),
-                    solution: of(&taken.solutions),
-                }
-            })
-            .collect(),
-        by_topic: taken.by_topic(topics::list(db).await?, filters.topic),
+        first_response_bands: taken
+            .as_ref()
+            .map(|taken| in_bands(taken.first_responses.in_period(), &FIRST_RESPONSE_BANDS)),
+        solution_bands: taken
+            .as_ref()
+            .map(|taken| in_bands(taken.solutions.in_period(), &SOLUTION_BANDS)),
+        time_spent: taken.as_ref().map(Taken::time_spent),
+        by_priority: taken
+            .as_ref()
+            .map(|taken| taken.by_priority(filters.priority)),
+        by_topic: match &taken {
+            Some(taken) => Some(taken.by_topic(topics::list(db).await?, filters.topic)),
+            None => None,
+        },
         covered: span.covered,
-        hours: taken.hours,
+        hours: taken.map(|taken| taken.hours),
     })
 }
 

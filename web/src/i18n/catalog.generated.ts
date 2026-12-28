@@ -1267,6 +1267,8 @@ export interface Messages {
   "statistics.bucket.weekCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.monthCut": { plural: false; placeholders: never; tags: never }
   "statistics.bucket.incomplete": { plural: false; placeholders: never; tags: never }
+  "statistics.notPerAgent.title": { plural: false; placeholders: never; tags: never }
+  "statistics.notPerAgent": { plural: false; placeholders: never; tags: never }
   "statistics.nowLine": { plural: false; placeholders: never; tags: never }
   "statistics.openNow": { plural: false; placeholders: never; tags: never }
   "statistics.waitingForHelpDesk": { plural: true; placeholders: "count"; tags: never }
@@ -1470,6 +1472,7 @@ export interface Messages {
   "statistics.customers.chooseRow": { plural: false; placeholders: never; tags: never }
   "statistics.customers.rowChosen": { plural: false; placeholders: never; tags: never }
   "statistics.customers.byCustomerLine": { plural: false; placeholders: never; tags: never }
+  "statistics.customers.byCustomerDeadlines": { plural: false; placeholders: never; tags: never }
   "statistics.customers.noCustomer": { plural: false; placeholders: never; tags: never }
   "statistics.customers.leftOutHistory": { plural: false; placeholders: "solution"; tags: never }
   "statistics.customers.leftOutHours": { plural: false; placeholders: "solution"; tags: never }

@@ -162,10 +162,12 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             );
         }
         // The statistics count what the list holds, today being when the tickets were opened.
+        // Those of one agent tell no deadlines and no times.
+        let of_agent = format!("agent={}", agent.agent);
         for (filter, tickets) in [
             (String::new(), &found),
             (format!("customer={}", t.oakmont), &found_of_oakmont),
-            (format!("agent={}", agent.agent), &found),
+            (of_agent.clone(), &found),
         ] {
             let overview = agent
                 .get(&format!("/api/statistics/overview?{filter}"))
@@ -173,18 +175,25 @@ async fn the_ticket_list_its_filters_and_its_search_cover_only_the_customers_wit
             assert_eq!(overview["opened"]["value"], tickets.len(), "{filter}");
             assert_eq!(overview["open_now"]["tickets"], tickets.len(), "{filter}");
             let sla = agent.get(&format!("/api/statistics/sla?{filter}")).await;
-            assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
-            for list in ["/by_customer", "/now/tickets", "/missed_deadlines"] {
-                let listed = sla.pointer(list).and_then(Value::as_array).unwrap();
-                assert_eq!(listed.len(), tickets.len(), "{list} {filter}");
-            }
-            assert_eq!(sla["now"]["of"], tickets.len(), "{filter}");
             let times = agent.get(&format!("/api/statistics/times?{filter}")).await;
-            assert_eq!(
-                times["first_response"]["tickets"],
-                tickets.len(),
-                "{filter}"
-            );
+            if filter == of_agent {
+                for figure in ["missed", "by_customer", "now", "missed_deadlines"] {
+                    assert_eq!(sla[figure], Value::Null, "{figure}");
+                }
+                assert_eq!(times["first_response"], Value::Null);
+            } else {
+                assert_eq!(sla["missed"]["value"], tickets.len(), "{filter}");
+                for list in ["/by_customer", "/now/tickets", "/missed_deadlines"] {
+                    let listed = sla.pointer(list).and_then(Value::as_array).unwrap();
+                    assert_eq!(listed.len(), tickets.len(), "{list} {filter}");
+                }
+                assert_eq!(sla["now"]["of"], tickets.len(), "{filter}");
+                assert_eq!(
+                    times["first_response"]["tickets"],
+                    tickets.len(),
+                    "{filter}"
+                );
+            }
             let customers = agent
                 .get(&format!("/api/statistics/customers?{filter}"))
                 .await;

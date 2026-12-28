@@ -764,9 +764,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   counted are told: not one sorted before the upgrade that brings this, nor one that still waits, also
   past the limit. So the share does not say that messages wait too long now: the inbox does.
 - A limited agent's figures count, of those messages, the ones the inbox showed them: those attributed to
-  one of their customers as they were sorted. Under a customer, a topic, a priority, an origin
-  or an agent a message counts by the ticket it is on now, where the agent may read it, else under the
-  customer it was attributed to as it was sorted, and under no topic, priority, origin or agent.
+  one of their customers as they were sorted. Under a customer, a topic, a priority or an
+  origin a message counts by the ticket it is on now, where the agent may read it, else under the
+  customer it was attributed to as it was sorted, and under no topic, priority or origin.
 - The tickets open now are those open or waiting when the figures are read, whatever the period: the
   open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
   How old they are is told by the days of the installation's time zone since they were opened: today,
@@ -829,8 +829,13 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - The figures of an agent are those of the tickets assigned to them when the figures are read, whoever
   wrote on them, resolved them, sorted their messages, decided on their proposals or opened their
   remote sessions. What is on no ticket is no agent's.
-- The filter by agent applies to the whole page: every figure is then of that agent's tickets, how
-  long the first response and the solution took and the deadlines met and missed included. It offers
+- The filter by agent applies to the whole page: every figure is then of that agent's tickets, and the
+  page counts them without telling times or deadlines, to anyone, that agent included. So it has no
+  first response or solution time, no time by waiting reason, no deadline met, missed, at risk or still
+  to come, no share of them, no inbox message sorted in time and no list of late tickets. The core
+  leaves them out, and the page and the paper say that times and deadlines are not told per agent, which
+  is neither none nor zero. No customer has a row for a deadline alone.
+- The filter by agent offers
   every agent themself and, to who has the permission, every agent who is not deactivated and the
   deactivated ones that a ticket within the customer access is still assigned to. Without the
   permission a filter on any other agent is refused, in the same words whether they exist or not; so
@@ -854,6 +859,9 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - An export is made by the core, one row per ticket, under the same rules as the page it comes
   from: the customers of the agent's customer access, and the assignee only for an agent who may
   see the figures of other agents while figures per agent are on.
+- An export filtered on an agent has the same columns, with those of times and deadlines empty, and so
+  the instant of the first response, which tells nothing but how long it took. When a ticket was opened
+  and solved stays, as what the volumes count. The name of the file says that it is without them.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for the customer has only that customer's SLA, times and volumes, and no agent's name,
   whatever is turned on. It is made, on paper and as a file, from the page filtered on that customer,

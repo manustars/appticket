@@ -83,7 +83,8 @@ pub struct StatisticsFilter {
     origin: Option<String>,
     /// An agent's id: the tickets assigned to them now, and nothing that is on no ticket. Only while
     /// figures per agent are on: one's own id and, with the permission to see the figures of other
-    /// agents, anyone's.
+    /// agents, anyone's. No times and no deadlines are told then: `times_told` is false and their
+    /// figures are null.
     agent: Option<String>,
     /// The hours the tickets' times are counted in: `sla`, those of each ticket's SLA, when it is
     /// left out. Only the reads that say how long tickets take go by it: a deadline is always
@@ -408,6 +409,7 @@ impl StatisticsExport {
 /// A ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its
 /// deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
 /// of one from before the ticket moved to another customer the time the SLA gave is left out.
+/// Filtered on an agent, those columns and `first_response_at` are empty, and the name of the file says so.
 /// Only while figures per agent are on, and for an agent who may see those of others, a last column,
 /// `assignee`, names who each ticket is assigned to; never in the file of a report for the customer,
 /// which also leaves out the due instant of a deadline with no outcome yet, or that another customer's

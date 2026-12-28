@@ -25,7 +25,7 @@ export const ForCustomer = createContext<CustomerReport | null>(null)
 export const useCustomerReport = () => useContext(ForCustomer)
 
 /** The figures of a tab's answer, beside what the read of every tab says. */
-type Figure<Answer> = Exclude<keyof Answer, 'period' | 'period_before' | 'complete_from' | 'figures_per_agent'>
+type Figure<Answer> = Exclude<keyof Answer, 'period' | 'period_before' | 'complete_from' | 'figures_per_agent' | 'times_told'>
 
 /** The answers of the tabs a report has. */
 interface Answers {

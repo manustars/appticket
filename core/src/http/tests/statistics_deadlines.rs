@@ -501,7 +501,7 @@ async fn a_message_counts_by_the_limit_there_was_as_it_was_sorted(db: PgPool) {
     );
     assert_eq!(of("origin=mail".into()).await, "1/1, 0/0");
     assert_eq!(of("priority=high".into()).await, "0/0, 0/0");
-    // So too by agent: that of the ticket, whoever sorted the message.
+    // Of an agent it is not told, also with a message on their ticket: it is how fast work is done.
     let nina = agent_with(&desk.db, "nina@northgate.test", &[], &CustomerAccess::All).await;
     desk.puts(
         "/api/figures-per-agent",
@@ -509,11 +509,11 @@ async fn a_message_counts_by_the_limit_there_was_as_it_was_sorted(db: PgPool) {
     )
     .await;
     let of_nina = format!("agent={}", nina.agent);
-    assert_eq!(of(of_nina.clone()).await, "0/0, 0/0");
     let opened = desk.admin().await.get("/api/tickets?origin=mail").await;
     let uri = format!("/api/tickets/{}/assignee", opened[0]["number"]);
     desk.puts(&uri, json!({"agent_id": nina.agent})).await;
-    assert_eq!(of(of_nina).await, "1/1, 0/0");
+    let sla = desk.sla(&format!("{period}&{of_nina}")).await;
+    assert_eq!(sla["inbox_sorted"], Value::Null);
 }
 
 /// The limit counts in the coverage of the default SLA as the message is sorted. While it cannot be

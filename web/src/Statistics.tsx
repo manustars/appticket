@@ -29,7 +29,7 @@ import {
 } from './route'
 import { Segmented } from './Segmented'
 import { priorities } from './slaWords'
-import { shownStatisticsTab, statisticsTabs, type TabAnswer } from './statisticsTabs'
+import { mayStay, shownStatisticsTab, statisticsTabs, type TabAnswer } from './statisticsTabs'
 import { beingTyped, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 import { Tabs } from './Tabs'
 import { useLoad } from './useAction'
@@ -85,7 +85,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
     const file = await (forCustomer ? whileWanted(stillAsked, read) : read())
     download(file.name, file.content)
   })
-  const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
+  const shown = cannotAsk || answer.error !== null ? null : answer.data ?? (last && mayStay(last, filters) ? last : null)
   const loading = !cannotAsk && answer.data === null && answer.error === null
   const notFound = t('filters.notFound')
   const lists: FilterLists = { customers: customers.data, topics: topics.data, agents: agents.data }

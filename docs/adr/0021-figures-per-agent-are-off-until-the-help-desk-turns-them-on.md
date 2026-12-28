@@ -25,7 +25,10 @@ leaves it alone and makes none. The help desk can change the role as any other, 
 product defines the permissions and the help desk the roles (ADR 0007).
 Access to all customers stays on the agent: an agent with that role who is limited to some
 customers sees the figures of agents on those customers only. Figures per agent never rank
-agents: there is no order from best to worst.
+agents: there is no order from best to worst. They tell volumes, never times or deadlines: the page
+filtered on an agent, oneself included, does not say how long their tickets took nor which deadlines
+were met or missed, and the core leaves that out rather than the page. An export names assignees beside
+each ticket's times, for who may see them; filtered on an agent it is without times too.
 
 Exports are made by the core, not by the page that shows the figures, so that the same narrowing
 and the same switch hold for a file as for the screen: an export names assignees only where the

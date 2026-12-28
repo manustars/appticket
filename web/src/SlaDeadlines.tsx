@@ -39,7 +39,7 @@ function TicketLink({ number, title }: { number: number; title: string }) {
 }
 
 /** The open tickets with a deadline that has not ended, whatever the period, the nearest first. */
-export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
+export function OpenByDeadline({ now }: { now: NonNullable<StatisticsSla['now']> }) {
   const { t, formatNumber } = useI18n()
   const { shown, more } = useFirstRows(now.tickets, 'statistics.sla.allNow', { of: now.of, ofTickets: true })
   const listed = now.tickets.length
@@ -69,7 +69,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
 }
 
 /** The deadlines missed in the period, the most late first; `of`: how many there are in all. */
-export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_deadlines']; of: number }) {
+export function MissedDeadlines({ missed, of }: { missed: NonNullable<StatisticsSla['missed_deadlines']>; of: number }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', { first: 'statistics.firstRowsFeminine', of, ofTickets: true })
