@@ -109,7 +109,8 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
       <Card title={t('requester.tickets')}>
         <Problem error={tickets.error} />
         {tickets.data?.length === 0 && <p className="empty">
-          {t(r.departed_at || r.customer.offboarded ? 'requester.noTickets' : 'requester.noTicketsYet')}
+          {r.departed_at || r.customer.offboarded ? t('requester.noTickets')
+            : t('requester.noTicketsYet', { tickets: t('desk.tickets') })}
         </p>}
         {/* Every ticket here is theirs: no line under each title repeats who. */}
         {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} />}

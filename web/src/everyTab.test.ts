@@ -10,6 +10,7 @@ const answer = (change: Partial<TabAnswer> = {}): TabAnswer => ({
   figuresPerAgent: { on: false, since: null },
   hours: null,
   figures: () => null,
+  lacks: false,
   ...change,
 })
 

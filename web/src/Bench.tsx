@@ -7,7 +7,7 @@ import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
 import {
-  chooseOpen, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
+  chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
   type FilterInForce, type FilterName, type Group, type OpenTicket, type Place,
 } from './queue'
 import { rowDeadline } from './deadlineWords'
@@ -250,7 +250,7 @@ export function Bench({ filters, number, listHref, inbox, newTicket, onNewTicket
         </p>
         {readings !== null && !empty && drawn.map((group) => (
           // The agent's own tickets need not say whose they are on every row.
-          <QueueGroup key={group.name} group={group} open={open} withAssignee={filters.assignee !== 'me'}
+          <QueueGroup key={group.name} group={group} filters={filters} open={open} withAssignee={filters.assignee !== 'me'}
             now={now} readingOn={queue.readingOn} onMore={queue.more} />
         ))}
         <p className="bench-keys">
@@ -366,8 +366,9 @@ const filterLabel = {
 } as const
 
 /** A group of the queue: its name, how many rows it has as far as it is read, and the rows. */
-function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
+function QueueGroup({ group, filters, open, withAssignee, now, readingOn, onMore }: {
   group: Group
+  filters: TicketFilters
   /** The open ticket's number, if any. */
   open: number | null
   withAssignee: boolean
@@ -386,7 +387,7 @@ function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
           {more ? t('bench.group.orMore', { count: group.rows.length }) : formatNumber(group.rows.length)}
         </span>
       </h2>
-      {group.rows.length === 0 && more === null && <p className="empty">{t(`bench.group.none.${group.name}`)}</p>}
+      {group.rows.length === 0 && more === null && <p className="empty">{emptyGroupWords(group.name, filters, t)}</p>}
       {group.rows.length > 0 && (
         <ul>
           {group.rows.map((row) => (

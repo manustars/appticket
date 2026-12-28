@@ -199,8 +199,7 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       {figures && shown?.figuresPerAgent.since && (
         <PerAgentOn since={shown.figuresPerAgent.since} ofAgent={Boolean(shown.filters.agent)} />
       )}
-      {/* Seen only while a card of the tab has nothing to count (index.css). */}
-      <p className="muted nothing-counted">{t('statistics.nothingCounted')}</p>
+      {figures && shown?.lacks && <p className="muted">{t('statistics.nothingCounted')}</p>}
       {figures && <div className="statistics-figures" aria-busy={loading}>{figures}</div>}
       {printing.sheet && <PrintedTabs printed={printing.sheet.printed} />}
     </div>

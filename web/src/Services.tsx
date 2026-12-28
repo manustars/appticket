@@ -264,26 +264,28 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
 
   return (
     <Card title={t('service.usedBy')}>
-      {s.used_by.length === 0 && (
+      {s.used_by.length === 0 ? (
+        // The help desk's own organization uses every service, so only a limited agent sees none.
         <p className="empty">
-          {readOnly ? t('service.usedByEmpty') : t('service.usedByEmptyAdd', { action: t('service.addCustomer') })}
+          {t('service.usedByEmpty')}{!readOnly && ` ${t('service.usedByAdd', { action: t('service.addCustomer') })}`}
         </p>
+      ) : (
+        <ul className="items">
+          {s.used_by.map((c) => (
+            <li key={c.id}>
+              <a href={customerHref(c.id, 'services')}>{c.name}</a>
+              {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
+              {/* The help desk's own organization uses every service, always. */}
+              {!readOnly && !c.is_help_desk && (
+                <button type="button" className="link danger" disabled={action.busy}
+                  aria-label={t('service.removeCustomer', { name: c.name })} onClick={() => remove(c.id)}>
+                  {t('action.remove')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-      <ul className="items">
-        {s.used_by.map((c) => (
-          <li key={c.id}>
-            <a href={customerHref(c.id, 'services')}>{c.name}</a>
-            {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
-            {/* The help desk's own organization uses every service, always. */}
-            {!readOnly && !c.is_help_desk && (
-              <button type="button" className="link danger" disabled={action.busy}
-                aria-label={t('service.removeCustomer', { name: c.name })} onClick={() => remove(c.id)}>
-                {t('action.remove')}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
       {!readOnly && (
         <form className="inline-form" onSubmit={add}>
           <label>
@@ -306,6 +308,7 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
 }
 
 function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
+  const { allCustomers } = useSession()
   const { t, formatTime } = useI18n()
   const customers = useLoad(loadCustomers, onSignedOut)
   const action = useAction(onSignedOut)
@@ -339,7 +342,8 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
       <p className="hint">{t('service.runsOnHint')}</p>
       {s.runs_on.length === 0 ? (
         <p className="empty">
-          {readOnly ? t('service.runsOnEmpty') : t('service.runsOnEmptyLink', { action: t('service.linkAsset') })}
+          {t(allCustomers ? 'service.runsOnEmpty' : 'service.runsOnEmptyLimited')}
+          {!readOnly && ` ${t('service.runsOnLink', { action: t('service.linkAsset') })}`}
         </p>
       ) : (
         <table className="data">

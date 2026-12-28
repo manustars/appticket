@@ -31,7 +31,7 @@ let fading: ViewTransition | null = null
  * or before what the agent presses in the meantime, so that no key and no press meets the place
  * before. While a view still fades the next one is drawn at once, as when J is held down.
  */
-export function changePlace(update: () => void): void {
+export function fadeInto(update: () => void): void {
   const main = document.querySelector('main')
   if (fading) fading.skipTransition()
   if (fading || !main || !seenToChange()) {

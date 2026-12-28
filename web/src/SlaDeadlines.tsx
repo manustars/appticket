@@ -46,7 +46,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
   const onPaper = useOnPaper()
   return (
     <Card title={t('statistics.sla.now')} line={t('statistics.sla.nowLine')}>
-      {listed === 0 ? <p className="empty any-period">{t('statistics.sla.nowNone')}</p> : (
+      {listed === 0 ? <p className="empty">{t('statistics.sla.nowNone')}</p> : (
         <ul className="deadline-rows">
           {shown.map(({ number, title, customer_name: customer, priority, deadline }) => (
             <li key={number}>
@@ -77,7 +77,7 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
   const onPaper = useOnPaper()
   const forCustomer = useCustomerReport() !== null
   const title = t('statistics.sla.missedDeadlines')
-  if (listed === 0) return <Card title={title}><p className="empty any-period">{t('statistics.sla.missedNone')}</p></Card>
+  if (listed === 0) return <Card title={title}><p className="empty">{t('statistics.sla.missedNone')}</p></Card>
   return (
     <Card title={title} line={t('statistics.sla.missedLine')}>
       <div className="table-scroll">

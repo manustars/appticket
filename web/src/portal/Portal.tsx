@@ -22,7 +22,7 @@ import { useI18n } from '../i18n/context'
 import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
 import { browserLocale, type Locale } from '../i18n/locale'
 import { LoadingOver } from '../LoadingOver'
-import { notClosed, useHash } from '../route'
+import { notClosed, usePortalHash } from '../route'
 import { useSessionEnd, type Deadlines, type EndReason } from '../sessionEnd'
 import { SessionWarnings } from '../SessionWarnings'
 import { ThemeSwitcher } from '../ThemeSwitcher'
@@ -128,7 +128,7 @@ export function Portal() {
   }, [locale, setLocale, began])
 
   // The address after the #: a sign-in link, a ticket, or the list.
-  const hash = useHash()
+  const hash = usePortalHash()
   // A link opened in a tab the portal is already in changes only the part after the #: its page
   // shows, whoever is signed in. The link the portal was opened with is already in `token`.
   const [lastHash, setLastHash] = useState(hash)

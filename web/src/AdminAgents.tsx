@@ -506,6 +506,7 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
       {!all && (
         <>
           <Problem error={customers.error} />
+          {customers.data?.length === 0 && <p className="empty">{t('agents.noCustomersYet')}</p>}
           {customers.data ? (
             <ul className="checks">
               {customers.data.map((c) => (
@@ -523,7 +524,7 @@ function CustomerAccessEditor({ agent: a, action, onCancel, onSaved, onSignedOut
               ))}
             </ul>
           ) : !customers.error && <p className="muted">{t('customer.loading')}</p>}
-          {chosen.length === 0 && <p className="hint">{t('agents.noCustomersHint')}</p>}
+          {chosen.length === 0 && customers.data?.length !== 0 && <p className="hint">{t('agents.noCustomersHint')}</p>}
         </>
       )}
       <Problem error={action.error} />

@@ -134,7 +134,7 @@ h1 { font-size: 2rem; font-weight: 800; line-height: 1.2; margin: 0 0 1rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Whoever asked their system for less motion gets none. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *, *::before, *::after, ::file-selector-button { transition: none !important; animation: none !important; }
 }
 /* A view transition draws only what is given a name for it, and never the whole page, which stays
    live under it: to read, type in and press. A row that goes to another group of the queue moves
@@ -696,7 +696,6 @@ span.state.closed::before { border-color: var(--muted); border-radius: 1px; back
 .conversation-what > * { margin: 0; }
 .conversation-what > * + * { margin-top: 0.4rem; }
 .conversation-kind { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; font-size: 0.8667rem; font-weight: 700; overflow-wrap: anywhere; }
-.conversation-kind .tag { font-weight: 400; }
 .conversation-what .subject { color: var(--muted); font-size: 0.8667rem; font-weight: 600; overflow-wrap: anywhere; }
 .conversation-what .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-what .error { font-size: 0.8667rem; overflow-wrap: anywhere; }
@@ -1130,7 +1129,6 @@ tr.offboarded td, tr.retired td { color: var(--muted); }
 .requester-who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.85rem; align-items: start; }
 .requester-who p { margin: 0; overflow-wrap: anywhere; }
 .requester-name { font-size: 1.0667rem; font-weight: 700; }
-.requester-name .tag { font-weight: 400; }
 .requester-who a { color: inherit; }
 .requester-who a:hover { color: var(--accent); }
 .requester-tickets { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
@@ -1848,8 +1846,8 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .compact-select:has(select:disabled) { opacity: 0.6; }
 /* While a change is on its way: nothing answers the pointer, and the value it may replace is quiet. */
 .compact-select select[aria-disabled='true'] { color: var(--muted); cursor: progress; }
-/* A value that asks for attention, as a High or Urgent priority does: the tag's colours, the
-   stronger of the two outlined in them. */
+/* A value that asks for attention, as a High or Urgent priority does: the colours of what
+   asks for attention soon, the stronger of the two outlined in them. */
 .compact-select.attention { background: var(--warn-bg); }
 .compact-select.attention select:not([aria-disabled='true']) { color: var(--warn); }
 .compact-select.attention.strong { border-color: var(--warn); }
@@ -2061,10 +2059,6 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
 .hours-row > p { flex: 1 1 20rem; margin: 0; color: var(--muted); font-size: 0.8667rem; }
 .statistics-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
-/* What to do about the cards with nothing to count, said once for the tab; not for those another
-   period would leave as they are (.any-period), or with nothing missed, which is good news. */
-.nothing-counted { margin: 0; }
-.nothing-counted:not(:has(+ .statistics-figures .card .empty:not(.any-period))) { display: none; }
 
 /* A chart in its card (ChartCard.tsx): the legend and the switch to the table at the end of its
    heading, then the chart or the table. */
@@ -2220,7 +2214,7 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
   .statistics-paper :is(h2, h3, .card-head, .card-line, caption) { break-after: avoid; }
   .statistics-paper .card h3 { margin: 0; color: var(--text); font-size: 1.0667rem; font-weight: 700; }
   .statistics-paper .table-scroll { overflow: visible; }
-  .statistics-paper table { border: 0; background: none; font-size: 0.8667rem; }
+  .statistics-paper table { font-size: 0.8667rem; }
   .statistics-paper .deadline-rows li { grid-template-columns: 6.5rem minmax(0, 1fr) fit-content(45%); padding-block: 0.3rem; font-size: 0.8667rem; }
   .statistics-paper :is(th, td) { padding: 0.3rem 0.5rem; white-space: normal; overflow-wrap: break-word; }
   .statistics-paper td.figure { white-space: nowrap; }
