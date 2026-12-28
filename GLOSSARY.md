@@ -125,7 +125,8 @@ _Avoid_: On hold, pending, paused, suspended (for Waiting)
 
 **Solution**:
 What an agent writes to resolve a ticket: the reply sent to its requester as it is resolved or,
-without anybody to reply to, an internal note. An add-on resolves the tickets it opened without one.
+without anybody to reply to or where the help desk sends no mail, an internal note. An add-on resolves
+the tickets it opened without one.
 _Avoid_: Resolution, resolution code, closing note
 
 **Waiting reason**:

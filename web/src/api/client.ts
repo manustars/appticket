@@ -497,7 +497,7 @@ export function getTicketHistory(number: number, ownRefresh: OwnRefresh = false)
 
 /**
  * A note is internal: it is never sent to anyone. With `resolve` it is the solution the ticket is
- * resolved with, where there is nobody to reply to.
+ * resolved with, where there is nobody to reply to or the help desk sends no mail.
  */
 export async function addNote(number: number, body: string, resolve: boolean): Promise<void> {
   const request: Schemas['NewNote'] = { body, resolve }
@@ -605,9 +605,12 @@ export async function clearParent(number: number): Promise<void> {
   await call('DELETE', `${ticketPath(number)}/parent`)
 }
 
-/** Replies `body` to the requester of every open or waiting child, and resolves those children. */
-export function resolveChildren(number: number, body: string): Promise<ResolvedChildren> {
-  const request: Schemas['ResolveChildren'] = { body }
+/**
+ * Replies `body` to the requester of every open or waiting child, and resolves those children; with
+ * `asNote`, for while the help desk sends no mail, `body` is an internal note on each instead.
+ */
+export function resolveChildren(number: number, body: string, asNote: boolean): Promise<ResolvedChildren> {
+  const request: Schemas['ResolveChildren'] = { body, as_note: asNote }
   return json('POST', `${ticketPath(number)}/resolve-children`, request)
 }
 

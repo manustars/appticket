@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::slas::{self, TicketSla, written_day, year_month_day};
-use crate::solution::SolutionRefused;
+use crate::solution::{OutgoingMail, SolutionRefused};
 use crate::ticket_deadlines::{self, Risk, TicketDeadline};
 use crate::ticket_history::{self, TicketChange};
 use crate::tickets::{
@@ -923,8 +923,14 @@ async fn get_ticket(
 ) -> Result<Json<AgentTicket>, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     Ok(Json(
-        tickets::detail_within(&state.db, number, &agent.customer_access, state.clock.now())
-            .await?,
+        tickets::detail_within(
+            &state.db,
+            number,
+            &agent.customer_access,
+            state.clock.now(),
+            state.outgoing_mail(),
+        )
+        .await?,
     ))
 }
 
@@ -950,16 +956,18 @@ async fn get_history(
 #[derive(Deserialize, ToSchema)]
 pub struct NewNote {
     body: String,
-    /// Resolve the ticket with the note as its solution, both or neither: for a ticket with nobody to
-    /// reply to. One whose requester can be replied to is resolved with a reply.
+    /// Resolve the ticket with the note as its solution, both or neither. For a ticket with nobody to
+    /// reply to, and for any ticket while the help desk sends no mail; any other is resolved with a
+    /// reply.
     #[serde(default)]
     resolve: bool,
 }
 
 /// Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is
 /// resolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no
-/// address left. On another the change is refused with the `code` `solution_missing`, and nothing is
-/// written. On a parent ticket, which has children or sent
+/// address left. While the help desk sends no mail (`can_send_mail` of the ticket) it is so for any
+/// ticket. Otherwise the change is refused with the `code` `solution_missing`, and nothing is written.
+/// On a parent ticket, which has children or sent
 /// announcements, it needs access to all customers: notes there are about every customer the
 /// failure affects, and a limited agent does not see them.
 #[utoipa::path(post, path = "/api/tickets/{number}/notes", tag = "tickets",
@@ -982,7 +990,9 @@ async fn add_note(
     agent.grant.require(Permission::WorkTickets)?;
     let AppState { db, clock, .. } = &state;
     if note.resolve {
-        let resolved = tickets::resolve_with_note(db, clock, number, agent.id, &note.body).await;
+        let mail = state.outgoing_mail();
+        let resolved =
+            tickets::resolve_with_note(db, clock, number, agent.id, &note.body, mail).await;
         if let Err(why) = resolved {
             return Err(not_resolved(&state, &agent, number, why).await);
         }
@@ -998,7 +1008,7 @@ async fn not_resolved(state: &AppState, agent: &SignedIn, number: i64, why: Erro
     let may_write = async {
         match why {
             Error::Solution(SolutionRefused::NoReply) => agent.grant.require(Permission::Reply),
-            Error::Solution(SolutionRefused::NoNote)
+            Error::Solution(SolutionRefused::NoNote | SolutionRefused::NoNoteWithoutMail)
                 if crate::parents::is_parent(&state.db, number).await? =>
             {
                 agent.customer_access.require_all(tickets::NOTE_ON_A_PARENT)
@@ -1011,10 +1021,6 @@ async fn not_resolved(state: &AppState, agent: &SignedIn, number: i64, why: Erro
         Ok(()) => why.into(),
     }
 }
-
-/// Refuses what is sent by e-mail while nothing can be, a reply that resolves a ticket included.
-const NO_MAIL: &str = "sending mail is not configured on this help desk: whoever installs it sets \
-                       HD_MAIL_FROM and HD_SMTP_URL";
 
 #[derive(Deserialize, ToSchema)]
 pub struct NewReply {
@@ -1041,6 +1047,9 @@ pub struct NewReply {
 /// refused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as
 /// an internal note too. With `closed`, a ticket that is not resolved is refused with
 /// `ticket_not_resolved`, and the reply is not sent.
+///
+/// While the help desk sends no mail (`can_send_mail` of the ticket) every reply is refused with the
+/// `code` `mail_not_configured`, and a ticket is resolved with a note.
 #[utoipa::path(post, path = "/api/tickets/{number}/replies", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = NewReply,
@@ -1054,9 +1063,7 @@ async fn reply(
 ) -> Result<StatusCode, ApiError> {
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::Reply)?;
-    let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(NO_MAIL.into()));
-    };
+    let sender = state.sender.as_ref().ok_or(ApiError::NoMail)?;
     tickets::reply(
         &state.db,
         &state.clock,
@@ -1102,9 +1109,10 @@ pub struct StateChange {
 /// change refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
 ///
 /// A ticket is resolved only with its solution, which this call does not take: with a reply that has
-/// `resolved` in `then` or, on a ticket with nobody to reply to, with a note that has `resolve`. Asked
-/// for here, the change is refused with the `code` `solution_missing`, unless the ticket is resolved
-/// already. Only a resolved ticket is closed: another is refused with `ticket_not_resolved`.
+/// `resolved` in `then` or, on a ticket with nobody to reply to and on any while the help desk sends
+/// no mail, with a note that has `resolve`. Asked for here, the change is refused with the `code`
+/// `solution_missing`, unless the ticket is resolved already. Only a resolved ticket is closed:
+/// another is refused with `ticket_not_resolved`.
 #[utoipa::path(put, path = "/api/tickets/{number}/state", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = StateChange,
@@ -1124,10 +1132,11 @@ async fn set_state(
         change.agreed_date.as_deref(),
     )?;
     let AppState { db, clock, .. } = &state;
+    let mail = state.outgoing_mail();
     let moved = if change.only_if_waiting {
-        tickets::set_state_if_waiting(db, clock, number, to, agent.id).await
+        tickets::set_state_if_waiting(db, clock, number, to, agent.id, mail).await
     } else {
-        tickets::set_state(db, clock, number, to, agent.id).await
+        tickets::set_state(db, clock, number, to, agent.id, mail).await
     };
     match moved {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
@@ -1307,15 +1316,26 @@ async fn clear_parent(
 
 #[derive(Deserialize, ToSchema)]
 pub struct ResolveChildren {
-    /// Sent to each child's requester and to the key requesters of each child's customer, each
-    /// person once.
+    /// The solution of the children: the message sent to each child's requester and to the key
+    /// requesters of each child's customer, each person once, or with `as_note` an internal note on each
+    /// child.
     body: String,
+    /// Write `body` as an internal note on each child, and to nobody: for while the help desk sends no
+    /// mail, and refused while it does.
+    #[serde(default)]
+    as_note: bool,
 }
 
 /// Resolves every open or waiting child of this parent ticket, writing to each child's requester
 /// and to the key requesters of each child's customer, one message to each person. The message is the
 /// solution of every child: a reply also on one whose requester is written to on another child, and an
-/// internal note on one with nobody to reply to. Needs access to all customers.
+/// internal note on one with nobody to reply to. Needs access to all customers, and the permissions to
+/// work tickets and to reply.
+///
+/// While the help desk sends no mail (`can_send_mail` of the ticket) this is refused with the `code`
+/// `mail_not_configured`. With `as_note` the solution is then an internal note on every child, nobody is
+/// written to, and the permission to reply is not needed; while the help desk sends mail that is refused
+/// with `mail_configured`. Nothing changes when refused.
 #[utoipa::path(post, path = "/api/tickets/{number}/resolve-children", tag = "tickets",
     params(("number" = i64, Path, description = "The parent ticket's number")),
     request_body = ResolveChildren,
@@ -1334,15 +1354,23 @@ async fn resolve_children(
         .customer_access
         .require_all(crate::parents::RESOLVE_CHILDREN)?;
     agent.grant.require(Permission::WorkTickets)?;
-    agent.grant.require(Permission::Reply)?;
-    let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(NO_MAIL.into()));
-    };
+    // What is asked for is what is done, never the other: a text for agents alone is not sent, and one
+    // for the requesters is not left in a note.
+    match (request.as_note, state.outgoing_mail()) {
+        (true, OutgoingMail::NotConfigured) => {}
+        (true, OutgoingMail::Configured) => return Err(ApiError::MailIsSent),
+        (false, mail) => {
+            agent.grant.require(Permission::Reply)?;
+            if mail == OutgoingMail::NotConfigured {
+                return Err(ApiError::NoMail);
+            }
+        }
+    }
     Ok(Json(
         crate::parents::resolve_children(
             &state.db,
             &state.clock,
-            sender,
+            state.sender.as_ref(),
             number,
             agent.id,
             &request.body,
@@ -1378,9 +1406,7 @@ async fn announce(
         .customer_access
         .require_all(crate::announcements::ANNOUNCE)?;
     agent.grant.require(Permission::Reply)?;
-    let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(NO_MAIL.into()));
-    };
+    let sender = state.sender.as_ref().ok_or(ApiError::NoMail)?;
     let sent = crate::announcements::send(
         &state.db,
         &state.clock,

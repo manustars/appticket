@@ -13,7 +13,7 @@ use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
-use crate::solution::Written;
+use crate::solution::{OutgoingMail, Written};
 use crate::ticket_history::instant_on;
 use crate::tickets::{self, TicketState};
 
@@ -289,18 +289,22 @@ pub(crate) const RESOLVE_CHILDREN: &str = "resolve the children of a parent tick
 /// `body` is the solution of every child. One whose requester is written to on another child keeps it
 /// as a reply too, not sent again; one with nobody to reply to, without a requester or whose departed
 /// requester has no address left, keeps it as an internal note, also when key requesters are written
-/// to there.
+/// to there. Without a `sender` the help desk sends no mail: nobody is written to, and every child
+/// keeps `body` as an internal note.
 pub async fn resolve_children(
     db: &PgPool,
     clock: &Clock,
-    sender: &Sender,
+    sender: Option<&Sender>,
     parent: i64,
     author: Uuid,
     body: &str,
 ) -> Result<ResolvedChildren> {
     let body = body.trim();
     if body.is_empty() {
-        return rule("the message to the requesters cannot be empty");
+        return rule(match sender {
+            Some(_) => "the message to the requesters cannot be empty",
+            None => "the solution of the children cannot be empty",
+        });
     }
     let mut tx = db.begin().await?;
     // Read before any lock: the key requesters of the children's customers are locked first, then
@@ -319,6 +323,25 @@ pub async fn resolve_children(
     if open_children(&mut tx, parent, true).await? != children {
         return rule("the children have just changed; reload and try again");
     }
+
+    let reply = tickets::Reply {
+        author,
+        body,
+        then: TicketState::Resolved,
+        works: true,
+    };
+    let Some(sender) = sender else {
+        let solution = Written::Note(OutgoingMail::NotConfigured);
+        for child in &children {
+            let at = instant_on(&mut tx, child.id, clock).await?;
+            tickets::settle(&mut tx, child.id, &reply, solution, at).await?;
+        }
+        tx.commit().await?;
+        return Ok(ResolvedChildren {
+            resolved: children.len() as i64,
+            people_written_to: 0,
+        });
+    };
 
     // Who is written to, and on which child.
     let mut written: HashSet<Uuid> = HashSet::new();
@@ -377,12 +400,6 @@ pub async fn resolve_children(
         }
     }
 
-    let reply = tickets::Reply {
-        author,
-        body,
-        then: TicketState::Resolved,
-        works: true,
-    };
     // The message that went to each requester, which their other children keep the reply by.
     let mut sent: HashMap<Uuid, Uuid> = HashMap::new();
     let mut elsewhere: Vec<(&Child, &str, OffsetDateTime)> = Vec::new();
@@ -395,11 +412,11 @@ pub async fn resolve_children(
             .collect();
         let requester = child.requester_id.and_then(|r| Some((r, reached.get(&r)?)));
         if recipients.is_empty() {
-            let written = match requester {
+            let as_written = match requester {
                 Some(_) => Written::Reply,
-                None => Written::Note,
+                None => Written::Note(OutgoingMail::Configured),
             };
-            tickets::settle(&mut tx, child.id, &reply, written, at).await?;
+            tickets::settle(&mut tx, child.id, &reply, as_written, at).await?;
         } else {
             let queued = tickets::send(&mut tx, sender, child.id, &reply, &recipients, at).await?;
             // The requester is the first written to on the child they are written to on.
@@ -502,7 +519,7 @@ mod tests {
         let done = resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             agent,
             "Mail works again.",
@@ -529,7 +546,7 @@ mod tests {
             resolve_children(
                 &db,
                 &Clock::system(),
-                &testing::sender(),
+                Some(&testing::sender()),
                 outage,
                 agent,
                 "Again"
@@ -564,7 +581,7 @@ mod tests {
         resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             marco,
             "Mail works again.",
@@ -636,7 +653,7 @@ mod tests {
         let done = resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             agent,
             "Mail works again.",
@@ -685,7 +702,7 @@ mod tests {
         let done = resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             agent,
             "Fixed.",
@@ -725,7 +742,7 @@ mod tests {
         let Err(Error::Rule(why)) = resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             agent,
             "Fixed.",
@@ -759,7 +776,7 @@ mod tests {
         resolve_children(
             &db,
             &Clock::system(),
-            &testing::sender(),
+            Some(&testing::sender()),
             outage,
             agent,
             "Fixed.",

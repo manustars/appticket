@@ -44,8 +44,9 @@ core:
       secretKey: ca.crt
 
   mail:
-    # HD_MAIL_FROM: the help desk's own address, which replies come from. Without it agents
-    # cannot reply. With greenmail.enabled and nothing set, the test mailbox's address.
+    # HD_MAIL_FROM: the help desk's own address, which replies come from. Without it the
+    # help desk sends no mail: agents cannot reply, and resolve tickets with an internal note. With
+    # greenmail.enabled and nothing set, the test mailbox's address.
     from: ""
     fromName: "Help desk"
     # HD_IMAP_URL (imaps://user:password@host/INBOX), from a Secret. Without it no mail is read,

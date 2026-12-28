@@ -95,8 +95,8 @@ enum Command {
         /// PEM file of extra certificate authorities to trust for the mail servers.
         #[arg(long, env = "HD_MAIL_CA_FILE")]
         mail_ca_file: Option<std::path::PathBuf>,
-        /// The help desk's own address, which replies are sent from. Without it agents cannot
-        /// reply.
+        /// The help desk's own address, which replies are sent from. Without it the help
+        /// desk sends no mail: agents cannot reply, and resolve tickets with an internal note.
         #[arg(long, env = "HD_MAIL_FROM")]
         mail_from: Option<String>,
         /// The display name that goes with HD_MAIL_FROM.
@@ -306,7 +306,9 @@ async fn main() -> anyhow::Result<()> {
                 .map(|address| outbound::Sender::new(&address, &mail_from_name))
                 .transpose()?;
             if sender.is_none() {
-                tracing::warn!("HD_MAIL_FROM is not set: agents cannot reply");
+                tracing::warn!(
+                    "HD_MAIL_FROM is not set: the help desk sends no mail, so agents cannot reply, and resolve tickets with an internal note"
+                );
             }
             let smtp_url = smtp_url.read()?;
             let portal_links =

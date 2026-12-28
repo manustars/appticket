@@ -29,9 +29,10 @@ export function contextActions(ticket: TicketDetail, session: Rights): ContextAc
   const { parent, children } = ticket
   // Resolving the children replies to each one's requester and changes its state. Both it and
   // announcing write to the key requesters of every customer the failure affects, which needs
-  // access to all customers.
+  // access to all customers. Where the help desk sends no mail each child takes a note instead, which
+  // is not replying.
   const replies = canInstallationWide(session, 'tickets.reply')
-  const resolves = replies && canInstallationWide(session, 'tickets.work')
+  const resolves = (replies || !ticket.can_send_mail) && canInstallationWide(session, 'tickets.work')
   // A help desk ticket that is not a child can become a parent, so an announcement can go out from
   // it before it has children, to the customers that use the services it links.
   const canBeParent = children.length > 0 || (ticket.customer.is_help_desk && !parent)

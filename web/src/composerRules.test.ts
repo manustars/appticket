@@ -1,6 +1,6 @@
 // When the composer sends and when it does not.
 import { describe, expect, it } from 'vitest'
-import { canSend, composerMode, draftOf, noteInReply, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve, writtenAs } from './composerRules'
+import { canSend, composerMode, draftOf, noteInReply, isSendKey, replyInNote, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve, writtenAs } from './composerRules'
 
 const ctrlEnter = { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
 
@@ -40,7 +40,7 @@ describe('a text to send', () => {
 })
 
 describe('what the composer writes', () => {
-  const ticket = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open' } as unknown as Parameters<typeof composerMode>[0]
+  const ticket = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open', can_send_mail: true } as unknown as Parameters<typeof composerMode>[0]
   const all = { reply: true, note: true }
   it('is a reply until the agent picks a note', () => {
     expect(composerMode(ticket, null, all)).toBe('reply')
@@ -57,7 +57,7 @@ describe('what the composer writes', () => {
 describe('the solution a ticket is resolved with', () => {
   type Ticket = Parameters<typeof composerMode>[0]
   const all = { reply: true, note: true }
-  const adas = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open' } as unknown as Ticket
+  const adas = { requester: { id: 'r1', addresses: ['ada@example.com'] }, key_requesters: [], state: 'open', can_send_mail: true } as unknown as Ticket
   const nobodys: Ticket = { ...adas, requester: null }
   const departed = { ...adas, requester: { id: 'r1', addresses: [] } } as unknown as Ticket
   const ofKeys = { ...nobodys, key_requesters: [{ contact_address: 'ivo@example.com' }] } as unknown as Ticket
@@ -103,11 +103,44 @@ describe('the solution a ticket is resolved with', () => {
     expect(solutionNotice(adas, 'reply', 'waiting')).toBeNull()
     expect(solutionNotice({ ...adas, state: 'resolved' }, 'reply', 'resolved')).toBeNull()
   })
+
+  describe('where the help desk sends no mail', () => {
+    const [toAda, toNobody, toKeys] = [adas, nobodys, ofKeys].map((ticket) => ({ ...ticket, can_send_mail: false }))
+
+    it('goes in a note on every ticket, and takes the permission to write one alone', () => {
+      expect([toAda, toNobody, toKeys].map(solutionMode)).toEqual(['note', 'note', 'note'])
+      expect(whyNotResolve(toAda, true, { reply: false, note: true })).toBeNull()
+      expect(whyNotResolve(toAda, true, { reply: true, note: false })).toBe('parentNote')
+      expect(whyNotResolve(toAda, false, { reply: true, note: false })).toBe('work')
+      expect(thenStates(toAda, 'note', true)).toEqual([null, 'resolved'])
+    })
+
+    it('is said not to reach the requester, where there is one', () => {
+      expect(solutionNotice(toAda, 'note', 'resolved')).toBe('noteWithoutMail')
+      for (const ticket of [toNobody, toKeys]) expect(solutionNotice(ticket, 'note', 'resolved')).toBe('note')
+      expect(solutionNotice(toAda, 'note', null)).toBeNull()
+    })
+
+    it('leaves no reply to write, whatever was picked or begun', () => {
+      for (const ticket of [toAda, toKeys]) {
+        expect(replyPossible(ticket, all)).toBe(false)
+        expect(composerMode(ticket, null, all)).toBe('note')
+        expect(composerMode(ticket, 'reply', all, 'reply')).toBe('note')
+      }
+    })
+
+    it('says that the text was a reply, until it is edited in the note', () => {
+      expect(replyInNote(toAda, 'note', 'reply')).toBe(true)
+      expect(replyInNote(toAda, 'note', writtenAs('reply', 'note', 'Restarted it.'))).toBe(false)
+      expect(replyInNote(toAda, 'note', null)).toBe(false)
+      expect(replyInNote(adas, 'note', 'reply')).toBe(false)
+    })
+  })
 })
 
 describe('what the text in the composer is', () => {
   const all = { reply: true, note: true }
-  const alone = { requester: null, key_requesters: [], state: 'open' } as unknown as Parameters<typeof composerMode>[0]
+  const alone = { requester: null, key_requesters: [], state: 'open', can_send_mail: true } as unknown as Parameters<typeof composerMode>[0]
   const withKeys = { ...alone, key_requesters: [{ contact_address: 'otto@example.com' }] } as unknown as typeof alone
 
   it('is what it was begun as, or a note once anything of it is written in one', () => {

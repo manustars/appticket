@@ -1,6 +1,6 @@
 //! A ticket is resolved with its solution written, and closed only once resolved (docs/domain-rules.md,
-//! "Tickets"): a reply on a ticket with a requester, an internal note on one with nobody to reply to,
-//! and one message for all the children of a parent. Asked for otherwise, on any route, the change is
+//! "Tickets"): a reply on a ticket with a requester, an internal note on one with nobody to reply to and
+//! on any where the help desk sends no mail, and one message for all the children of a parent. Asked for otherwise, on any route, the change is
 //! refused with a code and nothing changes.
 //!
 //! The test clock starts on Monday 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
@@ -30,6 +30,12 @@ const MISSING_REPLY: &str = "A ticket is resolved with its solution: write it in
                              requester that sets the ticket to resolved.";
 const MISSING_NOTE: &str = "A ticket is resolved with its solution: this one has no requester to \
                             reply to, so write it in an internal note that resolves the ticket.";
+const MISSING_NOTE_WITHOUT_MAIL: &str = "A ticket is resolved with its solution: this help desk sends no mail, so write it in an internal \
+     note that resolves the ticket.";
+const NO_MAIL: &str = "This help desk sends no mail: whoever installs it sets HD_MAIL_FROM and HD_SMTP_URL. Until \
+     then a ticket is resolved with an internal note.";
+const MAIL_IS_SENT: &str = "This help desk sends mail: send the solution to the children's \
+                            requesters as a message, without as_note.";
 const NOT_RESOLVED: &str = "Only a resolved ticket is closed: resolve it first, with its solution.";
 
 /// A desk with Ada, a requester of Brightfield.
@@ -810,33 +816,331 @@ async fn the_first_response_ends_with_the_solution(db: PgPool) {
     }
 }
 
-/// Where no mail is sent a ticket with a requester is not resolved, and the refusal says what to set;
-/// one with nobody to reply to is, with a note.
-#[sqlx::test]
-async fn without_a_sender_a_ticket_with_a_requester_says_that_mail_is_missing(db: PgPool) {
-    let desk = desk(db).await;
-    let number = desk.ada_writes().await;
+/// The agent with the address `email` and those permissions, on a help desk that sends no mail.
+async fn without_mail(
+    desk: &Desk,
+    email: &str,
+    permissions: &[Permission],
+    access: &CustomerAccess,
+) -> Client {
     let no_sender = AppState {
         sender: None,
         ..desk.state.clone()
     };
-    let mute = agent_with(
-        &desk.db,
+    agent_with(&desk.db, email, permissions, access)
+        .await
+        .in_state(no_sender)
+}
+
+/// Where no mail is sent the solution is a note, on a ticket with a requester too: it takes the
+/// permission to work tickets, not the one to reply. A reply is refused, and says what to set and what
+/// to do meanwhile. Once mail is set up a ticket still to be resolved needs a reply, and the one
+/// resolved stays so.
+#[sqlx::test]
+async fn without_mail_a_ticket_with_a_requester_is_resolved_with_a_note(db: PgPool) {
+    let desk = desk(db).await;
+    let works = [Permission::WorkTickets];
+    let mute = without_mail(&desk, "lena@northgate.test", &works, &CustomerAccess::All).await;
+    let everything = without_mail(
+        &desk,
+        "otto@northgate.test",
+        &Permission::ALL,
+        &CustomerAccess::All,
+    )
+    .await;
+    let [open, waiting, later] = [
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+    ];
+    desk.admin.moves(waiting, "waiting").await;
+    for number in [open, waiting] {
+        let before = whole(&mute, number).await;
+        let missing = refused(MISSING_NOTE_WITHOUT_MAIL, "solution_missing");
+        assert_eq!(asks(&mute, number, "resolved").await, missing);
+        for nothing in ["", " \n\t"] {
+            assert_eq!(notes(&mute, number, nothing).await, missing);
+        }
+        let not_resolved = refused(NOT_RESOLVED, "ticket_not_resolved");
+        assert_eq!(asks(&mute, number, "closed").await, not_resolved);
+        let (status, answer) = replies(&everything, number, "Restart it.", "resolved").await;
+        assert_eq!((status, answer), refused(NO_MAIL, "mail_not_configured"));
+        assert_eq!(whole(&mute, number).await, before, "nothing changed");
+
+        assert_eq!(notes(&mute, number, "Restarted it.").await.0, CREATED);
+        assert_eq!(state(&mute, number).await, "resolved");
+        assert_eq!(
+            written(&mute, number).await.last(),
+            Some(&entry("note", "Restarted it."))
+        );
+    }
+    let mail = desk.admin.get("/api/admin/mail").await;
+    assert_eq!(mail["outbox"]["waiting"], 0, "{mail}");
+    assert_eq!(asks(&mute, open, "closed").await.0, DONE);
+
+    assert_eq!(state(&desk.admin, waiting).await, "resolved");
+    assert_eq!(asks(&desk.admin, waiting, "closed").await.0, DONE);
+    let missing = refused(MISSING_REPLY, "solution_missing");
+    assert_eq!(notes(&desk.admin, later, "Restarted it.").await, missing);
+}
+
+/// A reply to the key requesters cannot be sent either, and a ticket without a requester is resolved
+/// with a note as ever.
+#[sqlx::test]
+async fn without_mail_a_ticket_without_a_requester_is_resolved_with_a_note(db: PgPool) {
+    let desk = desk(db).await;
+    let ivo = testing::requester(&desk.db, desk.brightfield, "ivo@brightfield.test").await;
+    crate::key_requesters::mark(&desk.db, ivo, None)
+        .await
+        .unwrap();
+    let works = [Permission::WorkTickets];
+    let mute = without_mail(&desk, "lena@northgate.test", &works, &CustomerAccess::All).await;
+    let number = opened(&desk, desk.brightfield, None).await;
+    let missing = refused(MISSING_NOTE, "solution_missing");
+    assert_eq!(asks(&mute, number, "resolved").await, missing);
+    let all = CustomerAccess::All;
+    let everything = without_mail(&desk, "otto@northgate.test", &Permission::ALL, &all).await;
+    let answer = replies(&everything, number, "Replaced it.", "resolved").await;
+    assert_eq!(answer, refused(NO_MAIL, "mail_not_configured"));
+    assert_eq!(notes(&mute, number, "Replaced it.").await.0, CREATED);
+    assert_eq!(state(&mute, number).await, "resolved");
+    assert_eq!(
+        written(&mute, number).await,
+        [entry("note", "Replaced it.")]
+    );
+}
+
+/// Without mail the solution of a parent is a note on it whoever its requester is, and so for an agent
+/// with access to all customers.
+#[sqlx::test]
+async fn without_mail_a_limited_agent_does_not_resolve_a_parent(db: PgPool) {
+    let desk = desk(db).await;
+    let own = testing::help_desk(&desk.db).await;
+    testing::requester(&desk.db, own, "nora@northgate.test").await;
+    let parent = opened(&desk, own, Some("nora@northgate.test")).await;
+    let child = desk.ada_writes().await;
+    testing::attach(&desk.db, child, parent).await.unwrap();
+    let access = CustomerAccess::Only(vec![own, desk.brightfield]);
+    let limited = without_mail(&desk, "lena@northgate.test", &Permission::ALL, &access).await;
+    let told = asks(&limited, parent, "resolved").await;
+    assert_eq!(told.0, FORBIDDEN);
+    assert_eq!(notes(&limited, parent, "Fixed.").await, told);
+    assert_eq!(state(&desk.admin, parent).await, "open");
+    assert_eq!(notes(&limited, child, "Fixed.").await.0, CREATED);
+}
+
+/// Without mail the children of a parent are resolved with the solution as an internal note on each,
+/// by an agent who works tickets with access to all customers, whether they reply or not. Nobody is
+/// written to, so the address of a requester with several is not asked for.
+#[sqlx::test]
+async fn without_mail_the_children_take_the_solution_as_a_note(db: PgPool) {
+    let desk = desk(db).await;
+    let db = &desk.db;
+    let own = testing::help_desk(db).await;
+    let harbor = testing::customer(db, "Harbor Lane").await;
+    let ivo = testing::requester(db, harbor, "ivo@harbor.test").await;
+    crate::key_requesters::mark(db, ivo, None).await.unwrap();
+    let mia = testing::requester(db, harbor, "mia@harbor.test").await;
+    crate::requesters::add_address(db, mia, "mia@home.test", &CustomerAccess::All)
+        .await
+        .unwrap();
+    let parent = opened(&desk, own, None).await;
+    let children = [
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+        opened(&desk, desk.brightfield, None).await,
+        opened(&desk, harbor, None).await,
+        opened(&desk, harbor, Some("mia@harbor.test")).await,
+    ];
+    for child in children {
+        testing::attach(db, child, parent).await.unwrap();
+    }
+    desk.admin.moves(children[1], "waiting").await;
+    let resolve = uri(parent, "resolve-children");
+    let message = json!({"body": "Mail works again."});
+    let body = json!({"body": "Mail works again.", "as_note": true});
+
+    let works = [Permission::WorkTickets];
+    let with_mail = agent_with(db, "otto@northgate.test", &works, &CustomerAccess::All).await;
+    let (status, _) = with_mail
+        .call("POST", &resolve, Some(message.clone()))
+        .await;
+    assert_eq!(
+        status, FORBIDDEN,
+        "with mail it takes the permission to reply"
+    );
+    // Asked for as the help desk does not work now, it is refused either way: a text for agents alone
+    // is never sent, and one for the requesters never left in a note.
+    for agent in [&with_mail, &desk.admin] {
+        let told = agent.call("POST", &resolve, Some(body.clone())).await;
+        assert_eq!(told, refused(MAIL_IS_SENT, "mail_configured"));
+    }
+    let all = CustomerAccess::All;
+    let everything = without_mail(&desk, "pia@northgate.test", &Permission::ALL, &all).await;
+    let told = everything.call("POST", &resolve, Some(message)).await;
+    assert_eq!(told, refused(NO_MAIL, "mail_not_configured"));
+    let announce = json!({"body": "Mail is down."});
+    let announcements = uri(parent, "announcements");
+    let told = everything
+        .call("POST", &announcements, Some(announce))
+        .await;
+    assert_eq!(told, refused(NO_MAIL, "mail_not_configured"));
+    let access = CustomerAccess::Only(vec![own, desk.brightfield, harbor]);
+    let limited = without_mail(&desk, "nora@northgate.test", &Permission::ALL, &access).await;
+    let (status, _) = limited.call("POST", &resolve, Some(body.clone())).await;
+    assert_eq!(status, FORBIDDEN);
+    let replies = [Permission::Reply];
+    let idle = without_mail(&desk, "ugo@northgate.test", &replies, &CustomerAccess::All).await;
+    let (status, _) = idle.call("POST", &resolve, Some(body.clone())).await;
+    assert_eq!(status, FORBIDDEN);
+
+    let mute = without_mail(&desk, "lena@northgate.test", &works, &CustomerAccess::All).await;
+    let blank = json!({"body": " \n", "as_note": true});
+    let (status, _) = mute.call("POST", &resolve, Some(blank)).await;
+    assert_eq!(status, REFUSED);
+    for child in children {
+        assert_ne!(state(&desk.admin, child).await, "resolved");
+    }
+    let done = mute.does("POST", &resolve, body, StatusCode::OK).await;
+    assert_eq!(done, json!({"resolved": 5, "people_written_to": 0}));
+    for child in children {
+        assert_eq!(state(&desk.admin, child).await, "resolved");
+        assert_eq!(
+            written(&desk.admin, child).await.last(),
+            Some(&entry("note", "Mail works again."))
+        );
+        let (_, history) = whole(&desk.admin, child).await;
+        assert_eq!(history[0]["change"]["new"], "resolved", "{history}");
+    }
+    assert_eq!(state(&desk.admin, parent).await, "open");
+    let mail = desk.admin.get("/api/admin/mail").await;
+    assert_eq!(mail["outbox"]["waiting"], 0, "{mail}");
+}
+
+/// Without mail a solution written as a note ends a first response still owed as where there is nobody
+/// to reply to: missed once past, else neither met nor missed, on a child too; and none starts again
+/// while the ticket stays resolved.
+#[sqlx::test]
+async fn without_mail_the_solution_ends_the_first_response(db: PgPool) {
+    let desk = desk(db).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let own = testing::help_desk(&desk.db).await;
+    let parent = opened(&desk, own, None).await;
+    let [in_time, child, late, replied] = [
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+    ];
+    testing::attach(&desk.db, child, parent).await.unwrap();
+    let mute = without_mail(
+        &desk,
         "lena@northgate.test",
         &Permission::ALL,
         &CustomerAccess::All,
     )
-    .await
-    .in_state(no_sender);
-    let (status, answer) = replies(&mute, number, "Restart it.", "resolved").await;
-    assert_eq!(status, REFUSED);
+    .await;
+    desk.at("2026-03-02T10:00:00Z");
+    // Sent while the help desk still sent mail.
     assert_eq!(
-        answer["error"],
-        "Sending mail is not configured on this help desk: whoever installs it sets HD_MAIL_FROM \
-         and HD_SMTP_URL."
+        replies(&desk.admin, replied, "Restart it.", "open").await.0,
+        SENT
     );
-    assert_eq!(state(&desk.admin, number).await, "open");
-    let nobodys = opened(&desk, desk.brightfield, None).await;
-    assert_eq!(notes(&mute, nobodys, "Replaced it.").await.0, CREATED);
-    assert_eq!(state(&desk.admin, nobodys).await, "resolved");
+    desk.at("2026-03-02T13:00:00Z");
+    assert_eq!(notes(&mute, in_time, "Restarted it.").await.0, CREATED);
+    let resolve = uri(parent, "resolve-children");
+    let body = json!({"body": "Mail works again.", "as_note": true});
+    mute.does("POST", &resolve, body, StatusCode::OK).await;
+    desk.at("2026-03-02T13:00:01Z");
+    for number in [late, replied] {
+        assert_eq!(notes(&mute, number, "Restarted it.").await.0, CREATED);
+    }
+    let solved = "solution by 2026-03-05T09:00:00Z met";
+    let first = "first_response by 2026-03-02T13:00:00Z";
+    for _ in 0..2 {
+        for number in [in_time, child] {
+            assert_eq!(desk.stands(number).await, format!("Standard 1: {solved}"));
+        }
+        for (number, ended) in [(late, "missed"), (replied, "met")] {
+            assert_eq!(
+                desk.stands(number).await,
+                format!("Standard 1: {first} {ended}, {solved}")
+            );
+        }
+        // Another priority starts none.
+        for number in [in_time, child, late, replied] {
+            desk.gives(number, "high").await;
+        }
+    }
+    // Nor does another customer.
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    desk.moves_to(in_time, oakmont, "remove").await;
+    assert_eq!(desk.stands(in_time).await, format!("Standard 1: {solved}"));
+}
+
+/// Who reads a ticket is told whether the help desk sends mail, and nothing else of it: the state of
+/// the mail stays for who may see it. Neither add-ons nor requesters are told.
+#[sqlx::test]
+async fn whether_mail_is_sent_is_told_with_the_ticket(db: PgPool) {
+    let desk = desk(db).await;
+    let number = desk.ada_writes().await;
+    let ticket = format!("/api/tickets/{number}");
+    let works = [Permission::WorkTickets];
+    let mute = without_mail(&desk, "lena@northgate.test", &works, &CustomerAccess::All).await;
+    assert_eq!(mute.get(&ticket).await["can_send_mail"], false);
+    let (status, _) = mute.call("GET", "/api/admin/mail", None).await;
+    assert_eq!(status, FORBIDDEN);
+    // A server that does not answer is configured all the same.
+    let status = crate::outbound::tracker("smtp://127.0.0.1:9").unwrap();
+    status.failed(&anyhow::anyhow!("no answer"));
+    let mail = crate::mail_status::MailStatus {
+        reading: None,
+        sending: Some(status),
+    };
+    let down = AppState {
+        mail,
+        ..desk.state.clone()
+    };
+    let otto = agent_with(
+        &desk.db,
+        "otto@northgate.test",
+        &Permission::ALL,
+        &CustomerAccess::All,
+    )
+    .await
+    .in_state(down);
+    assert_eq!(otto.get(&ticket).await["can_send_mail"], true);
+    let missing = refused(MISSING_REPLY, "solution_missing");
+    assert_eq!(notes(&otto, number, "Restarted it.").await, missing);
+    assert_eq!(
+        replies(&otto, number, "Restart it.", "resolved").await.0,
+        SENT
+    );
+    let mail = otto.get("/api/admin/mail").await;
+    assert_eq!(mail["outbox"]["waiting"], 1, "waiting to be sent: {mail}");
+
+    let ada = Client::requester(&desk.db, ADA).await;
+    let seen = ada.get(&format!("/api/portal/tickets/{number}")).await;
+    assert_eq!(seen.get("can_send_mail"), None);
+    let watch = addon(&desk.db, &desk.admin, "watch", &[TICKETS_READ]).await;
+    let seen = watch.get(&format!("/api/addon/tickets/{number}")).await;
+    assert_eq!(seen.get("can_send_mail"), None);
+}
+
+/// A requester who reads the portal of a help desk without mail sees the ticket resolved, and nothing
+/// of the note.
+#[sqlx::test]
+async fn without_mail_the_portal_shows_the_state_and_not_the_note(db: PgPool) {
+    let desk = desk(db).await;
+    let number = desk.ada_writes().await;
+    let ada = Client::requester(&desk.db, ADA).await;
+    let ticket = format!("/api/portal/tickets/{number}");
+    let before = ada.get(&ticket).await;
+    let works = [Permission::WorkTickets];
+    let mute = without_mail(&desk, "lena@northgate.test", &works, &CustomerAccess::All).await;
+    assert_eq!(notes(&mute, number, "Restarted it.").await.0, CREATED);
+    let after = ada.get(&ticket).await;
+    assert_eq!(after["state"], "resolved");
+    assert_eq!(after["conversation"], before["conversation"]);
+    assert!(!after.to_string().contains("Restarted it."), "{after}");
 }

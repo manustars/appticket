@@ -264,14 +264,14 @@ that is at the time. Agents who manage customers (`customers.manage`) choose ano
 on the customer's page, in the tab SLA, where they also give the customer a share of deadlines to
 respect and a threshold for at risk of its own in place of the installation's.
 
-A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or
-by an agent, and with it its deadlines, counted from its opening: when its solution is due and, for
-one from mail or from the portal, when its first response is, which ends with the first reply an agent
+A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or by
+an agent, and with it its deadlines, counted from its opening: when its solution is due and, for one
+from mail or from the portal, when its first response is, which ends with the first reply an agent
 writes, the one that resolves the ticket included. The solution's stops while the ticket waits, and is
 due again after what was left once the ticket is open; reopening a resolved ticket has it run on,
-without the time spent resolved. A solution written as a note, with nobody to reply to, ends a first
-response still owed, as missed if it was past, else as neither met nor missed; and so does closing,
-which only a resolved ticket can be.
+without the time spent resolved. A solution written as a note, with nobody to reply to or no mail to
+reply by, ends a first response still owed, as missed if it was past, else as neither met nor missed;
+and so does closing, which only a resolved ticket can be.
 When a ticket's priority changes, its times start again from the change, with those its SLA gives the
 new priority as the SLA reads then; when it moves to another customer they start again under that
 customer's SLA, or it has none from then on. The first response's starts again only while no agent
@@ -321,8 +321,9 @@ where the state of their waiting ticket says them, never the ticket's deadlines.
 
 A ticket is resolved only with its [solution](../GLOSSARY.md#work) written, and closed only once
 resolved. On the bench, choosing Resolved opens the composer for it: a reply to the requester or,
-without anybody to reply to, an internal note. The upgrade that brings the rule changes no ticket
-there is: those closed or resolved before stay so. What changes with it:
+without anybody to reply to or where the help desk sends no mail, an internal note. The upgrade that
+brings the rule changes no ticket there is: those closed or resolved before stay so. What changes with
+it:
 
 - A script of yours that resolves tickets through the API sends the solution with the change. For a
   ticket with a requester, `POST /api/tickets/{number}/replies` with `{"body": "…", "then":
@@ -331,11 +332,22 @@ there is: those closed or resolved before stay so. What changes with it:
   `solution_missing`, as is an empty text; on a ticket already resolved it still changes nothing.
 - A script that closes tickets resolves them first: closing an open or a waiting ticket is a 409 with
   the `code` `ticket_not_resolved`.
-- Resolving a ticket with a requester sends a reply, so it takes the permission to reply to
-  requesters (`tickets.reply`) beside the one to work tickets (`tickets.work`). Give the first to the
-  roles that resolve tickets and lack it.
-- It also takes a core set up to send mail: without `HD_MAIL_FROM` a ticket with a requester cannot be
-  resolved, and so not closed either, until it is set together with `HD_SMTP_URL`.
+- Where the help desk sends mail, resolving a ticket with a requester sends a reply, so it takes the
+  permission to reply to requesters (`tickets.reply`) beside the one to work tickets (`tickets.work`).
+  Give the first to the roles that resolve tickets and lack it.
+- Without `HD_MAIL_FROM` the help desk sends no mail, and every ticket is resolved with an internal
+  note, as one without a requester: the same call, and no permission to reply. The bench says that the
+  requester will not receive the solution. A reply is refused with a 409 and the `code`
+  `mail_not_configured`. `can_send_mail` in `GET /api/tickets/{number}` says whether the help desk sends
+  mail.
+- `POST /api/tickets/{number}/resolve-children` sends its `body` to the children's requesters, and is
+  refused in the same way while the help desk sends no mail. Then `"as_note": true` leaves it as an
+  internal note on each child, and writes to nobody; while the help desk sends mail that is a 409 with
+  the `code` `mail_configured`. So a script never takes the one for the other.
+- With `HD_MAIL_FROM` and without `HD_SMTP_URL` the help desk counts as sending mail: replies are
+  written as ever, resolve tickets, and wait in the outbox until it is set. Set both or neither.
+- Once mail is set up the tickets resolved before stay so, their notes are never sent, and a ticket with
+  a requester is resolved with a reply.
 - Add-ons are not concerned: they go on resolving the tickets they opened without a text, and an agent
   can then close those.
 

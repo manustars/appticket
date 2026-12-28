@@ -17,7 +17,7 @@ use crate::outbound::Sender;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::slas::TicketSla;
-use crate::solution::{self, Written};
+use crate::solution::{self, OutgoingMail, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewAssignee, NewValue};
 use crate::waiting::{
@@ -359,34 +359,45 @@ pub async fn add_note(
     author: Uuid,
     body: &str,
 ) -> Result<Uuid> {
-    write_note(db, clock, number, NoteAuthor::Agent(author), body, false).await
+    write_note(db, clock, number, NoteAuthor::Agent(author), body, None).await
 }
 
-/// Resolves a ticket with nobody to reply to, with its solution written in the internal note `body`:
-/// both or neither. A ticket whose requester can be replied to is refused, as its solution is a reply,
-/// and so is a closed one. One that is resolved already only gets the note.
+/// Resolves a ticket with nobody to reply to, or any where the help desk sends no `mail`, with its
+/// solution written in the internal note `body`: both or neither. A ticket whose requester can be
+/// replied to is refused, as its solution is a reply, and so is a closed one. One that is resolved
+/// already only gets the note.
 pub async fn resolve_with_note(
     db: &PgPool,
     clock: &Clock,
     number: i64,
     author: Uuid,
     body: &str,
+    mail: OutgoingMail,
 ) -> Result<Uuid> {
-    write_note(db, clock, number, NoteAuthor::Agent(author), body, true).await
+    write_note(
+        db,
+        clock,
+        number,
+        NoteAuthor::Agent(author),
+        body,
+        Some(mail),
+    )
+    .await
 }
 
 /// Adds an internal note to any ticket, closed ones too; an agent's draft there is cleared. An agent's
-/// is also the solution the ticket is resolved with when `resolving` (see [`resolve_with_note`]).
+/// is also the solution the ticket is resolved with (see [`resolve_with_note`]) when
+/// `resolving_where` says whether the help desk sends mail; with `None` the state stays as it is.
 pub(crate) async fn write_note(
     db: &PgPool,
     clock: &Clock,
     number: i64,
     author: NoteAuthor,
     body: &str,
-    resolving: bool,
+    resolving_where: Option<OutgoingMail>,
 ) -> Result<Uuid> {
     let body = body.trim();
-    if body.is_empty() && !resolving {
+    if body.is_empty() && resolving_where.is_none() {
         return rule("a note cannot be empty");
     }
     let mut tx = db.begin().await?;
@@ -403,14 +414,14 @@ pub(crate) async fn write_note(
     };
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
     // Written before the note, which then finds nothing left to record on the ticket.
-    match author {
-        NoteAuthor::Agent(agent) if resolving => {
+    match (author, resolving_where) {
+        (NoteAuthor::Agent(agent), Some(mail)) => {
             not_closed(state)?;
             let (to, by) = (NewState::Resolved, Changer::Agent(agent));
             let written = if body.is_empty() {
-                Written::Nothing
+                Written::Nothing(mail)
             } else {
-                Written::Note
+                Written::Note(mail)
             };
             change_state(&mut tx, ticket_id, to, by, written, at).await?;
             if body.is_empty() {
@@ -476,8 +487,10 @@ pub async fn set_state(
     number: i64,
     state: NewState,
     agent: Uuid,
+    mail: OutgoingMail,
 ) -> Result<()> {
-    move_by_hand(db, clock, number, state, agent, false, Written::Nothing).await
+    let written = Written::Nothing(mail);
+    move_by_hand(db, clock, number, state, agent, false, written).await
 }
 
 /// As [`set_state`], but a ticket that waits no longer stays as it is, and the change is refused: a
@@ -488,8 +501,10 @@ pub async fn set_state_if_waiting(
     number: i64,
     state: NewState,
     agent: Uuid,
+    mail: OutgoingMail,
 ) -> Result<()> {
-    move_by_hand(db, clock, number, state, agent, true, Written::Nothing).await
+    let written = Written::Nothing(mail);
+    move_by_hand(db, clock, number, state, agent, true, written).await
 }
 
 /// As [`set_state`], as it was before the solution was asked for.
@@ -501,7 +516,8 @@ pub async fn set_state_as_before(
     state: NewState,
     agent: Uuid,
 ) -> Result<()> {
-    move_by_hand(db, clock, number, state, agent, false, Written::AsBefore).await
+    let written = Written::AsBefore;
+    move_by_hand(db, clock, number, state, agent, false, written).await
 }
 
 async fn move_by_hand(
@@ -619,7 +635,7 @@ pub(crate) async fn reopen(
         TicketState::Closed => NewState::Closed,
         TicketState::Open | TicketState::Waiting | TicketState::Resolved => NewState::Open,
     };
-    move_state(tx, ticket, by, at, Some(message), Written::Nothing, to).await?;
+    move_state(tx, ticket, by, at, Some(message), Written::Unasked, to).await?;
     Ok(())
 }
 
@@ -674,8 +690,8 @@ async fn move_state(
         return Ok(found);
     }
     ticket_deadlines::follow(tx, ticket, from, to, at).await?;
-    if to == TicketState::Resolved && written == Written::Note {
-        // Nobody is left to reply to.
+    if to == TicketState::Resolved && matches!(written, Written::Note(_)) {
+        // Nobody is left to reply to, or no mail to reply by.
         ticket_deadlines::end_all(tx, ticket, at).await?;
     }
     let changed_by = match by {
@@ -866,7 +882,8 @@ pub async fn reply(
         // The change of state is refused for what is missing, unless the ticket is resolved already.
         let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
         let (to, by) = (NewState::Resolved, Changer::Agent(author));
-        change_state(&mut tx, ticket_id, to, by, Written::Nothing, at).await?;
+        let nothing = Written::Nothing(OutgoingMail::Configured);
+        change_state(&mut tx, ticket_id, to, by, nothing, at).await?;
         return rule("a reply cannot be empty");
     }
     let now: (Uuid, Option<Uuid>) =
@@ -924,9 +941,10 @@ pub(crate) async fn send(
     Ok(queued)
 }
 
-/// Does to the ticket what `reply` does besides being sent. `written` as a reply, it ends the first
-/// response deadline; and the ticket moves to the reply's state. One that is resolved with nobody to
-/// reply to keeps the solution as an internal note, also when key requesters are written to.
+/// Does to the ticket what `reply` does besides being sent. Written as a reply, it ends the first
+/// response deadline; and the ticket moves to the reply's state. One that is resolved with a note, or
+/// with nobody to reply to, keeps the solution as an internal note, also when key requesters are
+/// written to.
 pub(crate) async fn settle(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
@@ -944,7 +962,7 @@ pub(crate) async fn settle(
     );
     let found = change_state(tx, ticket, to, by, written, at).await?;
     let resolved = to == NewState::Resolved && found.from != TicketState::Resolved;
-    if resolved && !found.reachable {
+    if resolved && (matches!(written, Written::Note(_)) || !found.reachable) {
         insert_note(tx, ticket, NoteAuthor::Agent(reply.author), reply.body, at).await?;
     }
     Ok(())
@@ -1617,6 +1635,10 @@ pub struct AgentTicket {
     sla: Option<TicketSla>,
     /// The ticket's deadlines, as the ticket list gives them.
     deadlines: Vec<TicketDeadline>,
+    /// Whether the help desk sends mail, the same for every ticket: whether it has an address to send
+    /// from. False, no reply can be sent, and every ticket is resolved with an internal note. True also
+    /// while the mail server does not answer, or is not set, and replies wait to be sent.
+    can_send_mail: bool,
 }
 
 /// A ticket with everything written on it.
@@ -1835,12 +1857,13 @@ pub async fn detail_without_remote_sessions(db: &PgPool, number: i64) -> Result<
 
 /// The ticket as an agent with `access` sees it, the ticket's customer being within it: its
 /// parent, children and announcements are narrowed to the access. Its remote sessions and its
-/// deadlines read as they are at `now`.
+/// deadlines read as they are at `now`, and `mail` is whether the help desk sends any.
 pub async fn detail_within(
     db: &PgPool,
     number: i64,
     access: &CustomerAccess,
     now: OffsetDateTime,
+    mail: OutgoingMail,
 ) -> Result<AgentTicket> {
     let detail = detail_of(db, number, access, Some(now)).await?;
     let id = [detail.id];
@@ -1857,6 +1880,7 @@ pub async fn detail_within(
         sites: sites.unwrap_or_default(),
         sla,
         deadlines: deadlines.into_values().flatten().collect(),
+        can_send_mail: mail == OutgoingMail::Configured,
         detail,
     })
 }
@@ -2137,12 +2161,26 @@ mod tests {
         let by = |agent: Uuid, name: &str| serde_json::json!({"kind": "agent", "agent": {"id": agent, "name": name}});
 
         let waiting = NewState::Waiting(Waiting::Customer);
-        set_state(&db, &Clock::system(), n, waiting, marco)
-            .await
-            .unwrap();
-        set_state(&db, &Clock::system(), n, waiting, lena)
-            .await
-            .unwrap();
+        set_state(
+            &db,
+            &Clock::system(),
+            n,
+            waiting,
+            marco,
+            OutgoingMail::Configured,
+        )
+        .await
+        .unwrap();
+        set_state(
+            &db,
+            &Clock::system(),
+            n,
+            waiting,
+            lena,
+            OutgoingMail::Configured,
+        )
+        .await
+        .unwrap();
         reply(
             &db,
             &Clock::system(),
@@ -2173,9 +2211,16 @@ mod tests {
         )
         .await
         .unwrap();
-        set_state(&db, &Clock::system(), n, NewState::Closed, marco)
-            .await
-            .unwrap();
+        set_state(
+            &db,
+            &Clock::system(),
+            n,
+            NewState::Closed,
+            marco,
+            OutgoingMail::Configured,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             testing::state_changes(&db).await,
