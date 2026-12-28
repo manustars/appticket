@@ -118,7 +118,6 @@ impl Team {
             "" => "none".to_owned(),
             "dora" => self.dora.to_string(),
             "nina" => self.nina.to_string(),
-            "omar" => self.omar.to_string(),
             _ => panic!("{assignee} has no ticket"),
         };
         let uri = format!("/api/tickets?assignee={of}&state={state}");
@@ -653,20 +652,15 @@ fn of_an_agent(permitted: bool) -> String {
 }
 
 /// No file has a ticket's assignee beside its times. Made without the filter on an agent it has the times
-/// and names no agent, whoever makes it, with whatever other filter and whether figures per agent are on
-/// or off. Filtered on one it has no times, and names the assignee to who may see the figures of others,
+/// and names no agent, whoever makes it, with each of the other filters and whether figures per agent are
+/// on or off. Filtered on one it has no times, and names the assignee to who may see the figures of others,
 /// not to an agent who filters on themself without that. It takes that filter as every tab does, and
 /// refuses it in the same words.
 #[sqlx::test]
 async fn no_file_names_the_assignee_beside_the_times(db: PgPool) {
     let team = Team::new(db).await;
     let brightfield = team.desk.brightfield;
-    let topic = json!({"parent_id": null, "names": {"en": "Account", "it": "Account"}});
-    let admin = team.desk.admin().await;
-    let topic = admin
-        .does("POST", "/api/topics", topic, StatusCode::CREATED)
-        .await;
-    let topic = topic["id"].as_str().unwrap();
+    let topic = team.desk.topic(None, "Account", "Account").await;
     let solved = team.numbered("nina", "resolved").await;
     let uri = format!("/api/tickets/{solved}/topic");
     team.desk.puts(&uri, json!({"topic_id": topic})).await;
@@ -686,6 +680,8 @@ async fn no_file_names_the_assignee_beside_the_times(db: PgPool) {
                 ("&hours=clock".to_owned(), within),
                 (format!("&customer={brightfield}"), 5),
                 (format!("&topic={topic}"), 1),
+                ("&priority=normal".to_owned(), within),
+                ("&origin=mail".to_owned(), 2),
             ] {
                 let file = File::of(&agent, &format!("{DAY}{more}")).await;
                 assert_eq!(file.columns(), COLUMNS, "{name}{more}");

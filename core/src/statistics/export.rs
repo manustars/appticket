@@ -1,6 +1,6 @@
 //! The tickets opened in the period as a CSV file (docs/domain-rules.md, "Statistics"; ADR 0021): one
 //! row for each, under the same rules as the page it comes from. Each time and each outcome is what the
-//! page counts of the ticket. No file names a ticket's assignee beside its times.
+//! page counts of the ticket.
 
 use std::collections::HashMap;
 
@@ -257,6 +257,7 @@ pub async fn tickets_file(
     let times_told = span.covered.times_told;
     // Never beside the times, from which those of each agent could be added up. They are left out only
     // of a file filtered on an agent, which `begin_read` refuses while figures per agent are off.
+    // The route refuses that filter on a file for the customer: here it is only a guard.
     let with_assignee = !times_told && reader.sees_others() && !making.for_customer;
     limit_each_query(&mut tx, making.for_the_database).await?;
     // A ticket of the period can be replied to and resolved after it.
@@ -435,7 +436,6 @@ struct File {
     /// empty, and so are the instants of its first response and of its solution, which beside that of
     /// its opening tell how long they took.
     times_told: bool,
-    /// Never together with the times.
     with_assignee: bool,
     csv: csv::Writer<Vec<u8>>,
 }

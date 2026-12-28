@@ -85,7 +85,7 @@ impl Desk {
         File::of(&self.admin().await, query).await
     }
 
-    async fn topic(&self, parent: Option<&str>, en: &str, it: &str) -> String {
+    pub(super) async fn topic(&self, parent: Option<&str>, en: &str, it: &str) -> String {
         let body = json!({"parent_id": parent, "names": {"en": en, "it": it}});
         let admin = self.admin().await;
         let topic = admin.does("POST", "/api/topics", body, CREATED).await;
