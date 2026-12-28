@@ -301,7 +301,7 @@ media_type = "{media_type_name}"
     );
 
     // The agent resolves it: the add-on acknowledges the event in Zabbix.
-    core.set_state(number, "resolved").await;
+    core.resolve(number).await;
     core.wait_for_deliveries().await;
     let acknowledged = zabbix.acknowledges(&event).await;
     let [(user, action_bits, message)] = &acknowledged[..] else {

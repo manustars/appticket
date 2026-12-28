@@ -265,9 +265,10 @@ respect and a threshold for at risk of its own in place of the installation's.
 A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or
 by an agent, and with it its deadlines, counted from its opening: when its solution is due and, for
 one from mail or from the portal, when its first response is, which ends with the first reply an
-agent writes. The solution's stops while the ticket waits, and is due again after what was left once
+agent writes, the one that resolves the ticket included. The solution's stops while the ticket waits, and is due again after what was left once
 the ticket is open; reopening a resolved ticket has it run on, without the time spent resolved; and
-closing a ticket not resolved ends it, as missed if it was past, else as neither met nor missed.
+closing, which only a resolved ticket can be, ends a first response still owed, as missed if it was
+past, else as neither met nor missed.
 When a ticket's priority changes, its times start again from the change, with those its SLA gives the
 new priority as the SLA reads then; when it moves to another customer they start again under that
 customer's SLA, or it has none from then on. The first response's starts again only while no agent
@@ -313,6 +314,24 @@ true` too, as the bench does: if the ticket waits no longer, because a message r
 for instance, it is left as it is and the answer is a 409 with the `code` `ticket_not_waiting`.
 Without it the ticket is put back in Waiting. Requesters read the reason and the date in the portal,
 where the state of their waiting ticket says them, never the ticket's deadlines.
+
+A ticket is resolved only with its [solution](../GLOSSARY.md#work) written, and closed only once
+resolved. On the bench, choosing Resolved opens the composer for it: a reply to the requester or,
+without anybody to reply to, an internal note. The upgrade that brings the rule changes no ticket
+there is: those closed or resolved before stay so. What changes with it:
+
+- A script of yours that resolves tickets through the API sends the solution with the change. For a
+  ticket with a requester, `POST /api/tickets/{number}/replies` with `{"body": "…", "then":
+  "resolved"}`; for one without, `POST /api/tickets/{number}/notes` with `{"body": "…", "resolve":
+  true}`. `PUT /api/tickets/{number}/state` with `resolved` is refused with a 409 and the `code`
+  `solution_missing`, as is an empty text; on a ticket already resolved it still changes nothing.
+- A script that closes tickets resolves them first: closing an open or a waiting ticket is a 409 with
+  the `code` `ticket_not_resolved`.
+- Resolving a ticket with a requester sends a reply, so it takes the permission to reply to
+  requesters (`tickets.reply`) beside the one to work tickets (`tickets.work`), and the core has to
+  be set up to send mail. Give the first to the roles that resolve tickets and lack it.
+- Add-ons are not concerned: they go on resolving the tickets they opened without a text, and an agent
+  can then close those.
 
 A ticket waiting for an intervention agreed for a date returns to Open by itself on that day, so that
 it is among the tickets to act on when the day's work starts: as the coverage of its SLA starts, of

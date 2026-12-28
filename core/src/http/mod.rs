@@ -25,6 +25,7 @@ use crate::mail_status::MailStatus;
 use crate::outbound::Sender;
 use crate::sign_in_limits::{Guarded, SignInLimits};
 use crate::slas::{Day, PriorityTime, SlaRefused};
+use crate::solution::SolutionRefused;
 use crate::ticket_deadlines::Kind;
 use crate::waiting::WaitingRefused;
 use crate::working_time::NoAnswer;
@@ -556,6 +557,8 @@ pub enum ApiError {
     /// A ticket is not put in Waiting without a reason, or an agreed intervention without its date
     /// or for a day that is past.
     Waiting(WaitingRefused),
+    /// A ticket is not resolved without its solution, or not closed before it is resolved.
+    Solution(SolutionRefused),
     /// An SLA, a value of the settings that go with the SLAs or a customer's own value does not
     /// change as asked.
     Sla(SlaRefused),
@@ -616,6 +619,15 @@ impl IntoResponse for ApiError {
                     WaitingRefused::NoDate => ProblemCode::AgreedDateMissing,
                     WaitingRefused::PastDate => ProblemCode::AgreedDatePast,
                     WaitingRefused::NotWaiting => ProblemCode::TicketNotWaiting,
+                });
+                (StatusCode::CONFLICT, why.to_string())
+            }
+            ApiError::Solution(why) => {
+                code = Some(match why {
+                    SolutionRefused::NoReply | SolutionRefused::NoNote => {
+                        ProblemCode::SolutionMissing
+                    }
+                    SolutionRefused::NotResolved => ProblemCode::TicketNotResolved,
                 });
                 (StatusCode::CONFLICT, why.to_string())
             }
@@ -831,6 +843,11 @@ pub enum ProblemCode {
     AgreedDatePast,
     /// A change asked for only if the ticket is still waiting, on one that waits no longer.
     TicketNotWaiting,
+    /// A ticket moved to Resolved without its solution: a reply to its requester or, on a ticket
+    /// with nobody to reply to, an internal note.
+    SolutionMissing,
+    /// A ticket closed that is not resolved.
+    TicketNotResolved,
     /// An SLA with no name.
     SlaNameMissing,
     /// A name of an SLA over 100 characters.
@@ -1202,6 +1219,7 @@ impl From<crate::error::Error> for ApiError {
             crate::error::Error::Forbidden(why) => ApiError::Forbidden(why),
             crate::error::Error::AddressOutsideDomains => ApiError::AddressOutsideDomains,
             crate::error::Error::Waiting(why) => ApiError::Waiting(why),
+            crate::error::Error::Solution(why) => ApiError::Solution(why),
             crate::error::Error::Sla(why) => ApiError::Sla(why),
             crate::error::Error::SessionEnded => ApiError::Unauthorized,
             crate::error::Error::Internal(error) => ApiError::Internal(error),

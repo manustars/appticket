@@ -124,7 +124,7 @@ impl Desk {
     pub(super) async fn moves(&self, number: i64, changes: &[(&str, &str)]) {
         for (state, instant) in changes {
             self.at(instant);
-            self.admin().await.moves(number, state).await;
+            self.admin().await.moves_as_before(number, state).await;
         }
     }
 

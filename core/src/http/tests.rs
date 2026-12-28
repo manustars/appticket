@@ -65,6 +65,7 @@ mod services_within_access;
 pub mod session_limits;
 mod sla_what_if;
 mod slas;
+mod solution;
 mod statistics;
 mod statistics_agents;
 mod statistics_customers;
@@ -286,11 +287,54 @@ impl Client {
         answer
     }
 
-    /// The agent moves ticket `number` to `state`, to Waiting for the customer.
+    /// The agent moves ticket `number` to `state`, to Waiting for the customer and to Resolved with its
+    /// solution: a reply, or a note on a ticket without a requester. One closed is resolved first.
     pub async fn moves(&self, number: i64, state: &str) {
+        if state == "resolved" {
+            return self.solves(number, "It is fixed.").await;
+        }
+        if state == "closed" {
+            let ticket = self.get(&format!("/api/tickets/{number}")).await;
+            if ticket["state"] != "resolved" {
+                self.solves(number, "It is fixed.").await;
+            }
+        }
         let uri = format!("/api/tickets/{number}/state");
         self.does("PUT", &uri, state_change(state), StatusCode::NO_CONTENT)
             .await;
+    }
+
+    /// The agent moves ticket `number` to `state` with nothing written, as was done before a ticket was
+    /// resolved only with its solution and closed only once resolved: such tickets stay as they are.
+    pub async fn moves_as_before(&self, number: i64, state: &str) {
+        let state: crate::tickets::TicketState = serde_json::from_value(state.into()).unwrap();
+        let waiting = state == crate::tickets::TicketState::Waiting;
+        let reason = waiting.then_some(crate::waiting::WaitingReason::Customer);
+        let to = crate::waiting::NewState::asked(state, reason, None).unwrap();
+        let AppState { db, clock, .. } = &self.state;
+        let agent = match self.agent {
+            // Known by its session only.
+            agent if agent.is_nil() => self.get("/api/session").await["id"].clone(),
+            agent => serde_json::json!(agent),
+        };
+        let agent = serde_json::from_value(agent).unwrap();
+        crate::tickets::set_state_as_before(db, clock, number, to, agent)
+            .await
+            .unwrap();
+    }
+
+    /// The agent resolves ticket `number` with the solution `body`: a reply, or a note on a ticket
+    /// without a requester.
+    pub async fn solves(&self, number: i64, body: &str) {
+        let uri = format!("/api/tickets/{number}");
+        let (uri, solution, done) = if self.get(&uri).await["requester"].is_null() {
+            let note = serde_json::json!({"body": body, "resolve": true});
+            (format!("{uri}/notes"), note, StatusCode::CREATED)
+        } else {
+            let reply = serde_json::json!({"body": body, "then": "resolved"});
+            (format!("{uri}/replies"), reply, StatusCode::ACCEPTED)
+        };
+        self.does("POST", &uri, solution, done).await;
     }
 
     /// The requester writes on their ticket `number` in the portal.
@@ -1261,14 +1305,7 @@ async fn an_addon_receives_the_changes_of_a_ticket_s_state(db: PgPool) {
     let brightfield = testing::customer(&db, "Brightfield").await;
     let n = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
 
-    let (status, json) = api
-        .call(
-            "PUT",
-            &format!("/api/tickets/{n}/state"),
-            Some(serde_json::json!({ "state": "resolved" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
+    api.moves(n, "resolved").await;
     let (status, _) = api
         .call(
             "PUT",
@@ -3325,14 +3362,7 @@ async fn announcements_are_sent_and_listed_through_the_api(db: PgPool) {
     let seen = bot.get(&format!("/api/addon/tickets/{outage}")).await;
     assert!(!seen.to_string().contains("ada@brightfield.test"), "{seen}");
 
-    let (status, _) = worker
-        .call(
-            "PUT",
-            &format!("/api/tickets/{outage}/state"),
-            Some(serde_json::json!({ "state": "closed" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    replier.moves_as_before(outage, "closed").await;
     let (status, json) = replier.call("POST", &uri, body).await;
     assert_eq!(status, StatusCode::CONFLICT, "from a closed parent: {json}");
 }

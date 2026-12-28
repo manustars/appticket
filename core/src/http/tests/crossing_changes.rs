@@ -145,7 +145,7 @@ impl Tickets {
             State => (
                 "PUT",
                 format!("{child}/state"),
-                Some(json!({"state": "resolved"})),
+                Some(json!({"state": "waiting", "waiting_reason": "third_party"})),
             ),
             Topic => (
                 "PUT",

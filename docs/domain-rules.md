@@ -299,6 +299,19 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   answers is not closed. Agents see on the new ticket which ticket it follows, and on the closed one
   every ticket that follows it, newest first; the closed ticket changes in nothing else, and the
   sender sees nothing of it. Tickets opened any other way follow none.
+- An agent resolves a ticket only with its solution written: the reply sent to the requester with the
+  change of state or, on a ticket with nobody to reply to (without a requester, or whose departed
+  requester has no address left), an internal note written in the same change. Where a ticket without a requester has key requesters, a reply to them that
+  resolves it is kept as such a note too. Spaces alone are no solution. Without one the ticket is not
+  resolved and nothing changes, whatever asked for it: the ticket's page, a command, an Undo or the
+  API. A ticket already resolved asks for no other solution; one reopened since does. Resolving takes
+  the permission to work tickets, and with a requester also the one to reply; a parent without a
+  requester is resolved by an agent with access to all customers, as its notes are theirs to write.
+- Only a resolved ticket is closed, however it was resolved: an open or a waiting one is resolved
+  first, and one reopened is resolved again. Tickets closed from another state before this rule, and
+  those resolved with nothing written, stay as they are.
+- An add-on resolves the tickets it opened without a text, as nobody asked and its own notes say what
+  happened; an agent then closes them.
 - A ticket is waiting only with a waiting reason, and has one only while it waits. The reasons
   are a fixed list of the product, not the help desk's to extend: waiting for the customer,
   waiting for a supplier or another third party, an intervention agreed for a date. The last has
@@ -384,7 +397,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
 - A parent ticket belongs to the help desk's own organization; its children keep their own customer
   and requester. Resolving the children of a parent sends a message to each child's requester and to
   the key requesters of each child's customer, each person once, and resolves every child that is
-  open or waiting; the parent itself is resolved separately. Before that, at any time and as often
+  open or waiting; the parent itself is resolved separately. The message is the solution of each
+  child, and its first reply when it had none, also on a child whose requester was sent it on another
+  child: it is kept there too, and says on which ticket it was sent. A child with nobody to reply to
+  keeps it as an internal note. Before that, at any time and as often
   as needed, an agent who can reply to requesters sends an announcement from a parent that is not
   closed: it goes to the key requesters of its children's customers and of the customers that use
   the services the parent links. Apart from a ticket that follows a closed one of another
@@ -523,9 +539,11 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   met up to its due instant, that instant included, and missed after it, and later replies change
   nothing. Automatic messages, announcements and notes are no reply, nor is a draft not sent. The
   message sent as the children of a parent are resolved is a reply on each child it is written on,
-  whether it goes there to the requester or to a key requester.
-  Until the ticket is closed nothing stops the first response time: not waiting, nor resolving a
-  ticket nobody replied to, which still owes its reply.
+  whether it goes there to the requester or to a key requester, and on each child whose requester was
+  sent it on another. So a ticket resolved with a reply nobody had replied to before, as one solved on
+  the phone, ends its first response time at that reply.
+  Until the ticket is closed nothing else stops the first response time: not waiting, nor resolving a
+  ticket with a note or, as an add-on does, without a text, which still owes its reply.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
   waiting reason, and runs on when the ticket returns to Open: meanwhile the deadline has no due
@@ -563,10 +581,11 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   stopped has no part in it, and a ticket whose deadlines have all ended or stopped has none.
 - A deadline that was missed stays missed, whatever happens to the ticket afterwards: a change of
   priority, a move, a reopening.
-- Closing a ticket without resolving it, or one nobody replied to, ends the deadlines that have not
-  ended, stopped or not. One missed by then is missed; one not missed counts neither as met nor as
-  missed. The same holds for a ticket reopened and then closed without another solution, though it
-  met its deadline at the one before.
+- Closing a ticket nobody replied to ends its first response deadline when that has not ended. One
+  missed by then is missed; one not missed counts neither as met nor as missed. The same holds for
+  both deadlines of a ticket closed without being resolved, or reopened and then closed without
+  another solution, though it met its deadline at the one before: only tickets closed before that
+  needed a solution are such.
 - Apart from a change of priority and a move, a ticket keeps the SLA it was opened with, as it
   read then: editing an SLA, giving a customer another one or making another one the default applies
   to the tickets opened afterwards, and retiring an SLA to no ticket, open or to come.
@@ -650,8 +669,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   months of a period add up to its figure.
 - A ticket counts as opened on the day of its opening, and as resolved on the day of its last
   solution, while that stands: one reopened since does not count as resolved until it is resolved
-  again, one closed after it was resolved still does, and one closed without being resolved never
-  does.
+  again, one closed after it was resolved still does, and one closed without being resolved, as could
+  be done before closing needed a solution, never does.
 - A ticket counts under the customer, the topic, the priority and the assignee it has when the
   figures are read, as in the ticket list: moved to another customer, it counts there with its past,
   and no longer where it was; assigned to another agent, it counts for them, also when it was

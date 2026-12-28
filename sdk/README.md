@@ -128,7 +128,9 @@ portal, is announced by its first message's `message.received`, with its `ticket
 
 A ticket moved from one state to another (`open`, `waiting`, `resolved`, `closed`), recorded in
 the same transaction as the change. A move that leaves the state as it was sends nothing, and a
-closed ticket never moves again.
+closed ticket never moves again. A ticket is closed only once resolved, so an agent who finishes
+with one that is open or waiting sends you two changes, first to `resolved` and then to `closed`; by a
+core older than this rule, one closed from another state sends `closed` alone.
 
 ```json
 { "ticket_number": 42, "old_state": "waiting", "new_state": "open",
@@ -908,6 +910,10 @@ add-on in `changed_by`. Resolving a ticket already resolved changes nothing and 
 (204 again). A ticket an agent opened, one a message opened and one another add-on opened are
 refused (409), and so is a closed one; a ticket that does not exist is not found (404). As for an
 agent's resolution, a message that joins the ticket reopens it.
+
+An agent resolves a ticket only with its solution written, a reply or an internal note, and closes
+only a resolved one; nothing of this is asked of an add-on, which resolves without a text. Add a note
+when the ticket should say why. Once your add-on has resolved a ticket, an agent can close it.
 
 The core does not refuse a ticket an agent has worked on: whether to resolve it then is the
 add-on's rule ([ADR 0010](../docs/adr/0010-monitoring-add-ons-open-tickets-by-explicit-rules.md):

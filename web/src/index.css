@@ -784,6 +784,8 @@ span.state.closed::before { border-color: var(--muted); border-radius: 1px; back
 .composer.note .mode-hint { color: var(--note-ink); }
 .composer .nothing-to-send { margin: 0; font-size: 0.8667rem; }
 .composer .nothing-to-send:empty { position: absolute; }
+.composer .solution-notice { margin: 0; font-size: 0.8667rem; font-weight: 700; }
+.composer .solution-notice:empty { position: absolute; }
 .composer .reply-to { color: var(--muted); font-size: 0.8667rem; }
 /* The composer grows with its text up to a limit (set by the code), then scrolls. */
 .composer textarea { overflow-y: auto; min-height: 7.5rem; }

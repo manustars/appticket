@@ -205,7 +205,8 @@ impl Queue {
                               in_reply_to, "references", from_address, from_name, to_address,
                               subject, body_text, send_attempts
                        FROM messages
-                       WHERE direction = 'outbound' AND sent_at IS NULL AND send_attempts < $1
+                       WHERE direction = 'outbound' AND sent_at IS NULL AND sent_with IS NULL
+                         AND send_attempts < $1
                          AND (next_attempt_at IS NULL OR next_attempt_at <= now())
                        ORDER BY created_at
                        LIMIT 1
@@ -448,6 +449,7 @@ mod tests {
                         author: a,
                         body: text,
                         then: TicketState::Waiting,
+                        works: true,
                     },
                     None,
                 )
@@ -497,6 +499,7 @@ mod tests {
             author,
             body: "Restart it.",
             then: TicketState::Waiting,
+            works: true,
         };
         tickets::reply(&db, &ahead, &testing::sender(), n, &reply, None)
             .await
@@ -554,6 +557,7 @@ mod tests {
                 author: a,
                 body: "Restart it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -578,6 +582,7 @@ mod tests {
                 author: a,
                 body: "Again.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )

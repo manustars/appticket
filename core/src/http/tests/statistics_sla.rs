@@ -70,9 +70,13 @@ impl Desk {
     pub(super) async fn replies(&self, number: i64, then: &str, instant: &str) {
         self.at(instant);
         let uri = format!("/api/tickets/{number}/replies");
-        let reply = json!({"body": "Restart it.", "then": then});
+        let closes = then == "closed";
+        let reply = json!({"body": "Restart it.", "then": if closes { "open" } else { then }});
         let admin = self.admin().await;
         admin.does("POST", &uri, reply, StatusCode::ACCEPTED).await;
+        if closes {
+            admin.moves_as_before(number, then).await;
+        }
     }
 
     pub(super) async fn puts(&self, uri: &str, body: Value) {

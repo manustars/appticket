@@ -300,6 +300,7 @@ async fn a_message_that_left_the_inbox_is_not_read_there(db: PgPool) {
             author: desk.omar.agent,
             body: "We are on it.",
             then: crate::tickets::TicketState::Waiting,
+            works: true,
         },
         Some("dora@brightfield.test"),
     )

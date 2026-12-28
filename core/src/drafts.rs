@@ -135,6 +135,7 @@ mod tests {
                 author: marco,
                 body: "Buongiorno Ada, grazie",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )

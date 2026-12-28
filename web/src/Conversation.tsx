@@ -11,7 +11,7 @@ import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
 import { breakAfterAt } from './people'
 import { remoteSessionEnd } from './remoteSession'
-import { assetHref } from './route'
+import { assetHref, ticketHref } from './route'
 import { useSession } from './session'
 import { Tag } from './Tag'
 
@@ -137,7 +137,14 @@ function Entry({ entry, requester }: {
       <Written look="reply" at={entry.created_at} who={entry.author_name ?? (entry.from_name || entry.from_address)}
         what={entry.author_name ? t('entry.writer.agent') : undefined}>
         <p className="conversation-kind">
-          <span>{t('entry.reply', { address: entry.to_address ?? '—' })}</span>{' '}
+          <span>
+            {entry.sent_on_ticket
+              ? rich('entry.replySentOn', {
+                address: entry.to_address ?? '—', number: String(entry.sent_on_ticket),
+                link: (inner) => <a href={ticketHref(entry.sent_on_ticket!)}>{inner}</a>,
+              })
+              : t('entry.reply', { address: entry.to_address ?? '—' })}
+          </span>{' '}
           <SendStatus sentAt={entry.sent_at} gaveUp={entry.gave_up} />
         </p>
         {entry.subject && <p className="subject">{entry.subject}</p>}

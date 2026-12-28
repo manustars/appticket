@@ -158,7 +158,7 @@ async fn an_automatic_reply_joins_its_ticket_and_changes_nothing_else(db: PgPool
     let in_portal = format!("/api/portal/tickets/{number}");
     let mut marks = vec![false];
     for state in ["open", "waiting", "resolved"] {
-        desk.agent.moves(number, state).await;
+        desk.agent.moves_as_before(number, state).await;
         // Changed last, so that it is the first in every list.
         desk.mailbox.receives(ADA, "", None).await;
         let lists = async |desk: &Desk| {
@@ -194,7 +194,7 @@ async fn an_automatic_reply_joins_its_ticket_and_changes_nothing_else(db: PgPool
     let answers = format!("In-Reply-To: <{first}>\r\n");
     assert!(reply.contains(&answers), "{reply}");
 
-    desk.agent.moves(number, "resolved").await;
+    desk.agent.moves_as_before(number, "resolved").await;
     desk.mailbox.receives(ADA_AT_HOME, "", Some(&first)).await;
     let ticket = desk.ticket(number).await;
     assert_eq!(ticket["state"], "open");
@@ -298,7 +298,7 @@ async fn an_automatic_message_answering_no_ticket_waits_in_the_inbox(db: PgPool)
 async fn agents_sort_an_automatic_message_as_any_other(db: PgPool) {
     let mut desk = Desk::new(&db).await;
     let (number, _) = desk.ticket_of_ada().await;
-    desk.agent.moves(number, "resolved").await;
+    desk.agent.moves_as_before(number, "resolved").await;
     let new = "new.person@brightfield.test";
     let opening = desk.mailbox.receives(new, OUT_OF_OFFICE, None).await;
     for _ in 0..2 {
@@ -430,7 +430,7 @@ async fn any_other_message_and_a_delivery_report_are_treated_as_before(db: PgPoo
         &report_in_capitals,
     ] {
         let (number, first) = desk.ticket_of_ada().await;
-        desk.agent.moves(number, "resolved").await;
+        desk.agent.moves_as_before(number, "resolved").await;
         let from = "MAILER-DAEMON@mail.test";
         desk.mailbox.receives(from, headers, Some(&first)).await;
         let mut ticket = desk.ticket(number).await;
@@ -457,7 +457,7 @@ async fn any_other_message_and_a_delivery_report_are_treated_as_before(db: PgPoo
 async fn a_message_kept_by_its_headers_or_without_a_sender_is_marked_too(db: PgPool) {
     let mut desk = Desk::new(&db).await;
     let (number, first) = desk.ticket_of_ada().await;
-    desk.agent.moves(number, "resolved").await;
+    desk.agent.moves_as_before(number, "resolved").await;
     desk.mailbox.max_message_bytes = 2048;
     let padding = "x".repeat(4096);
     let large = |from: &str, headers: &str| {

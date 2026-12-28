@@ -8,6 +8,8 @@
   "error.unreachable": "Il core non è raggiungibile.",
   "error.addressOutsideDomains": "Solo un operatore con accesso a tutti i clienti può registrare un indirizzo fuori dai domini di posta del cliente.",
   "error.ticketNotWaiting": "Il ticket non è più in attesa: il motivo dell'attesa non è stato cambiato.",
+  "error.solutionMissing": "Un ticket si risolve con la sua soluzione: scrivila in una risposta al richiedente o, se non c'è un richiedente, in una nota interna.",
+  "error.ticketNotResolved": "Si può chiudere solo un ticket risolto: prima risolvilo, scrivendo la soluzione.",
   "error.agreedDatePast": "La data dell'intervento è passata: scegli oggi o un giorno successivo.",
   "error.slaNameMissing": "Dai un nome allo SLA.",
   "error.slaNameTooLong": "Il nome di uno SLA è lungo al massimo 100 caratteri.",
@@ -474,6 +476,9 @@
   "ticket.followsOutsideAccess": "di un cliente fuori dal tuo accesso ai clienti",
   "ticket.followedBy": "Seguito da",
   "ticket.confirmClose": "Chiudere il ticket #{number}? La chiusura è definitiva: il ticket non potrà essere riaperto e un nuovo messaggio del richiedente aprirà un nuovo ticket.",
+  "ticket.cannotResolve.work": "Non puoi risolvere questo ticket: il tuo ruolo non permette di cambiarne lo stato.",
+  "ticket.cannotResolve.reply": "Non puoi risolvere questo ticket: la soluzione è una risposta al richiedente e il tuo ruolo non permette di rispondere.",
+  "ticket.cannotResolve.parentNote": "Non puoi risolvere questo ticket: senza un richiedente la soluzione è una nota interna, e su un ticket padre la scrive solo un operatore con accesso a tutti i clienti.",
   "ticket.moved": "Ticket spostato.",
   "ticket.movedWithRequester": {
     "one": "Spostato {count} ticket di questo richiedente.",
@@ -487,6 +492,7 @@
   "ticket.emptyTimelineWrite": "Su questo ticket non è ancora stato scritto nulla. Comincia scrivendo qui sotto.",
   "ticket.closedNotice": "Questo ticket è chiuso in modo definitivo. Un nuovo messaggio del richiedente apre un nuovo ticket, che fa seguito a questo. Gli operatori possono comunque aggiungere note interne.",
   "entry.reply": "Risposta a {address}",
+  "entry.replySentOn": "Risposta a {address}, inviata sul ticket <link>#{number}</link>",
   "entry.noteForAgents": "Nota interna, la leggono solo gli operatori",
   "entry.writer.agent": "Operatore",
   "entry.writer.addon": "Add-on",
@@ -554,6 +560,7 @@
   "composer.replyKeyRequestersPlaceholder": "Scrivi ai richiedenti chiave…",
   "composer.notePlaceholder": "Scrivi una nota per gli operatori…",
   "composer.then": "Stato del ticket dopo l'invio",
+  "composer.thenAsItIs": "Com'è ora",
   "composer.thenForCustomer": "Con questa risposta il ticket resta in attesa del cliente. Motivo attuale: {reason}.",
   "composer.to": "A",
   "composer.chooseAddress": "Scegliere un indirizzo…",
@@ -566,6 +573,11 @@
   "composer.addNote": "Aggiungi nota interna",
   "composer.sendKey": "Ctrl Invio",
   "composer.nothingToSend": "Non è stato inviato nulla: scrivi prima il testo.",
+  "composer.solution.reply": "Per risolvere il ticket scrivi la soluzione: viene inviata al richiedente.",
+  "composer.solution.keyRequesters": "Per risolvere il ticket scrivi la soluzione: viene inviata ai richiedenti chiave e resta anche come nota interna.",
+  "composer.solution.note": "Per risolvere il ticket scrivi la soluzione: la vedono solo gli operatori.",
+  "composer.solution.notInNote": "Questa nota non risolve il ticket: la soluzione va in una risposta al richiedente.",
+  "composer.solution.wasNote": "Il testo qui sotto era una nota interna: rileggilo prima di inviarlo.",
   "composer.draftsSaved": "Le bozze si salvano automaticamente.",
   "composer.draftSaving": "Salvataggio della bozza…",
   "composer.draftSaved": "Bozza salvata",
@@ -737,8 +749,8 @@
   "parent.resolveChildren": "Risolvi i ticket figli",
   "parent.message": "Messaggio ai richiedenti e ai richiedenti chiave",
   "parent.resolveHint": {
-    "one": "Il ticket figlio aperto o in attesa viene risolto. Il suo richiedente e i richiedenti chiave del suo cliente ricevono questo messaggio, ciascuno con un messaggio a sé. Questo ticket resta com'è.",
-    "other": "I {count} ticket figli aperti o in attesa vengono risolti. Il richiedente di ciascun figlio e i richiedenti chiave del cliente di ciascun figlio ricevono questo messaggio una volta, ciascuno con un messaggio a sé. Questo ticket resta com'è."
+    "one": "Il ticket figlio aperto o in attesa viene risolto. Il suo richiedente e i richiedenti chiave del suo cliente ricevono questo messaggio, ciascuno con un messaggio a sé. È la soluzione del ticket. Questo ticket resta com'è.",
+    "other": "I {count} ticket figli aperti o in attesa vengono risolti. Il richiedente di ciascun figlio e i richiedenti chiave del cliente di ciascun figlio ricevono questo messaggio una volta, ciascuno con un messaggio a sé. È la soluzione di ciascuno di loro. Questo ticket resta com'è."
   },
   "parent.confirmResolve": {
     "one": "Risolvere il ticket figlio di #{number} e inviare il messaggio al suo richiedente e ai richiedenti chiave?",

@@ -52,6 +52,12 @@ describe('undoing a change', () => {
     expect(undoOf({ state: { state: 'closed' } }, open, assigns)).toBeNull()
   })
 
+  it('is not offered for a ticket that was resolved, which is so again only with its solution', () => {
+    for (const state of [{ state: 'open' }, { state: 'waiting', waiting_reason: 'customer' }] as const) {
+      expect(undoOf({ state }, { ...open, state: 'resolved' }, assigns)).toBeNull()
+    }
+  })
+
   it('is not offered to who could not put the assignee back: a ticket taken from another agent', () => {
     expect(undoOf({ assignee: giulia }, { ...open, assignee: marco }, works)).toBeNull()
     expect(undoOf({ assignee: giulia }, { ...open, assignee: marco }, assigns)).toEqual({ assignee: marco })

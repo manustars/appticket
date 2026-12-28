@@ -14,7 +14,9 @@ use crate::customer_access::CustomerAccess;
 use crate::error::{Error, Result, rule};
 use crate::outbound::Sender;
 use crate::requesters::SiteRef;
+use crate::roles::Permission;
 use crate::slas::TicketSla;
+use crate::solution::{self, SolutionRefused, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
 use crate::waiting::{NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written};
@@ -351,43 +353,71 @@ pub async fn add_note(
     author: Uuid,
     body: &str,
 ) -> Result<Uuid> {
-    write_note(db, clock, number, NoteAuthor::Agent(author), body).await
+    write_note(db, clock, number, NoteAuthor::Agent(author), body, false).await
 }
 
-/// Adds an internal note to any ticket, closed ones too; an agent's draft there is cleared.
+/// Resolves a ticket with nobody to reply to, with its solution written in the internal note `body`:
+/// both or neither. A ticket whose requester can be replied to is refused, as its solution is a reply,
+/// and so is a closed one. One that is resolved already only gets the note.
+pub async fn resolve_with_note(
+    db: &PgPool,
+    clock: &Clock,
+    number: i64,
+    author: Uuid,
+    body: &str,
+) -> Result<Uuid> {
+    write_note(db, clock, number, NoteAuthor::Agent(author), body, true).await
+}
+
+/// Adds an internal note to any ticket, closed ones too; an agent's draft there is cleared. An agent's
+/// is also the solution the ticket is resolved with when `resolving` (see [`resolve_with_note`]).
 pub(crate) async fn write_note(
     db: &PgPool,
     clock: &Clock,
     number: i64,
     author: NoteAuthor,
     body: &str,
+    resolving: bool,
 ) -> Result<Uuid> {
     let body = body.trim();
-    if body.is_empty() {
+    if body.is_empty() && !resolving {
         return rule("a note cannot be empty");
     }
     let mut tx = db.begin().await?;
-    let ticket_id = match author {
+    let (ticket_id, state) = match author {
         NoteAuthor::Agent(agent) => {
             let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
-            let (ticket_id, _) = lock_within(&mut tx, number, &access).await?;
+            let locked = lock_within(&mut tx, number, &access).await?;
             if crate::parents::is_parent(&mut *tx, number).await? {
                 access.require_all(NOTE_ON_A_PARENT)?;
             }
-            ticket_id
+            locked
         }
-        NoteAuthor::Addon(_) => lock(&mut tx, number).await?.0,
+        NoteAuthor::Addon(_) => lock(&mut tx, number).await?,
     };
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
     // Written before the note, which then finds nothing left to record on the ticket.
-    sqlx::query(
-        "UPDATE tickets SET updated_at = now(), worked_on_by_agent = worked_on_by_agent OR $2
-         WHERE id = $1",
-    )
-    .bind(ticket_id)
-    .bind(matches!(author, NoteAuthor::Agent(_)))
-    .execute(&mut *tx)
-    .await?;
+    match author {
+        NoteAuthor::Agent(agent) if resolving => {
+            not_closed(state)?;
+            let (to, by) = (NewState::Resolved, Changer::Agent(agent));
+            change_state(&mut tx, ticket_id, to, by, Written::Note, at).await?;
+            if body.is_empty() {
+                return Err(SolutionRefused::NoNote.into());
+            }
+        }
+        _ => {
+            sqlx::query(
+                "UPDATE tickets SET updated_at = now(),
+                        worked_on_by_agent = worked_on_by_agent OR $2
+                 WHERE id = $1",
+            )
+            .bind(ticket_id)
+            .bind(matches!(author, NoteAuthor::Agent(_)))
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
     let id = insert_note(&mut tx, ticket_id, author, body, at).await?;
     if let NoteAuthor::Agent(agent) = author {
         crate::drafts::clear(&mut tx, ticket_id, agent).await?;
@@ -427,7 +457,8 @@ pub(crate) async fn insert_note(
 
 /// The agent `agent` moves the ticket to `state` or, on a waiting ticket put in Waiting again,
 /// changes what it waits for. An intervention is not agreed for a day that is past by the
-/// installation's time zone; today is not past.
+/// installation's time zone; today is not past. Nothing is written with the change, so a ticket is
+/// not resolved here: [`reply`] and [`resolve_with_note`] do.
 pub async fn set_state(
     db: &PgPool,
     clock: &Clock,
@@ -435,7 +466,7 @@ pub async fn set_state(
     state: NewState,
     agent: Uuid,
 ) -> Result<()> {
-    move_by_hand(db, clock, number, state, agent, false).await
+    move_by_hand(db, clock, number, state, agent, false, Written::Nothing).await
 }
 
 /// As [`set_state`], but a ticket that waits no longer stays as it is, and the change is refused: a
@@ -447,7 +478,19 @@ pub async fn set_state_if_waiting(
     state: NewState,
     agent: Uuid,
 ) -> Result<()> {
-    move_by_hand(db, clock, number, state, agent, true).await
+    move_by_hand(db, clock, number, state, agent, true, Written::Nothing).await
+}
+
+/// As [`set_state`], as it was before the solution was asked for.
+#[cfg(test)]
+pub async fn set_state_as_before(
+    db: &PgPool,
+    clock: &Clock,
+    number: i64,
+    state: NewState,
+    agent: Uuid,
+) -> Result<()> {
+    move_by_hand(db, clock, number, state, agent, false, Written::AsBefore).await
 }
 
 async fn move_by_hand(
@@ -457,6 +500,7 @@ async fn move_by_hand(
     state: NewState,
     agent: Uuid,
     only_if_waiting: bool,
+    written: Written,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
@@ -472,7 +516,8 @@ async fn move_by_hand(
         return Err(WaitingRefused::PastDate.into());
     }
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
-    change_state(&mut tx, ticket_id, state, Changer::Agent(agent), at).await?;
+    let by = Changer::Agent(agent);
+    change_state(&mut tx, ticket_id, state, by, written, at).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -528,16 +573,25 @@ pub enum StateChangedBy {
 /// is counts from then (`turn_since`). A waiting ticket that gets another reason or date changes in
 /// that alone: its history records it, but the ticket waits since when it did and no add-on is told.
 /// The ticket's deadlines follow its state (`ticket_deadlines::follow`). `at` is the instant of the
-/// change (`ticket_history::instant_on`). Every change of a ticket's state goes through here or
-/// [`reopen`]. The caller checks that the move is allowed.
+/// change (`ticket_history::instant_on`), and `written` what is written on the ticket with it: the
+/// change is refused where `solution::judge` says so. Every change of a ticket's state goes through
+/// here or [`reopen`]. The caller checks that the ticket is not closed and who may ask for the change.
 pub(crate) async fn change_state(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     to: NewState,
     by: Changer,
+    written: Written,
     at: OffsetDateTime,
-) -> Result<()> {
-    move_state(tx, ticket, by, at, None, |_| to).await
+) -> Result<Found> {
+    move_state(tx, ticket, by, at, None, written, |_| to).await
+}
+
+/// The ticket as a change of its state found it.
+pub(crate) struct Found {
+    from: TicketState,
+    /// Whether it has a requester with an address to reply to.
+    reachable: bool,
 }
 
 /// Reopens a waiting or resolved ticket, as `message` joining it does; an open one stays open,
@@ -553,11 +607,12 @@ pub(crate) async fn reopen(
     at: OffsetDateTime,
 ) -> Result<()> {
     let by = attached_by.map_or(Changer::Message(message), Changer::Agent);
-    move_state(tx, ticket, by, at, Some(message), |from| match from {
+    let to = |from| match from {
         TicketState::Closed => NewState::Closed,
         TicketState::Open | TicketState::Waiting | TicketState::Resolved => NewState::Open,
-    })
-    .await
+    };
+    move_state(tx, ticket, by, at, Some(message), Written::Nothing, to).await?;
+    Ok(())
 }
 
 async fn move_state(
@@ -566,14 +621,21 @@ async fn move_state(
     by: Changer,
     at: OffsetDateTime,
     joined: Option<Uuid>,
+    written: Written,
     to: impl FnOnce(TicketState) -> NewState,
-) -> Result<()> {
-    let (number, from): (i64, TicketState) =
-        sqlx::query_as("SELECT number, state FROM tickets WHERE id = $1 FOR UPDATE")
-            .bind(ticket)
-            .fetch_one(&mut **tx)
-            .await?;
+) -> Result<Found> {
+    let (number, from, reachable): (i64, TicketState, bool) = sqlx::query_as(
+        "SELECT number, state,
+                EXISTS (SELECT 1 FROM requester_addresses a
+                        WHERE a.requester_id = tickets.requester_id)
+         FROM tickets WHERE id = $1 FOR UPDATE",
+    )
+    .bind(ticket)
+    .fetch_one(&mut **tx)
+    .await?;
     let new = to(from);
+    solution::judge(by, from, new.state(), written, reachable)?;
+    let found = Found { from, reachable };
     ticket_history::record(tx, &[ticket], NewValue::State(new), by, at).await?;
     let to = new.state();
     // In the one statement that writes the ticket (`advisory_locks`, "The order of locks"). A
@@ -601,7 +663,7 @@ async fn move_state(
     .execute(&mut **tx)
     .await?;
     if from == to {
-        return Ok(());
+        return Ok(found);
     }
     ticket_deadlines::follow(tx, ticket, from, to, at).await?;
     let changed_by = match by {
@@ -637,7 +699,8 @@ async fn move_state(
         crate::addons::TICKET_STATE_CHANGED,
         serde_json::to_value(data)?,
     )
-    .await
+    .await?;
+    Ok(found)
 }
 
 /// Makes `agent` the ticket's assignee, or leaves it unassigned when `None`. The assignee must be
@@ -692,6 +755,8 @@ pub struct Reply<'a> {
     pub body: &'a str,
     /// The state the ticket goes to; when that is Waiting, for the customer.
     pub then: TicketState,
+    /// Whether the author's role lets them work tickets, which resolving or closing one needs.
+    pub works: bool,
 }
 
 /// Queues a reply on the ticket and moves the ticket to `then`. It is sent by the outbox and
@@ -701,8 +766,8 @@ pub struct Reply<'a> {
 /// ticket; on a ticket they have not written on, `to` is the address the agent picked (see
 /// [`crate::requesters::Recipient`]). On a ticket without a requester it goes to every key
 /// requester of the ticket's customer, each at their contact address in a message of their own,
-/// and the ticket stays without a requester; with none, the reply is refused. Returns the queued
-/// messages.
+/// and the ticket stays without a requester; with none, the reply is refused. A reply that resolves
+/// its ticket is its solution. Returns the queued messages.
 pub async fn reply(
     db: &PgPool,
     clock: &Clock,
@@ -711,9 +776,14 @@ pub async fn reply(
     reply: &Reply<'_>,
     to: Option<&str>,
 ) -> Result<Vec<Uuid>> {
-    let &Reply { author, body, then } = reply;
+    let &Reply {
+        author,
+        body,
+        then,
+        works,
+    } = reply;
     let body = body.trim();
-    if body.is_empty() {
+    if body.is_empty() && then != TicketState::Resolved {
         return rule("a reply cannot be empty");
     }
     let mut tx = db.begin().await?;
@@ -739,6 +809,25 @@ pub async fn reply(
     let access = crate::agents::lock_signed_in(&mut tx, author).await?;
     let (ticket_id, state) = lock_within(&mut tx, number, &access).await?;
     not_closed(state)?;
+    // A reply on a resolved ticket can leave it so whoever writes it.
+    if state != then && matches!(then, TicketState::Resolved | TicketState::Closed) && !works {
+        return Err(crate::roles::not_allowed(Permission::WorkTickets));
+    }
+    // Without a requester the solution is kept as an internal note too (see `settle`).
+    if requester.is_none()
+        && then == TicketState::Resolved
+        && state != TicketState::Resolved
+        && crate::parents::is_parent(&mut *tx, number).await?
+    {
+        access.require_all(NOTE_ON_A_PARENT)?;
+    }
+    if body.is_empty() {
+        return match (state, requester) {
+            (TicketState::Resolved, _) => rule("a reply cannot be empty"),
+            (_, Some(_)) => Err(SolutionRefused::NoReply.into()),
+            (_, None) => Err(SolutionRefused::NoNote.into()),
+        };
+    }
     let now: (Uuid, Option<Uuid>) =
         sqlx::query_as("SELECT customer_id, requester_id FROM tickets WHERE id = $1")
             .bind(ticket_id)
@@ -756,7 +845,12 @@ pub async fn reply(
             vec![recipient.choose(to)?]
         }
     };
-    let reply = Reply { author, body, then };
+    let reply = Reply {
+        author,
+        body,
+        then,
+        works,
+    };
     let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
     let queued = send(&mut tx, sender, ticket_id, &reply, &recipients, at).await?;
     tx.commit().await?;
@@ -777,12 +871,9 @@ pub(crate) async fn send(
     recipients: &[String],
     at: OffsetDateTime,
 ) -> Result<Vec<Uuid>> {
-    let &Reply { author, body, then } = reply;
-    // Before the ticket moves, which would end it as never replied to when the reply closes it.
-    ticket_deadlines::end(tx, ticket, Kind::FirstResponse, at).await?;
+    let &Reply { author, body, .. } = reply;
     // Moved before the messages, which then find nothing left to record on the ticket.
-    let to = NewState::after_a_reply(then);
-    change_state(tx, ticket, to, Changer::Agent(author), at).await?;
+    settle(tx, ticket, reply, Written::Reply, at).await?;
     let outgoing = Outgoing::on(tx, ticket, author, body, at).await?;
     let mut queued = Vec::new();
     for to in recipients {
@@ -790,6 +881,64 @@ pub(crate) async fn send(
     }
     crate::drafts::clear(tx, ticket, author).await?;
     Ok(queued)
+}
+
+/// Does to the ticket what `reply` does besides being sent. `written` as a reply, it ends the first
+/// response deadline; and the ticket moves to the reply's state. One that is resolved with nobody to
+/// reply to keeps the solution as an internal note, also when key requesters are written to.
+pub(crate) async fn settle(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    reply: &Reply<'_>,
+    written: Written,
+    at: OffsetDateTime,
+) -> Result<()> {
+    if written == Written::Reply {
+        // Before the ticket moves, which would end it as never replied to when the reply closes it.
+        ticket_deadlines::end(tx, ticket, Kind::FirstResponse, at).await?;
+    }
+    let (to, by) = (
+        NewState::after_a_reply(reply.then),
+        Changer::Agent(reply.author),
+    );
+    let found = change_state(tx, ticket, to, by, written, at).await?;
+    let resolved = to == NewState::Resolved && found.from != TicketState::Resolved;
+    if resolved && !found.reachable {
+        insert_note(tx, ticket, NoteAuthor::Agent(reply.author), reply.body, at).await?;
+    }
+    Ok(())
+}
+
+/// Keeps on the ticket the reply `reply`, which its requester got at `to` on another ticket of theirs,
+/// in the message `sent_with`: a message of the ticket that is never sent, and that no answer comes
+/// back to.
+pub(crate) async fn keep_sent_elsewhere(
+    tx: &mut Transaction<'_, Postgres>,
+    sender: &Sender,
+    ticket: Uuid,
+    reply: &Reply<'_>,
+    to: &str,
+    sent_with: Uuid,
+    at: OffsetDateTime,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, to_address,
+                               author_id, subject, body_text, sent_with, created_at)
+         SELECT $1, $2, 'outbound', $3, $4, $5, $6, m.subject, $7, m.id, $9
+         FROM messages m WHERE m.id = $8",
+    )
+    .bind(Uuid::new_v4())
+    .bind(ticket)
+    .bind(&sender.address)
+    .bind(&sender.name)
+    .bind(to)
+    .bind(reply.author)
+    .bind(reply.body)
+    .bind(sent_with)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// A message an agent sends on a ticket, before it has a recipient: it threads with the
@@ -1571,6 +1720,9 @@ pub struct MessageEntry {
     pub last_error: Option<String>,
     /// The outbox stopped trying: the message will not be sent.
     pub gave_up: bool,
+    /// The number of the other ticket it was sent on, for the solution given to several children of
+    /// one parent whose requester is the same person, who got it once.
+    pub sent_on_ticket: Option<i64>,
     /// The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail.
     pub written_in_portal: bool,
     /// A mail system wrote it by itself, such as an out-of-office reply. One that joined the ticket
@@ -1709,9 +1861,13 @@ async fn detail_of(
     let is_parent = crate::parents::is_parent(db, number).await?;
     let messages: Vec<MessageEntry> = sqlx::query_as(concat!(
         "SELECT m.id, m.direction, m.from_address, m.from_name, m.to_address,
-                a.name AS author_name, m.subject, m.body_text, m.created_at, m.sent_at, m.last_error,
-                message_gave_up(m, $2) AS gave_up, m.written_in_portal, m.automatic
+                a.name AS author_name, m.subject, m.body_text, m.created_at,
+                coalesce(m.sent_at, s.sent_at) AS sent_at,
+                coalesce(m.last_error, s.last_error) AS last_error,
+                message_gave_up(m, $2) OR coalesce(message_gave_up(s, $2), false) AS gave_up,
+                o.number AS sent_on_ticket, m.written_in_portal, m.automatic
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
+         LEFT JOIN messages s ON s.id = m.sent_with LEFT JOIN tickets o ON o.id = s.ticket_id
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
            AND ",
         message_shown!("$3", "$4")
@@ -1853,6 +2009,7 @@ mod tests {
                 author: a,
                 body: "Please restart it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -1909,6 +2066,7 @@ mod tests {
                 author: lena,
                 body: "Fixed.",
                 then: TicketState::Resolved,
+                works: true,
             },
             None,
         )
@@ -1923,6 +2081,7 @@ mod tests {
                 author: lena,
                 body: "Anything else?",
                 then: TicketState::Resolved,
+                works: true,
             },
             None,
         )
@@ -2032,6 +2191,7 @@ mod tests {
                 author: a,
                 body: "Hello",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -2074,6 +2234,7 @@ mod tests {
                 author: a,
                 body: "Hello",
                 then: TicketState::Waiting,
+                works: true,
             },
             Some("ada@brightfield.test"),
         )
@@ -2090,6 +2251,7 @@ mod tests {
                 author: a,
                 body: "We are on it.",
                 then: TicketState::Waiting,
+                works: true,
             },
             None,
         )
@@ -2127,7 +2289,8 @@ mod tests {
                 &Reply {
                     author: a,
                     body: "Hi",
-                    then: TicketState::Waiting
+                    then: TicketState::Waiting,
+                    works: true,
                 },
                 None
             )
@@ -2155,6 +2318,7 @@ mod tests {
                 author: a,
                 body: "We will look at it.",
                 then: TicketState::Open,
+                works: true,
             },
             None,
         )

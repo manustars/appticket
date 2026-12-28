@@ -327,6 +327,7 @@ pub async fn detail(
     // key requester's customer without those people. Each reply is read once, the requester's own
     // copy when there is one: its copies are queued by one agent with one instant, so they share
     // their author, body and time (`tickets::Outgoing`), which two replies written apart never do.
+    // The solution of a child sent on another child of the same requester's shows once that one left.
     let conversation: Vec<PortalMessage> = sqlx::query_as(
         "SELECT id, direction, author, yours, automatic, body, created_at FROM (
              SELECT DISTINCT ON (m.created_at,
@@ -345,13 +346,14 @@ pub async fn detail(
              LEFT JOIN requester_addresses a
                     ON m.direction = 'outbound' AND a.address = m.to_address
              LEFT JOIN requesters r ON r.id = a.requester_id
+             LEFT JOIN messages s ON s.id = m.sent_with
              WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
                AND ((m.direction = 'inbound'
                      AND NOT EXISTS (SELECT 1 FROM requester_addresses o
                                      JOIN requesters p ON p.id = o.requester_id
                                      WHERE o.address = m.from_address
                                        AND p.customer_id <> $4))
-                    OR (m.sent_at IS NOT NULL
+                    OR (coalesce(m.sent_at, s.sent_at) IS NOT NULL
                         AND (a.requester_id = $2
                              OR r.customer_id = $3)))
              ORDER BY m.created_at, CASE WHEN m.direction = 'inbound' THEN m.id END,

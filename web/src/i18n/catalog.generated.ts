@@ -13,6 +13,8 @@ export interface Messages {
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
   "error.ticketNotWaiting": { plural: false; placeholders: never; tags: never }
+  "error.solutionMissing": { plural: false; placeholders: never; tags: never }
+  "error.ticketNotResolved": { plural: false; placeholders: never; tags: never }
   "error.slaNameMissing": { plural: false; placeholders: never; tags: never }
   "error.slaNameTooLong": { plural: false; placeholders: never; tags: never }
   "error.slaNameNotOnOneLine": { plural: false; placeholders: never; tags: never }
@@ -446,6 +448,9 @@ export interface Messages {
   "ticket.followsOutsideAccess": { plural: false; placeholders: never; tags: never }
   "ticket.followedBy": { plural: false; placeholders: never; tags: never }
   "ticket.confirmClose": { plural: false; placeholders: "number"; tags: never }
+  "ticket.cannotResolve.work": { plural: false; placeholders: never; tags: never }
+  "ticket.cannotResolve.reply": { plural: false; placeholders: never; tags: never }
+  "ticket.cannotResolve.parentNote": { plural: false; placeholders: never; tags: never }
   "ticket.moved": { plural: false; placeholders: never; tags: never }
   "ticket.movedWithRequester": { plural: true; placeholders: "count"; tags: never }
   "ticket.unlinked": { plural: true; placeholders: "count"; tags: never }
@@ -453,6 +458,7 @@ export interface Messages {
   "ticket.emptyTimelineWrite": { plural: false; placeholders: never; tags: never }
   "ticket.closedNotice": { plural: false; placeholders: never; tags: never }
   "entry.reply": { plural: false; placeholders: "address"; tags: never }
+  "entry.replySentOn": { plural: false; placeholders: "address" | "number"; tags: "link" }
   "entry.noteForAgents": { plural: false; placeholders: never; tags: never }
   "entry.writer.agent": { plural: false; placeholders: never; tags: never }
   "entry.writer.addon": { plural: false; placeholders: never; tags: never }
@@ -508,6 +514,7 @@ export interface Messages {
   "composer.replyKeyRequestersPlaceholder": { plural: false; placeholders: never; tags: never }
   "composer.notePlaceholder": { plural: false; placeholders: never; tags: never }
   "composer.then": { plural: false; placeholders: never; tags: never }
+  "composer.thenAsItIs": { plural: false; placeholders: never; tags: never }
   "composer.thenForCustomer": { plural: false; placeholders: "reason"; tags: never }
   "composer.to": { plural: false; placeholders: never; tags: never }
   "composer.chooseAddress": { plural: false; placeholders: never; tags: never }
@@ -516,6 +523,11 @@ export interface Messages {
   "composer.addNote": { plural: false; placeholders: never; tags: never }
   "composer.sendKey": { plural: false; placeholders: never; tags: never }
   "composer.nothingToSend": { plural: false; placeholders: never; tags: never }
+  "composer.solution.reply": { plural: false; placeholders: never; tags: never }
+  "composer.solution.keyRequesters": { plural: false; placeholders: never; tags: never }
+  "composer.solution.note": { plural: false; placeholders: never; tags: never }
+  "composer.solution.notInNote": { plural: false; placeholders: never; tags: never }
+  "composer.solution.wasNote": { plural: false; placeholders: never; tags: never }
   "composer.draftsSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftSaving": { plural: false; placeholders: never; tags: never }
   "composer.draftSaved": { plural: false; placeholders: never; tags: never }

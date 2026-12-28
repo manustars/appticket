@@ -10207,7 +10207,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Adds an internal note, seen only by agents. On a parent ticket, which has children or sent\nannouncements, it needs access to all customers: notes there are about every customer the\nfailure affects, and a limited agent does not see them.",
+        "summary": "Adds an internal note, seen only by agents. With `resolve` it is also the solution the ticket is\nresolved with, for a ticket with nobody to reply to: without a requester, or whose requester has no\naddress left. On another the change is refused with the `code` `solution_missing`, and nothing is\nwritten. On a parent ticket, which has children or sent\nannouncements, it needs access to all customers: notes there are about every customer the\nfailure affects, and a limited agent does not see them.",
         "operationId": "add_note",
         "parameters": [
           {
@@ -10440,6 +10440,7 @@
           "tickets"
         ],
         "summary": "Queues a reply to the ticket's requester or, on a ticket without one, to each key requester of\nits customer at their contact address, in a message of their own; a ticket with neither cannot\nbe replied to. It is sent by e-mail shortly after.",
+        "description": "With `resolved` in `then` the reply is the solution the ticket is resolved with; an empty one is\nrefused with the `code` `solution_missing`. On a ticket without a requester the solution is kept as\nan internal note too. With `closed`, a ticket that is not resolved is refused with\n`ticket_not_resolved`, and the reply is not sent.",
         "operationId": "reply",
         "parameters": [
           {
@@ -10500,7 +10501,7 @@
         "tags": [
           "tickets"
         ],
-        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person. Needs access to\nall customers.",
+        "summary": "Resolves every open or waiting child of this parent ticket, writing to each child's requester\nand to the key requesters of each child's customer, one message to each person. The message is the\nsolution of every child: a reply also on one whose requester is written to on another child, and an\ninternal note on one with nobody to reply to. Needs access to all customers.",
         "operationId": "resolve_children",
         "parameters": [
           {
@@ -10690,7 +10691,7 @@
           "tickets"
         ],
         "summary": "Moves the ticket to another state. A closed ticket never changes.",
-        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the\nchange refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.",
+        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the\nchange refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.\n\nA ticket is resolved only with its solution, which this call does not take: with a reply that has\n`resolved` in `then` or, on a ticket with nobody to reply to, with a note that has `resolve`. Asked\nfor here, the change is refused with the `code` `solution_missing`, unless the ticket is resolved\nalready. Only a resolved ticket is closed: another is refused with `ticket_not_resolved`.",
         "operationId": "set_state",
         "parameters": [
           {
@@ -15069,6 +15070,14 @@
             "format": "date-time",
             "description": "When an outbound message left; empty while it waits in the outbox."
           },
+          "sent_on_ticket": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The number of the other ticket it was sent on, for the solution given to several children of\none parent whose requester is the same person, who got it once."
+          },
           "subject": {
             "type": "string"
           },
@@ -15359,6 +15368,10 @@
         "properties": {
           "body": {
             "type": "string"
+          },
+          "resolve": {
+            "type": "boolean",
+            "description": "Resolve the ticket with the note as its solution, both or neither: for a ticket with nobody to\nreply to. One whose requester can be replied to is resolved with a reply."
           }
         }
       },
@@ -15449,7 +15462,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TicketState",
-                "description": "The state the ticket moves to; waiting when omitted. A reply that leaves the ticket waiting\ngives it the reason `customer`, whatever it waited for before."
+                "description": "The state the ticket moves to; waiting when omitted. A reply that leaves the ticket waiting\ngives it the reason `customer`, whatever it waited for before. One that resolves the ticket is\nits solution, and `closed` is only for a ticket already resolved: moving a ticket to either\nneeds the permission to work tickets too."
               },
               {
                 "type": "null"
@@ -16252,6 +16265,8 @@
           "agreed_date_missing",
           "agreed_date_past",
           "ticket_not_waiting",
+          "solution_missing",
+          "ticket_not_resolved",
           "sla_name_missing",
           "sla_name_too_long",
           "sla_name_not_on_one_line",

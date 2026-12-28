@@ -396,8 +396,24 @@ impl Core {
         assert_eq!(status, StatusCode::CREATED, "POST {path}: {json}");
     }
 
-    /// The administrator moves the ticket to `state`, such as `resolved` or `closed`.
-    pub async fn set_state(&self, number: i64, state: &str) {
+    /// The administrator resolves the ticket, which has no requester, with its solution as a note.
+    pub async fn resolve(&self, number: i64) {
+        let path = format!("/api/tickets/{number}/notes");
+        let solution = json!({"body": "Fixed by hand.", "resolve": true});
+        let (status, json) = self.call("POST", &path, Some(solution)).await;
+        assert_eq!(status, StatusCode::CREATED, "POST {path}: {json}");
+    }
+
+    /// The administrator closes the ticket, which is resolved.
+    pub async fn close(&self, number: i64) {
+        self.set_state(number, "closed").await;
+    }
+
+    pub async fn reopen(&self, number: i64) {
+        self.set_state(number, "open").await;
+    }
+
+    async fn set_state(&self, number: i64, state: &str) {
         let path = format!("/api/tickets/{number}/state");
         let (status, json) = self.call("PUT", &path, Some(json!({"state": state}))).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "PUT {path}: {json}");

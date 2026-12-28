@@ -28,8 +28,10 @@ sorted it; what that wait would hide has a limit of its own, the inbox time limi
 mail is administered. The solution time stops only while the ticket is waiting, which now needs a
 stated reason (ADR 0020), and ends when the ticket is resolved. When a resolved ticket is
 reopened the time runs on, without the time spent resolved, and the ticket is judged at its last
-solution. Closing a ticket without resolving it stops the time: a deadline missed by then counts
-as missed, and otherwise the ticket counts neither as met nor as missed.
+solution. A ticket is resolved only with its solution written, and closed only once resolved. The
+tickets closed without being resolved are those closed before that rule: closing stopped their time,
+so that a deadline missed by then counts as missed, and otherwise the ticket counts neither as met
+nor as missed.
 
 When the priority changes, the solution time starts again from the change, with the time the
 ticket's SLA gives the new priority as the SLA reads at that moment; the first response time
