@@ -355,6 +355,41 @@ describe('the open ticket as its page has just read it, on the queue', () => {
     expect(places(withTicket(readings, page(row(3, 'closed'))))).toEqual({ open: [1], waiting: [4], resolved: [5, 2] })
   })
 
+  describe('among the waiting ones, by the date agreed that has passed', () => {
+    const agreed = (number: number, ms: number, agreed_date: string, reached: 'today' | 'passed' | null = 'passed') =>
+      ({ ...row(number, 'waiting', ms), waiting_reason: 'agreed_intervention' as const, agreed_date, agreed_date_reached: reached })
+    const waiting = (...rows: TicketSummary[]): Readings => ({ waiting: { rows, next: null } })
+    const held = waiting(
+      agreed(1, hour, '2026-12-03'), agreed(2, 3 * hour, '2026-12-05'), agreed(3, 2 * hour, '2026-12-05'),
+      row(4, 'waiting', 2 * day), agreed(5, day, '2026-12-09', 'today'), row(6, 'waiting', minute))
+    const after = (ticket: TicketSummary, more: Partial<TicketDetail> = {}) =>
+      numbers(withTicket(held, page(ticket, more)).waiting!.rows)
+
+    it('goes first once its date has passed, the earliest date first, then the longest wait', () => {
+      expect(after(agreed(5, day, '2026-12-08'))).toEqual([1, 2, 3, 5, 4, 6])
+      expect(after(agreed(5, day, '2026-12-05'))).toEqual([1, 5, 2, 3, 4, 6])
+      expect(after(agreed(5, day, '2026-12-01'))).toEqual([5, 1, 2, 3, 4, 6])
+    })
+
+    it('goes among the others by its wait with a later date or another reason', () => {
+      expect(after(agreed(2, 3 * hour, '2026-12-20', null))).toEqual([1, 3, 4, 5, 2, 6])
+      expect(after(row(1, 'waiting', hour))).toEqual([2, 3, 4, 5, 1, 6])
+    })
+
+    it('stays where it is while the date that passed is the same, and says what else changed', () => {
+      expect(after(agreed(2, 3 * hour, '2026-12-05'), { priority: 'high' })).toEqual([1, 2, 3, 4, 5, 6])
+      const today = withTicket(held, page(agreed(5, day, '2026-12-09', null)))
+      expect(today.waiting!.rows[4]).toMatchObject({ number: 5, agreed_date_reached: null })
+    })
+
+    it('leaves the agent, for the next and the previous ticket, where they were working', () => {
+      const groups = (readings: Readings) => groupRows(readings, ['waiting'], now)
+      const place = placeOf(groups(held), 1, null)
+      const moved = groups(withTicket(held, page(row(1, 'waiting', hour))))
+      expect(step(moved, 1, placeOf(moved, 1, place), 1)).toMatchObject({ open: { number: 2 } })
+    })
+  })
+
   it('stays last in a group with more to read while its turn is the same', () => {
     expect(places(withTicket(readings, page(row(4, 'waiting', 2 * day), { priority: 'high' }))).waiting).toEqual([4])
   })

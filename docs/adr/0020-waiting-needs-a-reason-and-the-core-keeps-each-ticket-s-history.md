@@ -7,22 +7,22 @@ defines: waiting for the customer, waiting for a supplier or another third party
 intervention agreed for a date. Each of them says why the help desk cannot go on with the ticket
 for now, and each stops the solution time.
 
-An intervention agreed for a date needs the date, and on that day, at the start of the coverage
-of the ticket's SLA, the ticket returns to Open by itself, so that it is among the tickets to act
-on when the day's work starts. It is the first change of state that nobody makes: the history, and
-what add-ons are told, say that the product made it. A reply that leaves the ticket waiting, as
-replies do unless the agent says otherwise, means waiting for the customer, which is what it has
-always meant. A requester's message reopens a waiting ticket as before, whatever the reason.
-Requesters see in the portal that their ticket is waiting and why; they never see notes, as
-before. The reasons are no states of their own: a ticket still has four states, and custom states
-stay out of scope.
+An intervention agreed for a date needs the date. The ticket stays waiting on that day and after
+it, its solution time stopped, until an agent changes it or a requester's message reopens it: no
+ticket changes state by itself. So that it is not forgotten there, the bench says when the date
+is today and, from the day after it, that it has passed, and lists those tickets first among the
+waiting ones. A reply that leaves the ticket waiting, as replies do unless the agent says
+otherwise, means waiting for the customer, which is what it has always meant. A requester's
+message reopens a waiting ticket as before, whatever the reason. Requesters see in the portal
+that their ticket is waiting and why; they never see notes, as before. The reasons are no states
+of their own: a ticket still has four states, and custom states stay out of scope.
 
 Times that stop, run on and start again cannot be judged from what a ticket is now, nor counted
 again later for statistics: they need to know when the ticket changed state and priority, and
 when it moved to another customer, as a move starts the times again (ADR 0019). The core
 therefore keeps a history of each ticket: every change of its state and of its priority and
 every move to another customer, with its time and who or what made it (an agent, a received
-message, an add-on or the product itself), and with the waiting reason when the ticket starts to
+message or an add-on), and with the waiting reason when the ticket starts to
 wait. It is the core's own record and lasts as long as the ticket, apart from the events stored
 for add-ons, which exist to be delivered. At the upgrade it is filled from the changes of state
 those events already recorded; changes of priority and moves were never recorded, so those made
@@ -47,12 +47,16 @@ could only be guessed from the ticket's first message.
   whether a ticket waited for the customer or for the help desk itself.
 - **More states**, one for each thing a ticket waits for. Every list, filter and rule that reads
   the state would have to know them; a reason on the one state leaves them as they are.
+- **Returning the ticket to Open by itself on the agreed date**, as the day's work starts. It was
+  decided so at first, built, and taken back before any release: nobody has acted on the ticket when
+  the date comes, and whether the help desk owes the next step then is for an agent to say. It would
+  also be the only change of state that nobody makes, with a maker of its own in the history and in
+  what add-ons are told.
 
 ## Consequences
 
-- Add-ons registered for the changes of a ticket's state are told of a fourth kind of maker, the
-  product itself, beside an agent, a received message and an add-on; the contract in `sdk/` has
-  to say so before the automatic return to Open is released.
+- A ticket whose agreed date passes goes on with its solution time stopped, however long: that it is
+  seen depends on the bench, which puts it first among the waiting ones.
 - A ticket that is waiting when an installation upgrades is waiting for the customer, which is
   what Waiting meant until then.
 - For the time before the upgrade, the history knows a ticket's states but neither its

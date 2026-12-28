@@ -126,9 +126,6 @@ pub enum StateChangedBy {
     Message { message_id: Uuid },
     /// An add-on, by name, that resolved a ticket it opened.
     Addon { addon: String },
-    /// The product itself, with nobody asking: the ticket waited for an intervention agreed for a
-    /// date, and returned to Open on that day.
-    Product,
     /// A kind this version of the SDK does not know; newer cores may send more kinds.
     #[serde(other)]
     Other,
@@ -250,12 +247,6 @@ mod tests {
             event(StateChangedBy::Addon {
                 addon: "watchtower".into()
             })
-        );
-        assert_eq!(
-            changed(serde_json::json!({"kind": "product"}))
-                .event()
-                .unwrap(),
-            event(StateChangedBy::Product)
         );
         assert_eq!(
             changed(serde_json::json!({"kind": "schedule", "every": "night"}))

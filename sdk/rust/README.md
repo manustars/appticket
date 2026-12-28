@@ -7,8 +7,7 @@ Apache-2.0, like the rest of `sdk/`.
   `ticket.opened` and `ticket.state_changed`; unknown kinds come through as `Event::Other`.
   `TicketStateChanged` carries the old and new `TicketState` and `changed_by`, a
   `StateChangedBy`: an `Agent` with their `id` and `name`, a `Message` that reopened the ticket,
-  an `Addon`, by name, that resolved a ticket it opened, the `Product` itself, which returns a
-  ticket that waited for an agreed date to Open on that day, or `Other` for a kind of changer this
+  an `Addon`, by name, that resolved a ticket it opened, or `Other` for a kind of changer this
   version does not know; on a change to Waiting, its `waiting_reason`, a `WaitingReason`, and the
   `agreed_date` of an agreed intervention; and the add-on's ticket reference (`reference`), when it
   opened it with one.

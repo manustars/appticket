@@ -337,21 +337,13 @@ there is: those closed or resolved before stay so. What changes with it:
 - Add-ons are not concerned: they go on resolving the tickets they opened without a text, and an agent
   can then close those.
 
-A ticket waiting for an intervention agreed for a date returns to Open by itself on that day, so that
-it is among the tickets to act on when the day's work starts: as the coverage of its SLA starts, of
-the default SLA for a ticket without one, and as the day does, in the help desk's time zone, when
-there is no coverage that day or no SLA at all. The ticket's SLA counts as it read when the ticket
-took it, and the default one as it reads that day; a ticket whose priority counts at all hours returns
-with the coverage as the others do. The core looks for such tickets as it starts and every minute,
-with nothing to set, and the change is made once however many replicas run. Tickets whose date went
-by while the core was stopped, or before the upgrade that brings this, return as soon as it runs, and
-one put in Waiting for today once that day's coverage has started returns within a minute. The
-ticket's conversation and its history say that it returned by itself, and so does what add-ons
-registered for changes of state are told. A ticket that cannot return stays as it was, with a warning
-in the core's log that names it by its number, and is tried again every minute. When the core cannot
-tell when an SLA's coverage starts, its tickets waiting for that day stay as they were too, with a
-warning, until it can or the day after. While the core does not know the help desk's time zone none
-returns, with a warning too: set it again in Administration, SLA.
+A ticket waiting for an intervention agreed for a date stays waiting on that day and after it, with its
+solution time stopped, until an agent changes it or its requester writes. The bench says on its row and
+on the ticket that the date is today and, from the day after it, that it has passed; the tickets whose
+date has passed come first in the Waiting group, the earliest date first. Which day it is goes by the
+help desk's time zone: while the core does not know it, no date is said to have come and those tickets
+are listed by how long they have waited. Set it again in Administration, SLA. A script reads the same in
+`agreed_date_reached` (`today`, `passed` or null), on the ticket and in the ticket list.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, of what
 it waits for, of its priority and of its customer, with when it was made and who or what made it.

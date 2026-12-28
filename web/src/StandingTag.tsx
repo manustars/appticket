@@ -1,7 +1,7 @@
 // Where something with a time to respect stands, as a tag with an icon beside the words that say it: a
 // deadline of a ticket, or an inbox message by the inbox time limit.
 import type { ReactNode } from 'react'
-import { Tag } from './Tag'
+import { Tag, type TagTone } from './Tag'
 
 const paths = {
   /** A clock: there is time. */
@@ -26,9 +26,14 @@ export interface StandingLine {
 
 const tones = { running: undefined, near: 'warn', past: 'danger', stopped: undefined, met: undefined } as const
 
-export function StandingTag({ standing, children }: { standing: Standing; children: ReactNode }) {
+/** `tone`: how much attention the words ask for, where that is not told by the icon's `standing`. */
+export function StandingTag({ standing, tone = tones[standing], children }: {
+  standing: Standing
+  tone?: TagTone
+  children: ReactNode
+}) {
   return (
-    <Tag tone={tones[standing]}>
+    <Tag tone={tone}>
       <span className="standing"><StandingIcon standing={standing} />{children}</span>
     </Tag>
   )

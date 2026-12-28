@@ -20,7 +20,9 @@ use crate::slas::TicketSla;
 use crate::solution::{self, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
-use crate::waiting::{NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written};
+use crate::waiting::{
+    AgreedDateReached, NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
@@ -568,9 +570,6 @@ pub enum StateChangedBy {
     Message { message_id: Uuid },
     /// An add-on, by name, that resolved a ticket it opened.
     Addon { addon: String },
-    /// The product itself: the ticket waited for an intervention agreed for a date, and returned to
-    /// `open` by itself on that day.
-    Product,
 }
 
 /// Moves the ticket to `to`, which counts as an update, with its waiting reason, which a ticket has
@@ -693,7 +692,6 @@ async fn move_state(
                 .fetch_one(&mut **tx)
                 .await?,
         },
-        Changer::Product => StateChangedBy::Product,
     };
     let data = TicketStateChanged {
         ticket_number: number,
@@ -1544,6 +1542,9 @@ pub struct AgentTicket {
     #[serde(serialize_with = "agreed_date_as_written")]
     #[schema(value_type = Option<String>, format = Date)]
     agreed_date: Option<Date>,
+    /// Whether that day has come, by the installation's time zone: `today`, or `passed` from the day
+    /// after it; null for a later day, and while the core does not know the time zone.
+    agreed_date_reached: Option<AgreedDateReached>,
     /// Since when it is the turn the state says, as the ticket list gives it. On an open ticket,
     /// since when the help desk owes the next step: the last of its opening, its return to Open
     /// and the last message received on it, an automatic one that joined it by itself aside; an
@@ -1789,10 +1790,12 @@ pub async fn detail_within(
     let sites = sites(db, &id).await?.remove(&detail.id);
     let sla = crate::slas::of_tickets(db, &id).await?.remove(&detail.id);
     let deadlines = ticket_deadlines::of_tickets(db, &id, now).await?;
+    let today = crate::slas::today_if_known(db, now).await?;
     Ok(AgentTicket {
         origin: detail.origin,
         waiting_reason: detail.waiting_reason,
         agreed_date: detail.agreed_date,
+        agreed_date_reached: AgreedDateReached::on(detail.agreed_date, today),
         turn_since: detail.turn_since,
         sites: sites.unwrap_or_default(),
         sla,
@@ -2133,7 +2136,7 @@ mod tests {
 
     /// The database keeps `ticket.state_changed` to real changes, also when the code is bypassed:
     /// two different states, never from closed, and who changed it: an add-on only resolves, and the
-    /// product only returns a waiting ticket to Open.
+    /// product changes none.
     #[sqlx::test]
     async fn the_database_records_only_real_changes_of_state(db: PgPool) {
         let insert = |data: serde_json::Value| {
@@ -2167,9 +2170,8 @@ mod tests {
             change("open", "waiting", &addon),
             change("resolved", "closed", &addon),
             change("open", "resolved", &serde_json::json!({"kind": "addon"})),
-            // The product only returns a waiting ticket to Open.
-            change("resolved", "open", &product),
-            change("waiting", "resolved", &product),
+            // No ticket changes state by itself.
+            change("waiting", "open", &product),
         ];
         for data in refused {
             assert!(insert(data.clone()).await.is_err(), "{data}");
@@ -2183,7 +2185,6 @@ mod tests {
         .await
         .unwrap();
         insert(change("waiting", "resolved", &addon)).await.unwrap();
-        insert(change("waiting", "open", &product)).await.unwrap();
     }
 
     /// The outbound messages on the ticket: to whom, oldest first.

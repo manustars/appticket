@@ -130,8 +130,8 @@ _Avoid_: Resolution, resolution code, closing note
 
 **Waiting reason**:
 Why a ticket is waiting, from a list the product defines: for the customer, for a supplier or
-another third party, or for an intervention agreed for a date, on which the ticket returns to Open
-by itself.
+another third party, or for an intervention agreed for a date. The ticket stays waiting after that
+date too, which has passed from the day after it.
 _Avoid_: Sub-state, custom state, hold reason, pause
 
 **Turn**:
@@ -142,7 +142,8 @@ _Avoid_: Ball, SLA timer, age
 
 **Bench**:
 Where agents work on tickets: the tickets, in groups by whose turn it is (open, then waiting,
-then resolved), each by how long, with the ticket being worked on beside it. The ticket list
+then resolved), each by how long, the waiting ones whose agreed date has passed before the others,
+with the ticket being worked on beside it. The ticket list
 gives the order of its groups as `bench`, with the closed tickets after them.
 _Avoid_: Workspace, dashboard, board
 

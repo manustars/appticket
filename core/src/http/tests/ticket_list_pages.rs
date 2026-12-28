@@ -32,30 +32,42 @@ async fn asked(
 }
 
 /// The rows of one page of the list, in their order, and the cursor of the next page if any.
-async fn rows(agent: &Client, query: &str, cursor: Option<&str>) -> (Vec<Value>, Option<String>) {
+pub(super) async fn rows(
+    agent: &Client,
+    query: &str,
+    cursor: Option<&str>,
+) -> (Vec<Value>, Option<String>) {
     let (status, next, body) = asked(agent, query, cursor).await;
     assert_eq!(status, StatusCode::OK, "{query} after {cursor:?}: {body}");
     (body.as_array().unwrap().clone(), next)
 }
 
-fn numbers(rows: &[Value]) -> Vec<i64> {
+pub(super) fn numbers(rows: &[Value]) -> Vec<i64> {
     let number = |row: &Value| row["number"].as_i64().unwrap();
     rows.iter().map(number).collect()
 }
 
 /// The numbers of one page of the list, in its order, and the cursor of the next page if any.
-async fn page(agent: &Client, query: &str, cursor: Option<&str>) -> (Vec<i64>, Option<String>) {
+pub(super) async fn page(
+    agent: &Client,
+    query: &str,
+    cursor: Option<&str>,
+) -> (Vec<i64>, Option<String>) {
     let (rows, next) = rows(agent, query, cursor).await;
     (numbers(&rows), next)
 }
 
 /// Every page of the list for `query`, read by following the cursor to the end.
-async fn pages(agent: &Client, query: &str) -> Vec<Vec<i64>> {
+pub(super) async fn pages(agent: &Client, query: &str) -> Vec<Vec<i64>> {
     pages_after(agent, query, None).await
 }
 
 /// The pages of the list for `query` after `cursor`, read by following the cursor to the end.
-async fn pages_after(agent: &Client, query: &str, mut cursor: Option<String>) -> Vec<Vec<i64>> {
+pub(super) async fn pages_after(
+    agent: &Client,
+    query: &str,
+    mut cursor: Option<String>,
+) -> Vec<Vec<i64>> {
     let mut pages = Vec::new();
     loop {
         let (numbers, next) = page(agent, query, cursor.as_deref()).await;
@@ -73,7 +85,7 @@ async fn pages_after(agent: &Client, query: &str, mut cursor: Option<String>) ->
 }
 
 /// What a refused request answers: bad request, with why.
-async fn refused(agent: &Client, query: &str, cursor: Option<&str>) -> String {
+pub(super) async fn refused(agent: &Client, query: &str, cursor: Option<&str>) -> String {
     let (status, next, body) = asked(agent, query, cursor).await;
     assert_eq!(
         status,
@@ -595,12 +607,12 @@ async fn the_filters_work_with_the_cursor(db: PgPool) {
 }
 
 /// What `text` is as a cursor: the list gives its cursors so written.
-fn as_cursor(text: &str) -> String {
+pub(super) fn as_cursor(text: &str) -> String {
     hex::encode(text)
 }
 
 /// What a cursor says, to write another one like it.
-fn read_cursor(cursor: &str) -> String {
+pub(super) fn read_cursor(cursor: &str) -> String {
     String::from_utf8(hex::decode(cursor).unwrap()).unwrap()
 }
 

@@ -76,8 +76,6 @@ export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTick
     return writtenByRequester(message.from_address, ticket.requester) ? t('entry.stateChanged.requester', values)
       : t('entry.stateChanged.sender', { ...values, name: message.from_name || message.from_address })
   }
-  // The product makes one change by itself: a ticket returns to Open on the date it waited for.
-  if (by.kind === 'product') return t('entry.stateChanged.product', values)
   return t('entry.stateChanged', values)
 }
 

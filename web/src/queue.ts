@@ -131,12 +131,21 @@ export interface Place {
   after: readonly string[]
 }
 
-/** A row by its ticket and the turn that ticket is on, which says its place in the group. */
-const asItWas = (row: TicketSummary) => `${row.number} ${row.state} ${row.turn_since}`
+/** The agreed date of a waiting ticket, once it has passed: those tickets come first in their group. */
+const passedDate = (row: TicketSummary): string | null =>
+  (row.agreed_date_reached === 'passed' ? row.agreed_date ?? null : null)
+
+/** Whether both are on the same turn, with the same date passed if any: what says the place in the group. */
+const samePlace = (a: TicketSummary, b: TicketSummary): boolean =>
+  a.state === b.state && a.turn_since === b.turn_since && passedDate(a) === passedDate(b)
+
+/** A row by its ticket and what says its place in the group. */
+const asItWas = (row: TicketSummary) => `${row.number} ${row.state} ${row.turn_since} ${passedDate(row) ?? ''}`
 
 /**
  * The place of `ticket` in the queue, given the one `held` until now. It follows the ticket's row
- * while the ticket is on the turn it had there. Once its turn is another, as when it is resolved, or
+ * while the ticket is on the turn it had there. Once its turn is another, as when it is resolved, its
+ * agreed date has passed or no longer has, or
  * its row left the queue, as when it is given to another agent, the place stays where the agent was
  * working, between the rows that were around it, also when that is undone: the row may be back at
  * the other end of its group, or past the rows read. Null for a ticket that never had a row.
@@ -373,7 +382,7 @@ export const turnWords = (ticket: Turn, now: number, locale: Locale, t: I18n['t'
 /**
  * The rows read with the open ticket as its page has just read it, so that a change made there, or
  * a message come meanwhile, shows on its row before the queue is read again: in place while its
- * turn is the same, else where the order of the bench puts it in the group of its state. It leaves
+ * turn is the same and its agreed date has not come to pass, or no longer has, else where the order of the bench puts it in the group of its state. It leaves
  * the queue where that state is not asked for, and where its place is after the last row of a group
  * with more to read, as it would when read again. A problem of its assets, which only the list says,
  * stays as the row had it. A ticket the queue has no row for changes nothing: whether it belongs
@@ -392,6 +401,7 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     state: ticket.state,
     waiting_reason: ticket.waiting_reason,
     agreed_date: ticket.agreed_date,
+    agreed_date_reached: ticket.agreed_date_reached,
     priority: ticket.priority,
     topic: ticket.topic,
     customer_name: ticket.customer.name,
@@ -406,10 +416,10 @@ export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
     updated_at: ticket.updated_at,
   }
   if (rowsOfIt.length === 1 && JSON.stringify(row) === JSON.stringify(held)) return readings
-  const sameTurn = rowsOfIt.length === 1 && row.state === held.state && row.turn_since === held.turn_since
+  const stays = rowsOfIt.length === 1 && samePlace(row, held)
   const after: Readings = {}
   for (const [state, { rows, next }] of Object.entries(readings) as [TicketState, Reading][]) {
-    if (sameTurn) {
+    if (stays) {
       after[state] = { rows: rows.map((other) => (other === held ? row : other)), next }
       continue
     }
@@ -442,6 +452,8 @@ export function ticketsPut() {
 
 /** Whether `a` is before `b`, of the same state, in the order of the bench. */
 function comesBefore(a: TicketSummary, b: TicketSummary): boolean {
+  const [passed, other] = [passedDate(a), passedDate(b)]
+  if (passed !== other) return passed !== null && (other === null || passed < other)
   const later = Date.parse(a.turn_since) - Date.parse(b.turn_since)
   if (later === 0) return a.number < b.number
   return a.state === 'open' || a.state === 'waiting' ? later < 0 : later > 0

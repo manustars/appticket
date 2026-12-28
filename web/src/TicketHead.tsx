@@ -191,6 +191,8 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, resolveH
   const askedForSolution = useRef<number>(undefined)
   useEffect(() => () => window.clearTimeout(askedForSolution.current), [number])
   const reasonInWords = waitingWords(ticket, { t, locale })
+  // A date agreed that has passed asks for attention, in its words and in the colour.
+  const reasonClass = ticket.agreed_date_reached === 'passed' ? 'compact-select reason attention' : 'compact-select reason'
 
   /** Asks what the ticket is to wait for in place of what it waits for now. */
   function askToChange() {
@@ -236,13 +238,13 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, resolveH
           ))}
         </CompactSelect>
         {reasonInWords !== null && (canWork ? (
-          <button type="button" className="compact-select reason" ref={reason} aria-disabled={busy || undefined}
+          <button type="button" className={reasonClass} ref={reason} aria-disabled={busy || undefined}
             aria-expanded={asking === 'change'} aria-controls={asking === 'change' ? question : undefined}
             onClick={() => { if (!busy) { if (asking === 'change') setAsking(null); else askToChange() } }}>
             <span>{t('ticket.waiting.reason')}</span> <strong>{reasonInWords}</strong>
           </button>
         ) : (
-          <span className="compact-select fixed reason">
+          <span className={`${reasonClass} fixed`}>
             <span>{t('ticket.waiting.reason')}</span> <strong>{reasonInWords}</strong>
           </span>
         ))}

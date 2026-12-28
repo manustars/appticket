@@ -30,6 +30,20 @@ it.each([
 })
 
 it.each([
+  ['today', 'Intervention agreed for today, Mon, 14 Dec 2026', 'Intervento concordato per oggi, lun 14 dic 2026'],
+  ['passed', 'Agreed date passed: Mon, 14 Dec 2026', 'Data concordata passata: lun 14 dic 2026'],
+  [null, 'Intervention agreed for Mon, 14 Dec 2026', 'Intervento concordato per lun 14 dic 2026'],
+] as const)('says to agents how the day agreed stands, as the core says it: %s', (agreed_date_reached, inEnglish, inItalian) => {
+  expect(waitingWords({ ...agreed, agreed_date_reached }, en)).toBe(inEnglish)
+  expect(waitingWords({ ...agreed, agreed_date_reached }, itWords)).toBe(inItalian)
+})
+
+it('says to requesters the day agreed alone, also if told that it has passed', () => {
+  const passed = { ...agreed, agreed_date_reached: 'passed' as const }
+  expect(portalWaitingWords(passed, en)).toBe('Intervention agreed for Mon, 14 Dec 2026')
+})
+
+it.each([
   [customer, 'Waiting for an answer from your side', 'In attesa di una risposta da parte tua'],
   [supplier, 'Waiting for a supplier or another third party', 'In attesa di un fornitore o di un altro terzo'],
   [agreed, 'Intervention agreed for Mon, 14 Dec 2026', 'Intervento concordato per lun 14 dic 2026'],

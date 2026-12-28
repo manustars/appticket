@@ -11,7 +11,6 @@ mod addon_tickets;
 mod addons;
 mod advisory_locks;
 mod agents;
-mod agreed_dates;
 mod announcements;
 mod asset_kinds;
 mod asset_link_proposals;
@@ -358,11 +357,6 @@ async fn main() -> anyhow::Result<()> {
             tokio::spawn(auth::forget_ended_every(
                 db.clone(),
                 session_limits.clone(),
-                Duration::from_secs(60),
-            ));
-            tokio::spawn(agreed_dates::return_every(
-                db.clone(),
-                clock::Clock::system(),
                 Duration::from_secs(60),
             ));
             if trusted_proxies.is_empty() {

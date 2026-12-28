@@ -58,6 +58,15 @@ describe('undoing a change', () => {
     }
   })
 
+  it('is not offered for a ticket whose agreed date has passed, which waits for it no more', () => {
+    const passed: Standing = { ...agreed, agreed_date_reached: 'passed' }
+    for (const state of [{ state: 'open' }, { state: 'waiting', waiting_reason: 'customer' }] as const) {
+      expect(undoOf({ state }, passed, works)).toBeNull()
+      expect(undoOf({ state }, { ...agreed, agreed_date_reached: 'today' }, works)).not.toBeNull()
+    }
+    expect(undoOf({ assignee: giulia }, passed, works)).toEqual({ assignee: null })
+  })
+
   it('is not offered to who could not put the assignee back: a ticket taken from another agent', () => {
     expect(undoOf({ assignee: giulia }, { ...open, assignee: marco }, works)).toBeNull()
     expect(undoOf({ assignee: giulia }, { ...open, assignee: marco }, assigns)).toEqual({ assignee: marco })

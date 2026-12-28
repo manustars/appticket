@@ -242,6 +242,19 @@ pub(crate) async fn today(db: impl PgExecutor<'_>, now: OffsetDateTime) -> Resul
     Ok(installation_time_zone(db).await?.day_at(now)?)
 }
 
+/// [`today`], none while the core does not know the installation's time zone, for who goes on without
+/// it.
+pub(crate) async fn today_if_known(
+    db: impl PgExecutor<'_>,
+    now: OffsetDateTime,
+) -> Result<Option<Date>> {
+    match installation_time_zone(db).await {
+        Ok(zone) => Ok(zone.day_at(now).ok()),
+        Err(Error::Sla(SlaRefused::InstallationTimeZone(_))) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Refuses a share of deadlines to respect, the installation's or a customer's own, that is none.
 pub(crate) fn check_share(percent: i16) -> Result<()> {
     if !(1..=100).contains(&percent) {

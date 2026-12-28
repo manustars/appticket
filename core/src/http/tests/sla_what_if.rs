@@ -19,7 +19,6 @@ use super::ADA;
 use super::slas::{answer, conflict, make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla::{at_all_hours, desk};
-use crate::agreed_dates::return_due;
 use crate::http::what_ifs::{Limits, WhatIfs};
 use crate::statistics::{self, GivenUp, Limited};
 use crate::testing;
@@ -383,30 +382,6 @@ async fn a_deadline_is_followed_again_through_its_ticket_s_history(db: PgPool) {
             .await,
         "first 1/2 -> 1/1, solution 3/4 -> 4/4"
     );
-}
-
-/// A ticket that the product returned to Open, on the day an intervention was agreed for, runs on from
-/// there as one that an agent did.
-#[sqlx::test]
-async fn a_return_by_the_product_is_followed_as_any_other(db: PgPool) {
-    let desk = desk(db).await;
-    let number = desk.opens(desk.brightfield, "2026-03-09T08:00:00Z").await;
-    desk.at("2026-03-09T09:00:00Z");
-    let waits = json!({"state": "waiting", "waiting_reason": "agreed_intervention",
-                       "agreed_date": "2026-03-12"});
-    desk.puts(&format!("/api/tickets/{number}/state"), waits)
-        .await;
-    // As the coverage of that day starts; and two hours later it is resolved, after three in all.
-    desk.at("2026-03-12T07:30:00Z");
-    let returned = return_due(&desk.db, &desk.state.clock).await.unwrap();
-    assert_eq!(returned, 1);
-    desk.moves(number, &[("resolved", "2026-03-12T09:30:00Z")])
-        .await;
-    for (hours, solution) in [(24, "1/1 -> 1/1"), (3, "1/1 -> 1/1"), (2, "1/1 -> 0/1")] {
-        let draft = normal(at_all_hours(), Some(4), Some(hours));
-        let expected = format!("first 0/0 -> 0/0, solution {solution}");
-        assert_eq!(desk.would_go(&draft).await, expected, "{hours} hours");
-    }
 }
 
 /// The draft's own hours count: its coverage, its closed days, national holidays, and all hours for a

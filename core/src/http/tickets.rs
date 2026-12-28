@@ -17,7 +17,7 @@ use crate::catalog;
 use crate::error::Error;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
-use crate::slas::{self, TicketSla};
+use crate::slas::{self, TicketSla, written_day, year_month_day};
 use crate::solution::SolutionRefused;
 use crate::ticket_deadlines::{self, Risk, TicketDeadline};
 use crate::ticket_history::{self, TicketChange};
@@ -25,7 +25,7 @@ use crate::tickets::{
     self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
 };
 use crate::topics::{self, TicketTopic};
-use crate::waiting::{NewState, WaitingReason, agreed_date_as_written};
+use crate::waiting::{AgreedDateReached, NewState, WaitingReason, agreed_date_as_written};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -81,6 +81,10 @@ pub struct TicketSummary {
     #[serde(serialize_with = "agreed_date_as_written")]
     #[schema(value_type = Option<String>, format = Date)]
     agreed_date: Option<Date>,
+    /// Whether that day has come, by the installation's time zone: `today`, or `passed` from the day
+    /// after it; null for a later day, and while the core does not know the time zone.
+    #[sqlx(skip)]
+    agreed_date_reached: Option<AgreedDateReached>,
     /// The add-on that opened the ticket, if one did.
     opened_by_addon: Option<String>,
     /// The display name that add-on gave, if any: agents read it in place of its name.
@@ -151,7 +155,9 @@ pub struct TicketFilter {
     at_risk: Option<String>,
     /// `updated`, the last changed first, which is the order when none is asked for; or `bench`,
     /// whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
-    /// then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
+    /// then resolved ones by the latest, then closed ones by the latest, each by `turn_since`. The
+    /// waiting ones whose agreed date has passed come before the other waiting ones, the earliest
+    /// date first.
     // The order and the size are strings parsed by the handler, so that a bad value is refused
     // with a Problem body; the specification still says what they are.
     #[param(inline, value_type = Option<ListOrder>)]
@@ -220,7 +226,8 @@ fn page_limit(limit: Option<&str>) -> Result<u16, ApiError> {
 enum ListOrder {
     /// The last changed first.
     Updated,
-    /// Whose turn it is: by group, and in each group by `turn_since`.
+    /// Whose turn it is: by group, and in each group by `turn_since`, but for the waiting tickets
+    /// whose agreed date has passed, which come first in theirs, by that date.
     Bench,
 }
 
@@ -268,30 +275,67 @@ enum Place {
         updated_at: OffsetDateTime,
         number: i64,
     },
-    /// In the order of the bench: the ticket's group, which its state says, since when it is its
-    /// turn, and its number.
+    /// In the order of the bench.
     Bench {
-        group: TicketState,
-        turn_since: OffsetDateTime,
-        number: i64,
+        /// The installation's day as the reading began, by which an agreed date has passed or not on
+        /// every page of it: a day that ends between two pages moves no ticket. None when nothing has
+        /// passed: while the core does not know the time zone, and for a cursor of a core from
+        /// before such tickets came first, whose reading goes on in the order it began in.
+        day: Option<Date>,
+        /// The agreed date of a ticket among those whose date has passed.
+        passed: Option<Date>,
+        turn: Turn,
     },
 }
 
-/// What a cursor starts with, so that one written in another way later is told apart.
+/// A place among the tickets by their turn: the ticket's group, which its state says, since when it
+/// is its turn, and its number.
+#[derive(Clone, Copy)]
+struct Turn {
+    group: TicketState,
+    since: OffsetDateTime,
+    number: i64,
+}
+
+impl Turn {
+    /// The place before every ticket of `group`, open or waiting: no ticket's turn is of before 1970,
+    /// and numbers start from 1.
+    fn before_all(group: TicketState) -> Turn {
+        Turn {
+            group,
+            since: OffsetDateTime::UNIX_EPOCH,
+            number: 0,
+        }
+    }
+}
+
+/// What a cursor starts with, so that one written in another way later is told apart: the second is
+/// that of the bench with its day.
 const CURSOR_VERSION: &str = "1";
+const CURSOR_WITH_DAY: &str = "2";
+
+/// What a cursor names in place of a group for a ticket whose agreed date has passed.
+const PASSED: &str = "passed";
 
 impl Place {
-    /// The place of `ticket` in `order`.
-    fn of(ticket: &TicketSummary, order: ListOrder) -> Place {
+    /// The place of `ticket` in `order`, in a reading of the bench that began on `day`.
+    fn of(ticket: &TicketSummary, order: ListOrder, day: Option<Date>) -> Place {
         match order {
             ListOrder::Updated => Place::Updated {
                 updated_at: ticket.updated_at,
                 number: ticket.number,
             },
             ListOrder::Bench => Place::Bench {
-                group: ticket.state,
-                turn_since: ticket.turn_since,
-                number: ticket.number,
+                day,
+                passed: match AgreedDateReached::on(ticket.agreed_date, day) {
+                    Some(AgreedDateReached::Passed) => ticket.agreed_date,
+                    Some(AgreedDateReached::Today) | None => None,
+                },
+                turn: Turn {
+                    group: ticket.state,
+                    since: ticket.turn_since,
+                    number: ticket.number,
+                },
             },
         }
     }
@@ -314,15 +358,17 @@ impl Place {
             Place::Updated { updated_at, number } => {
                 format!("{CURSOR_VERSION}:{UPDATED}:{}:{number}", micros(updated_at))
             }
-            Place::Bench {
-                group,
-                turn_since,
-                number,
-            } => format!(
-                "{CURSOR_VERSION}:{BENCH}:{}:{}:{number}",
-                group_name(*group),
-                micros(turn_since)
-            ),
+            Place::Bench { day, passed, turn } => {
+                let from = match day {
+                    Some(day) => format!("{CURSOR_WITH_DAY}:{BENCH}:{}", written_day(*day)),
+                    None => format!("{CURSOR_VERSION}:{BENCH}"),
+                };
+                let group = match passed {
+                    Some(date) => format!("{PASSED}:{}", written_day(*date)),
+                    None => group_name(turn.group).to_owned(),
+                };
+                format!("{from}:{group}:{}:{}", micros(&turn.since), turn.number)
+            }
         })
     }
 
@@ -344,36 +390,7 @@ impl Place {
             .ok()
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .ok_or_else(unknown)?;
-        // Only what `cursor` writes is read: digits, as it writes them, and an instant the
-        // database could not hold is refused here, not by the database.
-        let instant = |micros: &str| {
-            Some(micros)
-                .filter(|micros| !micros.is_empty() && micros.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|micros| micros.parse::<i128>().ok())
-                .and_then(|micros| micros.checked_mul(1000))
-                .and_then(|nanos| OffsetDateTime::from_unix_timestamp_nanos(nanos).ok())
-        };
-        let number = |number: &str| {
-            Some(number)
-                .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|number| number.parse::<i64>().ok())
-        };
-        let parts: Vec<&str> = text.split(':').collect();
-        let place = match parts[..] {
-            [CURSOR_VERSION, UPDATED, at, n] => Place::Updated {
-                updated_at: instant(at).ok_or_else(unknown)?,
-                number: number(n).ok_or_else(unknown)?,
-            },
-            [CURSOR_VERSION, BENCH, group, since, n] => Place::Bench {
-                group: GROUPS
-                    .into_iter()
-                    .find(|state| group_name(*state) == group)
-                    .ok_or_else(unknown)?,
-                turn_since: instant(since).ok_or_else(unknown)?,
-                number: number(n).ok_or_else(unknown)?,
-            },
-            _ => return Err(unknown()),
-        };
+        let place = Place::read(&text).ok_or_else(unknown)?;
         if place.order() != order {
             return Err(ApiError::BadRequest(
                 "the cursor is of the list in another order: read the list again from its first \
@@ -383,10 +400,133 @@ impl Place {
         }
         Ok(Some(place))
     }
+
+    /// The place `text` says, as [`Place::cursor`] writes it, before the hexadecimal.
+    fn read(text: &str) -> Option<Place> {
+        // Only what `cursor` writes is read: digits, as it writes them, and an instant the
+        // database could not hold is refused here, not by the database.
+        let digits = |text: &&str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        let instant = |micros: &str| {
+            Some(micros)
+                .filter(digits)
+                .and_then(|micros| micros.parse::<i128>().ok())
+                .and_then(|micros| micros.checked_mul(1000))
+                .and_then(|nanos| OffsetDateTime::from_unix_timestamp_nanos(nanos).ok())
+        };
+        let number = |number: &str| {
+            Some(number)
+                .filter(digits)
+                .and_then(|number| number.parse::<i64>().ok())
+        };
+        let turn = |group: &str, since: &str, n: &str| {
+            Some(Turn {
+                group: GROUPS
+                    .into_iter()
+                    .find(|state| group_name(*state) == group)?,
+                since: instant(since)?,
+                number: number(n)?,
+            })
+        };
+        let parts: Vec<&str> = text.split(':').collect();
+        Some(match parts[..] {
+            [CURSOR_VERSION, UPDATED, at, n] => Place::Updated {
+                updated_at: instant(at)?,
+                number: number(n)?,
+            },
+            [CURSOR_VERSION, BENCH, group, since, n] => Place::Bench {
+                day: None,
+                passed: None,
+                turn: turn(group, since, n)?,
+            },
+            [CURSOR_WITH_DAY, BENCH, day, PASSED, date, since, n] => {
+                let (day, date) = (year_month_day(day)?, year_month_day(date)?);
+                if date >= day {
+                    return None;
+                }
+                Place::Bench {
+                    day: Some(day),
+                    passed: Some(date),
+                    turn: turn(group_name(TicketState::Waiting), since, n)?,
+                }
+            }
+            [CURSOR_WITH_DAY, BENCH, day, group, since, n] => Place::Bench {
+                day: Some(year_month_day(day)?),
+                passed: None,
+                turn: turn(group, since, n)?,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// A stretch of the list that the database reads by one index, in its order, from a place on.
+enum Stretch {
+    /// The whole list, the last changed first, after the ticket last changed then with that number.
+    Updated(Option<(OffsetDateTime, i64)>),
+    /// The whole order of the bench by each ticket's turn, which it is while nothing has passed.
+    ByTurn(Option<Turn>),
+    /// The open tickets, before the waiting ones.
+    Open(Turn),
+    /// The waiting tickets whose agreed date has passed on `day`, by that date, then by the longest
+    /// wait; after the one of that date and turn.
+    Passed { day: Date, date: Date, turn: Turn },
+    /// The other waiting tickets and the groups after them.
+    NotPassed { day: Date, after: Turn },
+}
+
+/// What of the list there is after a place, or from its start, a stretch after the other. `day` is
+/// the one a reading of the bench began on, and `states` the states asked for.
+fn stretches(
+    order: ListOrder,
+    after: Option<Place>,
+    day: Option<Date>,
+    states: Option<&[TicketState]>,
+) -> Vec<Stretch> {
+    let (passed, turn) = match after {
+        Some(Place::Updated { updated_at, number }) => {
+            return vec![Stretch::Updated(Some((updated_at, number)))];
+        }
+        None if order == ListOrder::Updated => return vec![Stretch::Updated(None)],
+        None => (None, None),
+        Some(Place::Bench { passed, turn, .. }) => (passed, Some(turn)),
+    };
+    let asked = |state| states.is_none_or(|states| states.contains(&state));
+    let waiting = Turn::before_all(TicketState::Waiting);
+    // Only a waiting ticket has an agreed date.
+    let Some(day) = day.filter(|_| asked(TicketState::Waiting)) else {
+        // Those whose date has passed are the first waiting ones.
+        return vec![Stretch::ByTurn(if passed.is_some() {
+            Some(waiting)
+        } else {
+            turn
+        })];
+    };
+    let first_passed = Stretch::Passed {
+        day,
+        // No date was agreed before that day.
+        date: waiting.since.date(),
+        turn: waiting,
+    };
+    let the_others = Stretch::NotPassed {
+        day,
+        after: waiting,
+    };
+    match (passed, turn) {
+        (Some(date), Some(turn)) => vec![Stretch::Passed { day, date, turn }, the_others],
+        (None, Some(after)) if after.group != TicketState::Open => {
+            vec![Stretch::NotPassed { day, after }]
+        }
+        (_, after) if asked(TicketState::Open) => {
+            let after = after.unwrap_or(Turn::before_all(TicketState::Open));
+            vec![Stretch::Open(after), first_passed, the_others]
+        }
+        _ => vec![first_passed, the_others],
+    }
 }
 
 /// What the order of the bench ascends by, an interval: the wait of an open ticket, the longest
-/// first; then, a million days on, that of a waiting one; then, as far on again, how long ago a
+/// first; then, a million days on, that of a waiting one, but for those whose agreed date has passed
+/// (`Stretch::Passed`), which this order cannot tell; then, as far on again, how long ago a
 /// ticket was resolved, the latest first; then how long ago one was closed. One value and not the
 /// group followed by the wait, so that the database knows how many tickets come after a place:
 /// of a comparison of rows it weighs the first part only. `$group` is the state that says the
@@ -493,6 +633,42 @@ const BENCH_NEXT_PAGE: &str = list_query!(
     bench_order!()
 );
 
+/// The open tickets alone, which are before half the way to the waiting ones.
+const BENCH_OPEN: &str = list_query!(
+    concat!(
+        " AND (",
+        bench_order!(),
+        ") > (",
+        bench_place!("$16::text", "$14::timestamptz"),
+        ", $15::bigint) AND ",
+        bench_place!("t.state", "t.turn_since"),
+        " < interval '500000 days'"
+    ),
+    bench_order!()
+);
+
+/// What comes after a place among the tickets whose agreed date has not passed on `$17`, or that
+/// have none.
+const BENCH_NOT_PASSED: &str = list_query!(
+    concat!(
+        " AND (",
+        bench_order!(),
+        ") > (",
+        bench_place!("$16::text", "$14::timestamptz"),
+        ", $15::bigint) AND (t.agreed_date < $17::date) IS NOT TRUE"
+    ),
+    bench_order!()
+);
+
+/// The tickets whose agreed date has passed on `$17`, after the one of the date `$16`, whose turn it
+/// is since `$14`, with the number `$15`. The index `tickets_waiting_for_a_date` (migration 0086)
+/// finds them.
+const BENCH_PASSED: &str = list_query!(
+    " AND t.agreed_date < $17::date
+      AND (t.agreed_date, t.turn_since, t.number) > ($16::date, $14::timestamptz, $15::bigint)",
+    "t.agreed_date, t.turn_since, t.number"
+);
+
 /// Tickets within the agent's customer access, a page at a time.
 ///
 /// The last changed first, or in the order of the bench (`order`). A page that is not the last
@@ -500,9 +676,16 @@ const BENCH_NEXT_PAGE: &str = list_query!(
 /// the list goes on from there. Every page takes the filters and the customer access of its own
 /// request. A ticket that does not change meanwhile comes once, whatever happens to the others.
 ///
+/// In the order of the bench the waiting tickets whose agreed date has passed come first among the
+/// waiting ones, the earliest date first and then by the longest wait. Which have passed is told by the
+/// day the reading began on, in the installation's time zone, on all its pages; what a row says of its
+/// date (`agreed_date_reached`) is as of the moment it is read.
+///
 /// Read one state at a time in the order of the bench (`state=open&order=bench`), the open
 /// tickets and the waiting ones are read forwards: a turn that changes moves its ticket further
-/// on, never back, so that no ticket already among them is missed. A ticket whose turn starts
+/// on, never back, and so does a change of the waiting reason or of the agreed date, so that no ticket
+/// already among them is missed. Only a date that passes moves its ticket back, to the start of the
+/// waiting ones, when they are read again from the first page. A ticket whose turn starts
 /// now, by a change of state or a message just received, is last among them, and comes again if
 /// it was read already. An open ticket an agent attaches a message to from the inbox counts from
 /// when the message was received, if that is later than its turn: it stays where it is or moves
@@ -576,42 +759,75 @@ async fn list_tickets(
         Some(at_risk.await?.into_keys().collect())
     };
 
-    let query = sqlx::query_as(match (order, &after) {
-        (ListOrder::Updated, None) => UPDATED_FIRST_PAGE,
-        (ListOrder::Updated, Some(_)) => UPDATED_NEXT_PAGE,
-        (ListOrder::Bench, None) => BENCH_FIRST_PAGE,
-        (ListOrder::Bench, Some(_)) => BENCH_NEXT_PAGE,
-    })
-    .bind(states)
-    .bind(unassigned)
-    .bind(assignee)
-    .bind(customer)
-    .bind(pattern)
-    .bind(number)
-    .bind(requester)
-    .bind(site)
-    .bind(agent.customer_access.narrowing())
-    .bind(asset)
-    .bind(topic)
-    .bind(at_risk)
-    // One more than the page holds, to know whether another page follows.
-    .bind(i64::from(limit) + 1);
-    let query = match after {
-        None => query,
-        Some(Place::Updated { updated_at, number }) => query.bind(updated_at).bind(number),
-        Some(Place::Bench {
-            group,
-            turn_since,
-            number,
-        }) => query.bind(turn_since).bind(number).bind(group),
+    let today = slas::today_if_known(&state.db, now).await?;
+    let day = match &after {
+        Some(Place::Bench { day, .. }) => *day,
+        Some(Place::Updated { .. }) | None => today,
     };
-    let mut tickets: Vec<TicketSummary> = query.fetch_all(&state.db).await?;
+    let stretches = stretches(order, after, day, states.as_deref());
+    // One more than the page holds, to know whether another page follows.
+    let wanted = usize::from(limit) + 1;
+    let mut tickets: Vec<TicketSummary> = Vec::new();
+    let mut tx = state.db.begin().await?;
+    if stretches.len() > 1 {
+        // The stretches of one moment: a ticket that changes meanwhile is not in two of them.
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
+    for stretch in stretches {
+        let left = wanted - tickets.len();
+        if left == 0 {
+            break;
+        }
+        let query = sqlx::query_as(match stretch {
+            Stretch::Updated(None) => UPDATED_FIRST_PAGE,
+            Stretch::Updated(Some(_)) => UPDATED_NEXT_PAGE,
+            Stretch::ByTurn(None) => BENCH_FIRST_PAGE,
+            Stretch::ByTurn(Some(_)) => BENCH_NEXT_PAGE,
+            Stretch::Open(_) => BENCH_OPEN,
+            Stretch::Passed { .. } => BENCH_PASSED,
+            Stretch::NotPassed { .. } => BENCH_NOT_PASSED,
+        })
+        .bind(states.as_deref())
+        .bind(unassigned)
+        .bind(assignee)
+        .bind(customer)
+        .bind(pattern.as_deref())
+        .bind(number)
+        .bind(requester)
+        .bind(site)
+        .bind(agent.customer_access.narrowing())
+        .bind(asset)
+        .bind(topic)
+        .bind(at_risk.as_deref())
+        .bind(i64::try_from(left).unwrap_or(i64::MAX));
+        let query = match stretch {
+            Stretch::Updated(None) | Stretch::ByTurn(None) => query,
+            Stretch::Updated(Some((updated_at, number))) => query.bind(updated_at).bind(number),
+            Stretch::ByTurn(Some(turn)) | Stretch::Open(turn) => {
+                query.bind(turn.since).bind(turn.number).bind(turn.group)
+            }
+            Stretch::Passed { day, date, turn } => query
+                .bind(turn.since)
+                .bind(turn.number)
+                .bind(date)
+                .bind(day),
+            Stretch::NotPassed { day, after } => query
+                .bind(after.since)
+                .bind(after.number)
+                .bind(after.group)
+                .bind(day),
+        };
+        tickets.append(&mut query.fetch_all(&mut *tx).await?);
+    }
+    tx.commit().await?;
 
     let mut headers = HeaderMap::new();
     if tickets.len() > usize::from(limit) {
         tickets.truncate(usize::from(limit));
         if let Some(last) = tickets.last() {
-            let cursor = Place::of(last, order).cursor();
+            let cursor = Place::of(last, order, day).cursor();
             // Hexadecimal digits, which any header takes.
             if let Ok(cursor) = HeaderValue::from_str(&cursor) {
                 headers.insert(HeaderName::from_static(NEXT_CURSOR_HEADER), cursor);
@@ -633,6 +849,7 @@ async fn list_tickets(
     )
     .await?;
     for ticket in &mut tickets {
+        ticket.agreed_date_reached = AgreedDateReached::on(ticket.agreed_date, today);
         ticket.asset_problem = with_problem.contains(&ticket.id);
         ticket.sites = sites.remove(&ticket.id).unwrap_or_default();
         ticket.sla = slas.remove(&ticket.id);

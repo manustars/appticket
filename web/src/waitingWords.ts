@@ -7,6 +7,9 @@ import { formattingLocale, type Locale } from './i18n/locale'
 /** The ticket's waiting reason and the day of an agreed intervention, as every read of it gives them. */
 export type WaitsFor = Pick<TicketDetail, 'waiting_reason' | 'agreed_date'>
 
+/** The same with how the day agreed stands, where the core says it: to agents alone, by its own clock. */
+export type WaitsStill = WaitsFor & Partial<Pick<TicketDetail, 'agreed_date_reached'>>
+
 export const reasonOf = ({ waiting_reason = null, agreed_date = null }: WaitsFor): WaitsFor => ({ waiting_reason, agreed_date })
 
 /** Whether both wait for the same, until the same day. */
@@ -25,16 +28,25 @@ export const agreedDayWords = (day: string, locale: Locale) =>
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   }).format(new Date(day))
 
-/** The ticket's waiting reason for agents, with the day agreed; null for one that does not wait. */
-export function waitingWords({ waiting_reason: reason, agreed_date: date }: WaitsFor, { t, locale }: Words): string | null {
+const agreedKeys = { today: 'waiting.agreedToday', passed: 'waiting.agreedPassed' } as const
+
+/**
+ * The ticket's waiting reason for agents, with the day agreed, and whether that is today or has passed;
+ * null for one that does not wait.
+ */
+export function waitingWords(ticket: WaitsStill, { t, locale }: Words): string | null {
+  const { waiting_reason: reason, agreed_date: date, agreed_date_reached: reached } = ticket
   if (!reason) return null
-  if (reason === 'agreed_intervention' && date) return t('waiting.agreedFor', { date: agreedDayWords(date, locale) })
+  if (reason === 'agreed_intervention' && date) {
+    return t(reached ? agreedKeys[reached] : 'waiting.agreedFor', { date: agreedDayWords(date, locale) })
+  }
   return t(`waitingReason.${reason}`)
 }
 
 /**
  * The same for a requester. A ticket that waits for the customer waits for them, or for a colleague
- * whose ticket a key requester reads: an answer is expected from their side.
+ * whose ticket a key requester reads: an answer is expected from their side. The day agreed is told as
+ * it is, also once it has passed.
  */
 export const portalWaitingWords = (ticket: WaitsFor, words: Words): string | null =>
-  (ticket.waiting_reason === 'customer' ? words.t('portal.waiting.customer') : waitingWords(ticket, words))
+  (ticket.waiting_reason === 'customer' ? words.t('portal.waiting.customer') : waitingWords(reasonOf(ticket), words))

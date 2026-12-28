@@ -1,6 +1,7 @@
 //! What a ticket waits for (docs/domain-rules.md, "Tickets"; ADR 0020): a ticket is put in Waiting
 //! only with a waiting reason, from a list the product defines, and has one only while it waits.
 
+use std::cmp::Ordering;
 use std::fmt;
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -43,6 +44,28 @@ impl Waiting {
         match self {
             Waiting::AgreedIntervention(date) => Some(date),
             Waiting::Customer | Waiting::ThirdParty => None,
+        }
+    }
+}
+
+/// How a waiting ticket stands with the date of its agreed intervention: `today` on the day itself,
+/// `passed` from the day after it. The ticket stays waiting all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgreedDateReached {
+    Today,
+    Passed,
+}
+
+impl AgreedDateReached {
+    /// How `agreed` stands on `today`, the installation's day (`slas::today_if_known`): none for a
+    /// later day, for a ticket without a date and while which day it is cannot be told. The order of
+    /// the bench, whose queries compare the two themselves, goes by the same.
+    pub fn on(agreed: Option<Date>, today: Option<Date>) -> Option<AgreedDateReached> {
+        match agreed?.cmp(&today?) {
+            Ordering::Less => Some(AgreedDateReached::Passed),
+            Ordering::Equal => Some(AgreedDateReached::Today),
+            Ordering::Greater => None,
         }
     }
 }
