@@ -28,7 +28,8 @@ enum Work {
     ResolveChildren,
     Announce,
     Priority,
-    State,
+    /// Resolves the ticket with its solution.
+    Resolve,
     Topic,
     LinkAsset,
     LinkService,
@@ -142,10 +143,10 @@ impl Tickets {
                 format!("{child}/priority"),
                 Some(json!({"priority": "high"})),
             ),
-            State => (
-                "PUT",
-                format!("{child}/state"),
-                Some(json!({"state": "waiting", "waiting_reason": "third_party"})),
+            Resolve => (
+                "POST",
+                format!("{child}/replies"),
+                Some(json!({"body": "It is mended.", "then": "resolved"})),
             ),
             Topic => (
                 "PUT",
@@ -346,8 +347,8 @@ async fn sending_an_announcement_and_a_change_of_its_author_wait_in_turn(db: PgP
 }
 
 #[sqlx::test]
-async fn changing_the_state_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
-    the_agent_who_works_changes(db, State, NO_TICKET).await;
+async fn resolving_a_ticket_and_a_change_of_the_agent_who_does_wait_in_turn(db: PgPool) {
+    the_agent_who_works_changes(db, Resolve, NO_TICKET).await;
 }
 
 #[sqlx::test]
@@ -578,7 +579,7 @@ async fn work_on_a_ticket_and_the_deactivation_of_its_assignee_are_both_done(db:
         ResolveChildren,
         Announce,
         Priority,
-        State,
+        Resolve,
         Topic,
         LinkAsset,
         LinkService,

@@ -325,7 +325,8 @@ pub struct Requester {
     pub name: Option<String>,
 }
 
-/// The closed ticket a ticket follows, or a ticket that follows a closed one.
+/// The closed ticket a ticket follows, a ticket that follows a closed one, or the one a reply was sent
+/// on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FollowedTicket {
     pub number: i64,
@@ -384,6 +385,11 @@ pub struct TimelineMessage {
     /// requester's. False from a core older than this field.
     #[serde(default)]
     pub automatic: bool,
+    /// The other ticket this reply was sent on, for a child of a parent whose children were resolved
+    /// together: its requester got the message once, there, and nothing more was sent for this one.
+    /// Empty for any other message, and from a core older than this field.
+    #[serde(default)]
+    pub sent_on_ticket: Option<FollowedTicket>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -401,6 +407,28 @@ pub struct TimelineNote {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_says_on_which_ticket_it_was_sent_when_the_core_does() {
+        let mut json = serde_json::json!({
+            "kind": "message",
+            "id": "6f1c2a52-6d0e-4bd6-9a5e-0c1f3f7b9a01",
+            "direction": "outbound",
+            "from_address": "helpdesk@example.com",
+            "subject": "Re: No e-mail [#7]",
+            "body_text": "Mail works again.",
+            "created_at": "2026-12-28T09:00:00Z",
+        });
+        let sent_on = |json: &serde_json::Value| match serde_json::from_value(json.clone()) {
+            Ok(TimelineEntry::Message(message)) => message.sent_on_ticket,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(sent_on(&json), None, "an older core");
+        json["sent_on_ticket"] = serde_json::Value::Null;
+        assert_eq!(sent_on(&json), None);
+        json["sent_on_ticket"] = serde_json::json!({"number": 6, "title": "No mail"});
+        assert_eq!(sent_on(&json).unwrap().number, 6);
+    }
 
     fn asset(details: serde_json::Value) -> Result<Asset, serde_json::Error> {
         let mut json = serde_json::json!({

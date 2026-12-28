@@ -1,6 +1,6 @@
 // When the composer sends and when it does not.
 import { describe, expect, it } from 'vitest'
-import { canSend, composerMode, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve } from './composerRules'
+import { canSend, composerMode, draftOf, noteInReply, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve } from './composerRules'
 
 const ctrlEnter = { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
 
@@ -102,5 +102,20 @@ describe('the solution a ticket is resolved with', () => {
     expect(solutionNotice(ofKeys, 'reply', 'resolved')).toBe('keyRequesters')
     expect(solutionNotice(adas, 'reply', 'waiting')).toBeNull()
     expect(solutionNotice({ ...adas, state: 'resolved' }, 'reply', 'resolved')).toBeNull()
+  })
+})
+
+describe('an internal note that becomes a reply', () => {
+  it('is said whichever way it became one, and until it is emptied or a note again', () => {
+    expect(noteInReply('reply', 'note', false, 'Their password is weak.')).toBe(true)
+    expect(noteInReply('reply', 'reply', true, 'Their password is weak!'), 'edited, or asked for again').toBe(true)
+    expect(noteInReply('reply', 'reply', false, 'Restart it.')).toBe(false)
+    expect(noteInReply('note', 'reply', true, 'Their password is weak.')).toBe(false)
+    expect(noteInReply('reply', 'note', true, ' \n')).toBe(false)
+  })
+  it('is kept as a note, so that who comes back does not find it in a reply unsaid', () => {
+    expect(draftOf('reply', true, 'Their password is weak.')).toEqual({ mode: 'note', body: 'Their password is weak.' })
+    expect(draftOf('reply', false, 'Restart it.').mode).toBe('reply')
+    expect(draftOf('note', false, 'Asked the supplier.').mode).toBe('note')
   })
 })

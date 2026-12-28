@@ -264,11 +264,11 @@ respect and a threshold for at risk of its own in place of the installation's.
 
 A ticket takes its customer's SLA, as it reads then, when it is opened by e-mail, in the portal or
 by an agent, and with it its deadlines, counted from its opening: when its solution is due and, for
-one from mail or from the portal, when its first response is, which ends with the first reply an
-agent writes, the one that resolves the ticket included. The solution's stops while the ticket waits, and is due again after what was left once
-the ticket is open; reopening a resolved ticket has it run on, without the time spent resolved; and
-closing, which only a resolved ticket can be, ends a first response still owed, as missed if it was
-past, else as neither met nor missed.
+one from mail or from the portal, when its first response is, which ends with the first reply an agent
+writes, the one that resolves the ticket included. The solution's stops while the ticket waits, and is
+due again after what was left once the ticket is open; reopening a resolved ticket has it run on,
+without the time spent resolved; and closing, which only a resolved ticket can be, ends a first
+response still owed, as missed if it was past, else as neither met nor missed.
 When a ticket's priority changes, its times start again from the change, with those its SLA gives the
 new priority as the SLA reads then; when it moves to another customer they start again under that
 customer's SLA, or it has none from then on. The first response's starts again only while no agent
@@ -328,8 +328,10 @@ there is: those closed or resolved before stay so. What changes with it:
 - A script that closes tickets resolves them first: closing an open or a waiting ticket is a 409 with
   the `code` `ticket_not_resolved`.
 - Resolving a ticket with a requester sends a reply, so it takes the permission to reply to
-  requesters (`tickets.reply`) beside the one to work tickets (`tickets.work`), and the core has to
-  be set up to send mail. Give the first to the roles that resolve tickets and lack it.
+  requesters (`tickets.reply`) beside the one to work tickets (`tickets.work`). Give the first to the
+  roles that resolve tickets and lack it.
+- It also takes a core set up to send mail: without `HD_MAIL_FROM` a ticket with a requester cannot be
+  resolved, and so not closed either, until it is set together with `HD_SMTP_URL`.
 - Add-ons are not concerned: they go on resolving the tickets they opened without a text, and an agent
   can then close those.
 

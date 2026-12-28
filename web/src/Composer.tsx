@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { addNote, reply, Unauthorized, type DraftMode, type TicketDetail, type TicketState } from './api/client'
 import {
-  canSend, composerMode, isSendKey, replyPossible, replyTo, solutionNotice, thenOf, thenStates, whyNotResolve, type MayWrite,
+  canSend, composerMode, isSendKey, replyPossible, replyTo, solutionNotice, thenOf, thenStates, type MayWrite,
 } from './composerRules'
 import type { SaveState } from './drafts'
 import { useI18n } from './i18n/context'
@@ -23,20 +23,20 @@ export interface CaretRequest {
 const composerMaxHeight = () => Math.min(window.innerHeight * 0.6, 520)
 
 export function Composer({
-  ticket, mayWrite, works, body, chosen: picked, then: pickedState, wasNote, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
+  ticket, mayWrite, mayResolve, body, chosen: picked, then: pickedState, wasNote, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
   onLeave, onBeforeSend, onSendFailed, onDone, onTakeDraft, onChanged, onSignedOut,
 }: {
   ticket: TicketDetail
   /** What the agent's role lets them write; the composer is shown only when one of them is possible. */
   mayWrite: MayWrite
-  /** Whether the agent's role lets them work tickets, which resolving one needs. */
-  works: boolean
+  /** Whether the agent can write the solution the ticket is resolved with. */
+  mayResolve: boolean
   body: string
   /** The mode the agent picked; null for the default. The poll never changes it. */
   chosen: DraftMode | null
   /** The state the agent chose for the ticket once the text is sent; null until they do. */
   then: TicketState | null
-  /** The text was a note when the solution was asked for, and is now a reply. */
+  /** The text is an internal note that became a reply. */
   wasNote: boolean
   /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
   draftFrom: string | null
@@ -81,9 +81,10 @@ export function Composer({
   const closed = ticket.state === 'closed'
   const canReply = replyPossible(ticket, mayWrite)
   const mode: DraftMode = composerMode(ticket, picked, mayWrite)
-  const offered = thenStates(ticket, mode, works && whyNotResolve(ticket, works, mayWrite) === null)
+  const offered = thenStates(ticket, mode, mayResolve)
   const then = thenOf(pickedState, offered)
   const solution = solutionNotice(ticket, mode, pickedState)
+  const noticed = solution !== null || wasNote ? `${id}-solution ` : ''
   const to = replyTo(requester, pickedTo)
   // Without a requester, a reply goes to each key requester of the customer, at their contact address.
   const keyContacts = requester ? [] : (ticket.key_requesters ?? []).map((k) => k.contact_address)
@@ -202,12 +203,14 @@ export function Composer({
       <label className="visually-hidden" htmlFor={`${id}-body`}>
         {mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersLabel' : 'composer.replyLabel') : t('composer.noteLabel')}
       </label>
-      {/* Always in the page, so that screen readers hear its words when they come. */}
-      <p className="solution-notice" id={`${id}-solution`} role="status">
-        {solution !== null && <>{t(`composer.solution.${solution}`)}{wasNote && solution === 'reply' && <> {t('composer.solution.wasNote')}</>}</>}
-      </p>
+      {/* Read with the text and with the state it is sent with, one of which has the keyboard when it comes. */}
+      {(solution !== null || wasNote) && (
+        <p className="solution-notice" id={`${id}-solution`}>
+          {solution !== null && t(`composer.solution.${solution}`)} {wasNote && t('composer.wasNote')}
+        </p>
+      )}
       {/* Read-only while it is sent: what was typed meanwhile would go away with the text. */}
-      <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} readOnly={busy} aria-describedby={`${id}-solution ${id}-hint`}
+      <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} readOnly={busy} aria-describedby={`${noticed}${id}-hint`}
         placeholder={mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersPlaceholder' : 'composer.replyPlaceholder') : t('composer.notePlaceholder')}
         onChange={(e) => {
           setNothingToSend(false)
@@ -232,7 +235,7 @@ export function Composer({
         {offered.length > 1 && (
           <label>
             {t('composer.then')}{' '}
-            <select value={then ?? ''} aria-describedby={replaced === null ? undefined : `${id}-replaced`} onChange={(e) => onThen((e.target.value || null) as TicketState | null)}>
+            <select value={then ?? ''} aria-describedby={`${noticed}${replaced === null ? '' : `${id}-replaced`}` || undefined} onChange={(e) => onThen((e.target.value || null) as TicketState | null)}>
               {offered.map((s) => <option key={s} value={s ?? ''}>{t(s === null ? 'composer.thenAsItIs' : `state.${s}`)}</option>)}
             </select>
           </label>

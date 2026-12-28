@@ -805,6 +805,10 @@ async fn not_resolved(state: &AppState, agent: &SignedIn, number: i64, why: Erro
     }
 }
 
+/// Refuses what is sent by e-mail while nothing can be, a reply that resolves a ticket included.
+const NO_MAIL: &str = "sending mail is not configured on this help desk: whoever installs it sets \
+                       HD_MAIL_FROM and HD_SMTP_URL";
+
 #[derive(Deserialize, ToSchema)]
 pub struct NewReply {
     body: String,
@@ -844,9 +848,7 @@ async fn reply(
     tickets::require_within(&state.db, number, &agent.customer_access).await?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(
-            "sending mail is not configured on this help desk".into(),
-        ));
+        return Err(ApiError::Conflict(NO_MAIL.into()));
     };
     tickets::reply(
         &state.db,
@@ -1121,9 +1123,7 @@ async fn resolve_children(
     agent.grant.require(Permission::WorkTickets)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(
-            "sending mail is not configured on this help desk".into(),
-        ));
+        return Err(ApiError::Conflict(NO_MAIL.into()));
     };
     Ok(Json(
         crate::parents::resolve_children(
@@ -1166,9 +1166,7 @@ async fn announce(
         .require_all(crate::announcements::ANNOUNCE)?;
     agent.grant.require(Permission::Reply)?;
     let Some(sender) = &state.sender else {
-        return Err(ApiError::Conflict(
-            "sending mail is not configured on this help desk".into(),
-        ));
+        return Err(ApiError::Conflict(NO_MAIL.into()));
     };
     let sent = crate::announcements::send(
         &state.db,

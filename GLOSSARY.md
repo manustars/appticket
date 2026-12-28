@@ -119,12 +119,13 @@ _Avoid_: Request, case, issue
 **Open** / **Waiting** / **Resolved** / **Closed**:
 The states of a ticket: someone at the help desk has to act on it; the help desk cannot go on
 with it for now, for a stated waiting reason; an agent considers the work done and has written the
-solution, though a reply from the requester reopens it; finished for good, once resolved.
+solution, or the add-on that opened the ticket resolved it, though a reply from the requester reopens
+it; finished for good, once resolved.
 _Avoid_: On hold, pending, paused, suspended (for Waiting)
 
 **Solution**:
 What an agent writes to resolve a ticket: the reply sent to its requester as it is resolved or,
-without anybody to reply to, an internal note. The solution time ends with it.
+without anybody to reply to, an internal note. An add-on resolves the tickets it opened without one.
 _Avoid_: Resolution, resolution code, closing note
 
 **Waiting reason**:

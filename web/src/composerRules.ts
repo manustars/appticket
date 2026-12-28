@@ -65,6 +65,18 @@ export function solutionNotice(ticket: TicketDetail, mode: DraftMode, chosen: Ti
   return mode === 'reply' ? 'keyRequesters' : 'note'
 }
 
+/**
+ * Whether the composer's text is an internal note that became a reply, whichever way: as `body`, in a
+ * composer that writes `from`, is made `to`, or while it stays so (`was`). The composer says it until
+ * the text is sent, emptied or a note again.
+ */
+export const noteInReply = (to: DraftMode, from: DraftMode, was: boolean, body: string): boolean =>
+  to === 'reply' && body.trim() !== '' && (was || from === 'note')
+
+/** The draft kept of the text: a note that became a reply stays a note, so that it is never read back as one. */
+export const draftOf = (mode: DraftMode, wasNote: boolean, body: string): { mode: DraftMode; body: string } =>
+  ({ mode: wasNote ? 'note' : mode, body })
+
 /** What the composer writes: the agent's pick when both are possible, else the one that is. */
 export function composerMode(ticket: TicketDetail, picked: DraftMode | null, mayWrite: MayWrite): DraftMode {
   if (!replyPossible(ticket, mayWrite)) return 'note'

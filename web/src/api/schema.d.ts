@@ -4694,8 +4694,8 @@ export interface components {
         };
         /**
          * @description The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket
-         *     that follows a closed one. An agent without access to its customer, such as when it was moved
-         *     since or is another customer's, sees its number only, and cannot open it.
+         *     that follows a closed one, or the one a reply was sent on. An agent without access to its customer,
+         *     such as when it was moved since or is another customer's, sees its number only, and cannot open it.
          */
         FollowedTicket: {
             /** Format: int64 */
@@ -5024,12 +5024,7 @@ export interface components {
              * @description When an outbound message left; empty while it waits in the outbox.
              */
             sent_at?: string | null;
-            /**
-             * Format: int64
-             * @description The number of the other ticket it was sent on, for the solution given to several children of
-             *     one parent whose requester is the same person, who got it once.
-             */
-            sent_on_ticket?: number | null;
+            sent_on_ticket?: components["schemas"]["FollowedTicket"] | null;
             subject: string;
             to_address?: string | null;
             /** @description The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail. */

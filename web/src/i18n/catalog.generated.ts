@@ -527,7 +527,7 @@ export interface Messages {
   "composer.solution.keyRequesters": { plural: false; placeholders: never; tags: never }
   "composer.solution.note": { plural: false; placeholders: never; tags: never }
   "composer.solution.notInNote": { plural: false; placeholders: never; tags: never }
-  "composer.solution.wasNote": { plural: false; placeholders: never; tags: never }
+  "composer.wasNote": { plural: false; placeholders: never; tags: never }
   "composer.draftsSaved": { plural: false; placeholders: never; tags: never }
   "composer.draftSaving": { plural: false; placeholders: never; tags: never }
   "composer.draftSaved": { plural: false; placeholders: never; tags: never }

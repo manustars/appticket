@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgQueryResult;
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
@@ -16,7 +17,7 @@ use crate::outbound::Sender;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::slas::TicketSla;
-use crate::solution::{self, SolutionRefused, Written};
+use crate::solution::{self, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
 use crate::ticket_history::{self, Changer, NewValue};
 use crate::waiting::{NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written};
@@ -401,9 +402,14 @@ pub(crate) async fn write_note(
         NoteAuthor::Agent(agent) if resolving => {
             not_closed(state)?;
             let (to, by) = (NewState::Resolved, Changer::Agent(agent));
-            change_state(&mut tx, ticket_id, to, by, Written::Note, at).await?;
+            let written = if body.is_empty() {
+                Written::Nothing
+            } else {
+                Written::Note
+            };
+            change_state(&mut tx, ticket_id, to, by, written, at).await?;
             if body.is_empty() {
-                return Err(SolutionRefused::NoNote.into());
+                return rule("a note cannot be empty");
             }
         }
         _ => {
@@ -666,6 +672,10 @@ async fn move_state(
         return Ok(found);
     }
     ticket_deadlines::follow(tx, ticket, from, to, at).await?;
+    if to == TicketState::Resolved && written == Written::Note {
+        // Nobody is left to reply to.
+        ticket_deadlines::end_all(tx, ticket, at).await?;
+    }
     let changed_by = match by {
         Changer::Agent(id) => {
             let name: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1")
@@ -822,11 +832,11 @@ pub async fn reply(
         access.require_all(NOTE_ON_A_PARENT)?;
     }
     if body.is_empty() {
-        return match (state, requester) {
-            (TicketState::Resolved, _) => rule("a reply cannot be empty"),
-            (_, Some(_)) => Err(SolutionRefused::NoReply.into()),
-            (_, None) => Err(SolutionRefused::NoNote.into()),
-        };
+        // The change of state is refused for what is missing, unless the ticket is resolved already.
+        let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
+        let (to, by) = (NewState::Resolved, Changer::Agent(author));
+        change_state(&mut tx, ticket_id, to, by, Written::Nothing, at).await?;
+        return rule("a reply cannot be empty");
     }
     let now: (Uuid, Option<Uuid>) =
         sqlx::query_as("SELECT customer_id, requester_id FROM tickets WHERE id = $1")
@@ -910,8 +920,8 @@ pub(crate) async fn settle(
 }
 
 /// Keeps on the ticket the reply `reply`, which its requester got at `to` on another ticket of theirs,
-/// in the message `sent_with`: a message of the ticket that is never sent, and that no answer comes
-/// back to.
+/// in the message `sent_with`: a message of the ticket, with its own subject, that is never sent and
+/// that no answer comes back to. The address is refused as [`Outgoing::queue`] refuses it.
 pub(crate) async fn keep_sent_elsewhere(
     tx: &mut Transaction<'_, Postgres>,
     sender: &Sender,
@@ -921,11 +931,11 @@ pub(crate) async fn keep_sent_elsewhere(
     sent_with: Uuid,
     at: OffsetDateTime,
 ) -> Result<()> {
-    sqlx::query(
+    let subject = subject_on(tx, ticket).await?;
+    let kept = sqlx::query(
         "INSERT INTO messages (id, ticket_id, direction, from_address, from_name, to_address,
                                author_id, subject, body_text, sent_with, created_at)
-         SELECT $1, $2, 'outbound', $3, $4, $5, $6, m.subject, $7, m.id, $9
-         FROM messages m WHERE m.id = $8",
+         VALUES ($1, $2, 'outbound', $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(Uuid::new_v4())
     .bind(ticket)
@@ -933,12 +943,43 @@ pub(crate) async fn keep_sent_elsewhere(
     .bind(&sender.name)
     .bind(to)
     .bind(reply.author)
+    .bind(subject)
     .bind(reply.body)
     .bind(sent_with)
     .bind(at)
     .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .await;
+    addressed(kept, to)
+}
+
+/// The subject of a reply on the ticket.
+async fn subject_on(tx: &mut Transaction<'_, Postgres>, ticket: Uuid) -> sqlx::Result<String> {
+    let (title, number): (String, i64) =
+        sqlx::query_as("SELECT title, number FROM tickets WHERE id = $1")
+            .bind(ticket)
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(reply_subject(&title, number))
+}
+
+/// How a message to `to` was written: the database refuses a recipient who just stopped being the
+/// ticket's requester or a key requester, which is a change the agent reloads for.
+fn addressed(written: sqlx::Result<PgQueryResult>, to: &str) -> Result<()> {
+    match written {
+        // The check_violation the trigger raises on messages, and no other.
+        Err(sqlx::Error::Database(e))
+            if e.code().as_deref() == Some("23514")
+                && e.message()
+                    .contains("a message goes to the ticket's requester or to a key requester") =>
+        {
+            rule(format!(
+                "the address {to} no longer belongs to the ticket's requester or a key \
+                 requester of its customer; reload and try again"
+            ))
+        }
+        Err(e) => Err(e.into()),
+        Ok(_) => Ok(()),
+    }
 }
 
 /// A message an agent sends on a ticket, before it has a recipient: it threads with the
@@ -988,11 +1029,7 @@ impl<'a> Outgoing<'a> {
         body: &'a str,
         at: OffsetDateTime,
     ) -> Result<Outgoing<'a>> {
-        let (title, number): (String, i64) =
-            sqlx::query_as("SELECT title, number FROM tickets WHERE id = $1")
-                .bind(ticket)
-                .fetch_one(&mut **tx)
-                .await?;
+        let subject = subject_on(tx, ticket).await?;
         // The conversation so far, newest last; announcements sent from the ticket are not part of
         // it. Automatic messages are taken only while there is room, so that however many there
         // are, what people wrote is there.
@@ -1022,7 +1059,7 @@ impl<'a> Outgoing<'a> {
             ticket,
             author,
             body,
-            subject: reply_subject(&title, number),
+            subject,
             in_reply_to,
             references: messages.into_iter().map(|m| m.rfc_message_id).collect(),
             announcement: None,
@@ -1062,22 +1099,8 @@ impl<'a> Outgoing<'a> {
         .bind(self.at)
         .execute(&mut **tx)
         .await;
-        match queued {
-            // The check_violation the trigger raises on messages, and no other.
-            Err(sqlx::Error::Database(e))
-                if e.code().as_deref() == Some("23514")
-                    && e.message().contains(
-                        "a message goes to the ticket's requester or to a key requester",
-                    ) =>
-            {
-                rule(format!(
-                    "the address {to} no longer belongs to the ticket's requester or a key \
-                     requester of its customer; reload and try again"
-                ))
-            }
-            Err(e) => Err(e.into()),
-            Ok(_) => Ok(id),
-        }
+        addressed(queued, to)?;
+        Ok(id)
     }
 }
 
@@ -1627,9 +1650,9 @@ macro_rules! title_within_access {
 pub(crate) use title_within_access;
 
 /// The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket
-/// that follows a closed one. An agent without access to its customer, such as when it was moved
-/// since or is another customer's, sees its number only, and cannot open it.
-#[derive(Serialize, ToSchema, sqlx::FromRow)]
+/// that follows a closed one, or the one a reply was sent on. An agent without access to its customer,
+/// such as when it was moved since or is another customer's, sees its number only, and cannot open it.
+#[derive(Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct FollowedTicket {
     pub number: i64,
     /// Empty when the ticket's customer is outside the agent's customer access.
@@ -1720,9 +1743,10 @@ pub struct MessageEntry {
     pub last_error: Option<String>,
     /// The outbox stopped trying: the message will not be sent.
     pub gave_up: bool,
-    /// The number of the other ticket it was sent on, for the solution given to several children of
-    /// one parent whose requester is the same person, who got it once.
-    pub sent_on_ticket: Option<i64>,
+    /// The other ticket it was sent on, for the solution given to several children of one parent
+    /// whose requester is the same person, who got it once.
+    #[sqlx(json(nullable))]
+    pub sent_on_ticket: Option<FollowedTicket>,
     /// The requester wrote it in the portal, signed in with `from_address`, rather than by e-mail.
     pub written_in_portal: bool,
     /// A mail system wrote it by itself, such as an out-of-office reply. One that joined the ticket
@@ -1864,17 +1888,19 @@ async fn detail_of(
                 a.name AS author_name, m.subject, m.body_text, m.created_at,
                 coalesce(m.sent_at, s.sent_at) AS sent_at,
                 coalesce(m.last_error, s.last_error) AS last_error,
-                message_gave_up(m, $2) OR coalesce(message_gave_up(s, $2), false) AS gave_up,
-                o.number AS sent_on_ticket, m.written_in_portal, m.automatic
+                message_gave_up(m, $3) OR coalesce(message_gave_up(s, $3), false) AS gave_up,
+                CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('number', o.number, 'title', ",
+        title_within_access!("o"),
+        ") END AS sent_on_ticket, m.written_in_portal, m.automatic
          FROM messages m LEFT JOIN agents a ON a.id = m.author_id
          LEFT JOIN messages s ON s.id = m.sent_with LEFT JOIN tickets o ON o.id = s.ticket_id
          WHERE m.ticket_id = $1 AND m.announcement_id IS NULL
            AND ",
-        message_shown!("$3", "$4")
+        message_shown!("$2", "$4")
     ))
     .bind(row.id)
-    .bind(crate::outbound::MAX_ATTEMPTS)
     .bind(access.narrowing())
+    .bind(crate::outbound::MAX_ATTEMPTS)
     .bind(is_parent)
     .fetch_all(db)
     .await?;

@@ -15,13 +15,15 @@ interface Props {
    * which it would lose if disabled.
    */
   busy?: boolean
+  /** The id of a hint about the select, or about an option that cannot be chosen. */
+  describedBy?: string
   /** A value that asks for attention: tinted, and with `strong` outlined too. */
   attention?: 'plain' | 'strong'
   /** The select's options. */
   children: ReactNode
 }
 
-export function CompactSelect({ label, name, value, onChange, disabled, busy = false, attention, children }: Props) {
+export function CompactSelect({ label, name, value, onChange, disabled, busy = false, describedBy, attention, children }: Props) {
   const hold = (event: SyntheticEvent) => { if (busy) event.preventDefault() }
   // Only what the select itself answers: the browser's shortcuts and function keys go through, but
   // for those that open its list, F4 and an arrow with Alt.
@@ -34,7 +36,7 @@ export function CompactSelect({ label, name, value, onChange, disabled, busy = f
   return (
     <label className={attention ? `compact-select attention ${attention}` : 'compact-select'}>
       <span>{label}</span>
-      <select aria-label={name} value={value} disabled={disabled} aria-disabled={busy || undefined}
+      <select aria-label={name} value={value} disabled={disabled} aria-disabled={busy || undefined} aria-describedby={describedBy}
         onMouseDown={hold} onKeyDown={holdKey} onChange={(e) => { if (!busy) onChange(e.target.value) }}>
         {children}
       </select>

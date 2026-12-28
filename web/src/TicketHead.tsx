@@ -118,7 +118,7 @@ const wordPause = 500
  * there on a resolved ticket only. Only what the agent's role allows can be changed, and nothing on a
  * closed ticket.
  */
-export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange, onUndoableChange, onResolve, onSignedOut }: {
+export function TicketControls({ ticket, now, agents, busy, mayResolve, resolveHint, onChange, onUndoableChange, onResolve, onOtherState, onSignedOut }: {
   ticket: TicketDetail
   /** The instant that says which day today is. */
   now: number
@@ -128,12 +128,16 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange
   busy: boolean
   /** Whether the agent can write the solution the ticket is resolved with. */
   mayResolve: boolean
+  /** The id of the words that say why not, when they cannot. */
+  resolveHint?: string
   /** Runs a change and reads the ticket again; resolves to whether the core took it. */
   onChange: (change: () => Promise<void>) => Promise<boolean>
   /** The same for a change of state or of assignee, which a toast then names and offers to undo. */
   onUndoableChange: (change: Change) => Promise<boolean>
   /** Asks for the solution the ticket is resolved with. */
   onResolve: () => void
+  /** Another state, or another waiting reason, is chosen: the solution is not asked for any more. */
+  onOtherState: () => void
   onSignedOut: () => void
 }) {
   const { t, locale } = useI18n()
@@ -178,7 +182,11 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange
     ;(opener ?? controls.current?.querySelector('select'))?.focus()
   }, [asking])
   // A state typed by its first letters is chosen at the first: the composer takes the keyboard once
-  // the typing stops, or the rest of the word would end in what is written to the requester.
+  // the typing stops, or the rest of the word would end in what is written to the requester; and not
+  // at all when the keyboard leaves the controls first. What is then asked is as the latest render has
+  // it, as the agent's draft can be read in between.
+  const askForSolution = useRef(onResolve)
+  useEffect(() => { askForSolution.current = onResolve })
   const typing = useRef(false)
   const askedForSolution = useRef<number>(undefined)
   useEffect(() => () => window.clearTimeout(askedForSolution.current), [number])
@@ -186,6 +194,7 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange
 
   /** Asks what the ticket is to wait for in place of what it waits for now. */
   function askToChange() {
+    onOtherState()
     setOpenedOn(reasonOf(ticket))
     setAnswered(null)
     setOvertaken(0)
@@ -203,9 +212,10 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange
   function changeState(state: TicketState) {
     window.clearTimeout(askedForSolution.current)
     setAsking(state === 'waiting' ? 'put' : null)
+    if (state !== 'resolved') onOtherState()
     if (state === 'waiting') return
     if (state === 'resolved') {
-      if (typing.current) askedForSolution.current = window.setTimeout(onResolve, wordPause)
+      if (typing.current) askedForSolution.current = window.setTimeout(() => askForSolution.current(), wordPause)
       else onResolve()
       return
     }
@@ -217,8 +227,9 @@ export function TicketControls({ ticket, now, agents, busy, mayResolve, onChange
     <>
       <div className="ticket-controls" role="group" aria-label={t('ticket.controls')} ref={controls}
         onKeyDownCapture={(e) => { typing.current = e.key.length === 1 && e.key !== ' ' }}
-        onPointerDownCapture={() => { typing.current = false }}>
-        <CompactSelect label={t('ticket.state')} value={ticket.state} disabled={closed || !canWork} busy={busy}
+        onPointerDownCapture={() => { typing.current = false }}
+        onBlurCapture={() => window.clearTimeout(askedForSolution.current)}>
+        <CompactSelect label={t('ticket.state')} value={ticket.state} disabled={closed || !canWork} busy={busy} describedBy={resolveHint}
           onChange={(state) => changeState(state as TicketState)}>
           {states.filter((s) => s !== 'closed' || closed || ticket.state === 'resolved').map((s) => (
             <option key={s} value={s} disabled={s === 'resolved' && !mayResolve}>{t(`state.${s}`)}</option>

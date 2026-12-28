@@ -301,12 +301,15 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   sender sees nothing of it. Tickets opened any other way follow none.
 - An agent resolves a ticket only with its solution written: the reply sent to the requester with the
   change of state or, on a ticket with nobody to reply to (without a requester, or whose departed
-  requester has no address left), an internal note written in the same change. Where a ticket without a requester has key requesters, a reply to them that
-  resolves it is kept as such a note too. Spaces alone are no solution. Without one the ticket is not
-  resolved and nothing changes, whatever asked for it: the ticket's page, a command, an Undo or the
-  API. A ticket already resolved asks for no other solution; one reopened since does. Resolving takes
-  the permission to work tickets, and with a requester also the one to reply; a parent without a
-  requester is resolved by an agent with access to all customers, as its notes are theirs to write.
+  requester has no address left), an internal note written in the same change. Where a ticket without
+  a requester has key requesters, a reply to them that resolves it is kept as such a note too. Spaces
+  alone are no solution. Without one the ticket is not resolved and nothing changes, whatever asked
+  for it: the ticket's page, a command, an Undo or the API. A ticket already resolved asks for no
+  other solution; one reopened since does. Resolving takes the permission to work tickets, and with a
+  requester also the one to reply; a parent without a requester is resolved by an agent with access to
+  all customers, as its notes are theirs to write. Where the help desk sends no mail there is no
+  reply, so a ticket with a requester who has an address is not resolved until sending mail is
+  configured.
 - Only a resolved ticket is closed, however it was resolved: an open or a waiting one is resolved
   first, and one reopened is resolved again. Tickets closed from another state before this rule, and
   those resolved with nothing written, stay as they are.
@@ -541,9 +544,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   message sent as the children of a parent are resolved is a reply on each child it is written on,
   whether it goes there to the requester or to a key requester, and on each child whose requester was
   sent it on another. So a ticket resolved with a reply nobody had replied to before, as one solved on
-  the phone, ends its first response time at that reply.
-  Until the ticket is closed nothing else stops the first response time: not waiting, nor resolving a
-  ticket with a note or, as an add-on does, without a text, which still owes its reply.
+  the phone, ends its first response time at that reply. A solution written as a note, with nobody to
+  reply to, ends it too, as closing the ticket does (see below): one missed by then is missed, one not
+  missed counts neither as met nor as missed. Until the ticket is closed nothing else stops the first
+  response time: not waiting, nor an add-on resolving a ticket without a text.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
   waiting reason, and runs on when the ticket returns to Open: meanwhile the deadline has no due
