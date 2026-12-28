@@ -18,6 +18,12 @@ const paths = {
 
 export type Standing = keyof typeof paths
 
+/** A line that says in words how many are past their time, or near it, with the icon of either. */
+export interface StandingLine {
+  standing: 'near' | 'past'
+  words: string
+}
+
 const tones = { running: undefined, near: 'warn', past: 'danger', stopped: undefined, met: undefined } as const
 
 export function StandingTag({ standing, children }: { standing: Standing; children: ReactNode }) {

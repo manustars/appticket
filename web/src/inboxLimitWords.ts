@@ -2,6 +2,7 @@
 import type { InboxCount, InboxMessageTimeLimit } from './api/client'
 import type { I18n } from './i18n/translate'
 import { hoursAndMinutes } from './queue'
+import type { StandingLine } from './StandingTag'
 
 /**
  * How much of the limit is left, or by how much the message is past it: "20 min left", "Only 14 min
@@ -30,9 +31,9 @@ export function inboxStanding({ near, past }: InboxCount): 'near' | 'past' | nul
 /** How many messages are past the limit, then how many near it: a line for each that has any. */
 export function inboxLimitLines(
   { near, past }: InboxCount, t: I18n['t'],
-): { standing: 'near' | 'past'; words: string }[] {
-  const lines = []
-  if (past > 0) lines.push({ standing: 'past' as const, words: t('inbox.limit.howManyPast', { count: past }) })
-  if (near > 0) lines.push({ standing: 'near' as const, words: t('inbox.limit.howManyNear', { count: near }) })
+): StandingLine[] {
+  const lines: StandingLine[] = []
+  if (past > 0) lines.push({ standing: 'past', words: t('inbox.limit.howManyPast', { count: past }) })
+  if (near > 0) lines.push({ standing: 'near', words: t('inbox.limit.howManyNear', { count: near }) })
   return lines
 }

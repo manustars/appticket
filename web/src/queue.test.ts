@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketDetail, TicketState, TicketSummary } from './api/client'
 import {
-  changedGroup, chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, placeOf, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
+  atRiskPressed, changedGroup, chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, isOnSwitch, placeOf, rowWhen, step, switchChoices, ticketsPut, turnWords, waitWords, whenWords,
   withoutBarFilters, withPage, withTicket, type Group, type Place, type Readings,
 } from './queue'
 import { parseRoute, ticketsHref, type TicketFilters } from './route'
@@ -487,6 +487,21 @@ describe("the filter bar's filters", () => {
   it('go without moving the switch, and with the agent an address asked for', () => {
     expect(withoutBarFilters(parseFilters('state=all&customer=c1&assignee=none'))).toEqual({ ...none, assignee: 'none' })
     expect(withoutBarFilters(parseFilters('assignee=a1&q=printer&at_risk=true'))).toEqual(none)
+  })
+})
+
+describe('the box of the tickets at risk, pressed', () => {
+  const pressed = (search: string) => ticketsHref(atRiskPressed(parseFilters(search)))
+
+  it.each(['', 'assignee=me', 'state=all&assignee=a1&customer=c1&site=s1&asset=x1&topic=t1&q=printer'])(
+    "asks for everyone's, in place of what is in force: %s", (search) => {
+      expect(pressed(search)).toBe('#/tickets?at_risk=true')
+    })
+
+  it('removes that filter alone when pressed again, and keeps those added since', () => {
+    expect(pressed('at_risk=true')).toBe('#/tickets')
+    const others = 'state=all&assignee=me&customer=c1&site=s1&asset=x1&topic=t1'
+    expect(pressed(`${others}&at_risk=true&q=printer`)).toBe(`#/tickets?${others}&q=printer`)
   })
 })
 

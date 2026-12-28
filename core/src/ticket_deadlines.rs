@@ -602,9 +602,11 @@ pub async fn of_tickets(
 /// `concat!`.
 macro_rules! can_be_at_risk {
     () => {
-        "t.state IN ('open', 'waiting')
-         AND EXISTS (SELECT 1 FROM ticket_deadlines d
-                     WHERE d.ticket_id = t.id AND d.ended_at IS NULL AND d.due_at IS NOT NULL)"
+        concat!(
+            $crate::statistics::still_open!("t.state"),
+            " AND EXISTS (SELECT 1 FROM ticket_deadlines d
+                          WHERE d.ticket_id = t.id AND d.ended_at IS NULL AND d.due_at IS NOT NULL)"
+        )
     };
 }
 pub(crate) use can_be_at_risk;

@@ -270,6 +270,7 @@ macro_rules! still_open {
         concat!($state, " IN ('open', 'waiting')")
     };
 }
+pub(crate) use still_open;
 
 /// A query with the parameters of `ticket_counts!` bound; its own start at `$7`.
 ///
@@ -880,7 +881,7 @@ async fn open_with_deadlines(
     access: &CustomerAccess,
     filters: Filters,
 ) -> Result<Option<Vec<Uuid>>> {
-    if !crate::slas::any(&mut *db).await? {
+    if !slas::any(&mut *db).await? {
         return Ok(None);
     }
     let query = sqlx::query_scalar(concat!(
