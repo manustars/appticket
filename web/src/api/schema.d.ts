@@ -2672,6 +2672,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/slas/{id}/what-if": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they
+         *     would have gone had it said what is given: for who edits it to see before saving. Nothing is
+         *     kept. Refused as the edit would be.
+         */
+        post: operations["sla_what_if"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/statistics/agents": {
         parameters: {
             query?: never;
@@ -5942,6 +5963,49 @@ export interface components {
              * @description From 1, in the order the versions of the SLA were made in.
              */
             number: number;
+        };
+        /**
+         * @description How the deadlines an SLA gave went in the last 90 days, beside how they would have gone had the SLA
+         *     said what the draft says: of every customer, whichever its ticket has now.
+         *
+         *     As they were, a deadline counts as in the SLA tab of the statistics: ended as met or as missed in
+         *     those days, or past its due instant and not ended, which is missed today. As they would have been,
+         *     every deadline that ended in those days counts, also one that ended then as neither, and every one
+         *     that has not ended, by the same rules: how many there are may differ, as with less time one that a
+         *     change of priority ended was missed already, and with none there is no deadline. A time given to a
+         *     priority that had none counts nothing: there was no deadline to follow.
+         */
+        SlaWhatIf: {
+            /**
+             * Format: int64
+             * @description How many of the deadlines counted as they were had been given by the SLA as it read before its
+             *     latest version: for those the two shares can differ also when the draft changes nothing.
+             */
+            by_earlier_versions: number;
+            /**
+             * @description By the priority the ticket had while the deadline counted, which is the one the SLA gave it a
+             *     time for, whatever its priority now: the most urgent first, every one.
+             */
+            by_priority: components["schemas"]["SlaWhatIfOfPriority"][];
+            first_response: components["schemas"]["SlaWhatIfShares"];
+            period: components["schemas"]["StatisticsPeriod"];
+            solution: components["schemas"]["SlaWhatIfShares"];
+            /**
+             * Format: int32
+             * @description The installation's share of deadlines to respect, in hundredths, as it is now.
+             */
+            to_respect_percent: number;
+        };
+        /** @description The deadlines of the tickets of a priority. */
+        SlaWhatIfOfPriority: {
+            first_response: components["schemas"]["SlaWhatIfShares"];
+            priority: components["schemas"]["Priority"];
+            solution: components["schemas"]["SlaWhatIfShares"];
+        };
+        /** @description A share of deadlines met, as it was and as it would have been. */
+        SlaWhatIfShares: {
+            was: components["schemas"]["StatisticsShare"];
+            would_be: components["schemas"]["StatisticsShare"];
         };
         StateChange: {
             /**
@@ -13862,6 +13926,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Created"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sla_what_if: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SLA */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaContent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaWhatIf"];
                 };
             };
             401: {

@@ -1114,7 +1114,8 @@ async fn a_time_zone_no_longer_known_does_not_keep_the_other_settings(db: PgPool
     assert_eq!(status, StatusCode::NO_CONTENT, "{json}");
 }
 
-/// The calls that change the SLAs or the settings, on the SLA `id`.
+/// The calls that need the permission to manage SLAs, on the SLA `id`: those that change the SLAs or
+/// the settings, and the one that tells how a draft would have gone.
 fn changes(id: &str) -> Vec<(&'static str, String, Option<Value>)> {
     vec![
         (
@@ -1130,6 +1131,11 @@ fn changes(id: &str) -> Vec<(&'static str, String, Option<Value>)> {
         (
             "POST",
             format!("/api/slas/{id}/versions"),
+            Some(office_hours()),
+        ),
+        (
+            "POST",
+            format!("/api/slas/{id}/what-if"),
             Some(office_hours()),
         ),
         ("POST", format!("/api/slas/{id}/default"), None),

@@ -578,6 +578,16 @@ impl Content {
         })
     }
 
+    /// [`Content::calculator`], refused as making a version that says this at `now` is.
+    pub(crate) fn checked_calculator(
+        &self,
+        settings: &Settings,
+        now: OffsetDateTime,
+    ) -> Result<Calculator> {
+        self.counted(settings, now)?;
+        self.calculator(settings)
+    }
+
     /// Refuses what the calculator cannot count: hours it refuses, and a time it has no end for,
     /// asked from `now`.
     fn counted(&self, settings: &Settings, now: OffsetDateTime) -> Result<Counted> {

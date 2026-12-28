@@ -1531,7 +1531,7 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .data.slas .times { width: 29rem; min-width: 17rem; }
 .data.slas .sla-name { font-weight: 700; }
 /* An SLA opened there (SlaEditor.tsx): its cards, and beside them, where there is room, the one that
-   says when the time stops. A line of the form has its name at the side, or above it in a narrow
+   says how the last 90 days would have gone (SlaWhatIf.tsx), or to who only reads it when the time stops. A line of the form has its name at the side, or above it in a narrow
    window; the times are in columns, a line for each priority, and there one under the other. */
 .sla-editor { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0.9rem; }
 .sla-editor > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
@@ -1561,7 +1561,28 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .sla-time-name { display: none; }
 @media (width >= 1100px) {
   .sla-editor { grid-template-columns: minmax(0, 1fr) 21rem; }
+  /* In sight of the fields it follows: it sticks to the window only while the page's body does not scroll. */
+  .page-body:has(.sla-what-if) { overflow-x: clip; }
+  .sla-what-if { position: sticky; top: 4.5rem; max-height: calc(100dvh - 5.5rem); overflow-y: auto; }
 }
+.sla-what-if { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
+.sla-what-if > button { justify-self: start; }
+.what-if-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.what-if-figures[aria-busy='true'] { opacity: 0.55; }
+.what-if-kind h3 { margin: 0 0 0.35rem; font-size: 0.9333rem; }
+.what-if-kind dl { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 0.3rem 0.6rem; margin: 0; }
+.what-if-kind dl > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.what-if-kind dt { color: var(--muted); font-size: 0.8667rem; }
+.what-if-kind dd { display: contents; }
+.what-if-kind dd > .chart-note { grid-column: 2 / -1; }
+.what-if-kind .marked-bar { display: grid; inline-size: 100%; }
+.what-if-kind .would-be .measure-bar > span { background: var(--accent); }
+.what-if-kind p { margin-top: 0.3rem; font-size: 0.8667rem; }
+.sla-what-if td { white-space: nowrap; }
+/* Close enough for three columns of the widest shares, 100% each, beside the form. */
+.sla-what-if .share-table :is(th, td) { padding-inline: 0 0.5rem; }
+.sla-what-if .share-table :is(th, td):last-child { padding-inline-end: 0; }
+.sla-what-if table + .hint { margin-top: 0.5rem; }
 @media (width < 700px) {
   .sla-row, .sla-own-day, .sla-priorities { grid-template-columns: minmax(0, 1fr); }
   .sla-row > :first-child { padding-top: 0; }

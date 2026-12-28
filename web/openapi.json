@@ -8065,6 +8065,84 @@
         }
       }
     },
+    "/api/slas/{id}/what-if": {
+      "post": {
+        "tags": [
+          "slas"
+        ],
+        "summary": "How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they\nwould have gone had it said what is given: for who edits it to see before saving. Nothing is\nkept. Refused as the edit would be.",
+        "operationId": "sla_what_if",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The SLA",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaWhatIf"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/statistics/agents": {
       "get": {
         "tags": [
@@ -17382,6 +17460,82 @@
             "type": "integer",
             "format": "int32",
             "description": "From 1, in the order the versions of the SLA were made in."
+          }
+        }
+      },
+      "SlaWhatIf": {
+        "type": "object",
+        "description": "How the deadlines an SLA gave went in the last 90 days, beside how they would have gone had the SLA\nsaid what the draft says: of every customer, whichever its ticket has now.\n\nAs they were, a deadline counts as in the SLA tab of the statistics: ended as met or as missed in\nthose days, or past its due instant and not ended, which is missed today. As they would have been,\nevery deadline that ended in those days counts, also one that ended then as neither, and every one\nthat has not ended, by the same rules: how many there are may differ, as with less time one that a\nchange of priority ended was missed already, and with none there is no deadline. A time given to a\npriority that had none counts nothing: there was no deadline to follow.",
+        "required": [
+          "period",
+          "to_respect_percent",
+          "first_response",
+          "solution",
+          "by_priority",
+          "by_earlier_versions"
+        ],
+        "properties": {
+          "by_earlier_versions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the deadlines counted as they were had been given by the SLA as it read before its\nlatest version: for those the two shares can differ also when the draft changes nothing."
+          },
+          "by_priority": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlaWhatIfOfPriority"
+            },
+            "description": "By the priority the ticket had while the deadline counted, which is the one the SLA gave it a\ntime for, whatever its priority now: the most urgent first, every one."
+          },
+          "first_response": {
+            "$ref": "#/components/schemas/SlaWhatIfShares"
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatisticsPeriod"
+          },
+          "solution": {
+            "$ref": "#/components/schemas/SlaWhatIfShares"
+          },
+          "to_respect_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The installation's share of deadlines to respect, in hundredths, as it is now."
+          }
+        }
+      },
+      "SlaWhatIfOfPriority": {
+        "type": "object",
+        "description": "The deadlines of the tickets of a priority.",
+        "required": [
+          "priority",
+          "first_response",
+          "solution"
+        ],
+        "properties": {
+          "first_response": {
+            "$ref": "#/components/schemas/SlaWhatIfShares"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "solution": {
+            "$ref": "#/components/schemas/SlaWhatIfShares"
+          }
+        }
+      },
+      "SlaWhatIfShares": {
+        "type": "object",
+        "description": "A share of deadlines met, as it was and as it would have been.",
+        "required": [
+          "was",
+          "would_be"
+        ],
+        "properties": {
+          "was": {
+            "$ref": "#/components/schemas/StatisticsShare"
+          },
+          "would_be": {
+            "$ref": "#/components/schemas/StatisticsShare"
           }
         }
       },

@@ -707,6 +707,15 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   it goes from Resolved to Open or to Waiting. Changes of priority are kept from a later release than
   changes of state: while a ticket counted is older than either, the page says from which day that
   figure is counted, and does not compare it.
+- Whoever edits an SLA sees how the deadlines it gave went in the last 90 days, beside how they would
+  have gone with the values typed, before saving. As they were, they count as above, for every
+  customer. As they would have been, each deadline that ended in those days, or has not ended, is
+  followed again through its ticket's history under the rules of SLAs, with the time the draft gives
+  the priority it was given for and in the draft's hours. So one that a change of priority, a move or
+  a closure ended may turn out late, or no longer so, one for which the draft gives no time is no
+  deadline, and a time given to a priority that had none counts nothing. By priority they count under
+  the one each was given for. The read needs what editing the SLA needs, is refused as it, and stores
+  nothing.
 - The open tickets by their nearest deadline are listed whatever the period, one missed and not ended
   included; those whose only deadline is stopped come last. This list and that of the deadlines missed
   have 100 rows at most, and say how many there are in all.

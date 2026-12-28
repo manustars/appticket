@@ -336,6 +336,7 @@ mod deadlines;
 mod export;
 mod sorted_messages;
 mod times;
+mod what_if;
 
 use agents::LoadByAgent;
 pub use agents::{Agent, agents_to_filter_on};
@@ -346,6 +347,7 @@ pub use export::{Language, Making, tickets_file, took_too_long};
 pub use sorted_messages::SortedFigure;
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};
+pub use what_if::{WhatIf, what_if};
 
 /// A figure over the period, beside the same over the period before, which has as many days and
 /// ends where the period starts.

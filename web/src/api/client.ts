@@ -66,6 +66,8 @@ export type Service = Schemas['Service']
 export type ServiceDetail = Schemas['ServiceDetail']
 export type Sla = Schemas['Sla']
 export type SlaContent = Schemas['SlaContent']
+export type SlaWhatIf = Schemas['SlaWhatIf']
+export type SlaWhatIfShares = Schemas['SlaWhatIfShares']
 export type SlaPriorityTimes = Schemas['SlaPriorityTimes']
 export type SlaSettings = Schemas['SlaSettings']
 export type CurrentInboxTimeLimit = Schemas['CurrentInboxTimeLimit']
@@ -167,9 +169,11 @@ interface CallOptions {
   ownRefresh?: OwnRefresh
   /** How long to wait for the answer before giving the request up; without it, as long as it takes. */
   timeoutMs?: number
+  /** Gives the request up when its answer is of no use any more. */
+  signal?: AbortSignal
 }
 
-async function call(method: string, path: string, body?: unknown, { keepalive = false, ownRefresh = false, timeoutMs }: CallOptions = {}): Promise<Response> {
+async function call(method: string, path: string, body?: unknown, { keepalive = false, ownRefresh = false, timeoutMs, signal }: CallOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (ownRefresh) headers['hd-refresh'] = '1'
@@ -178,7 +182,7 @@ async function call(method: string, path: string, body?: unknown, { keepalive = 
     keepalive,
     credentials: 'same-origin',
     headers,
-    signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
+    signal: timeoutMs === undefined ? signal : AbortSignal.timeout(timeoutMs),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 401) throw new Unauthorized()
@@ -668,6 +672,14 @@ export async function renameSla(id: string, name: string): Promise<void> {
 /** Gives the SLA a new version, which says `content`: the tickets that have one before keep it. Returns its id. */
 export async function editSla(id: string, content: SlaContent): Promise<string> {
   return (await json<Schemas['Created']>('POST', `${slaPath(id)}/versions`, content)).id
+}
+
+/**
+ * How the deadlines the SLA gave in the last 90 days went, and would have gone had it said `content`.
+ * Nothing is kept.
+ */
+export function slaWhatIf(id: string, content: SlaContent, signal: AbortSignal): Promise<SlaWhatIf> {
+  return json('POST', `${slaPath(id)}/what-if`, content, { signal })
 }
 
 /** Makes the SLA the default, in place of the one that is. */
