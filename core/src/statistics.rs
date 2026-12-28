@@ -335,7 +335,7 @@ mod changed_tickets;
 mod customers;
 mod deadlines;
 mod export;
-mod sorted_messages;
+mod inbox_messages;
 mod times;
 mod what_if;
 
@@ -345,7 +345,7 @@ pub use changed_tickets::ChangedTickets;
 pub use customers::{CustomersFigures, customers};
 pub use deadlines::{DeadlinesNow, MissedDeadline};
 pub use export::{Language, Making, tickets_file, took_too_long};
-pub use sorted_messages::SortedFigure;
+pub use inbox_messages::InboxFigure;
 pub use times::{Hours, TimesFigures, times};
 use times::{HoursCounted, Taken, TimeFigure};
 pub use what_if::{GivenUp, Limited, WhatIf, what_if};
@@ -1067,7 +1067,7 @@ pub struct SlaFigures {
     /// The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them
     /// within the inbox time limit: the limit there was as each was sorted. As a deadline does, one past
     /// the limit there is now that still waits counts today, as not sorted in time.
-    inbox_sorted: Option<SortedFigure>,
+    inbox_sorted: Option<InboxFigure>,
 }
 
 /// The default SLA, for the times it gives each priority.
@@ -1292,7 +1292,7 @@ pub async fn sla(
             Some(shares_of_customers(&mut *tx, &rows).await?),
             Some(deadlines::missed_in_period(&mut tx, access, filters, &span, now).await?),
             Some(deadlines::open_with_deadlines_first(&mut tx, access, filters).await?),
-            Some(sorted_messages::sorted_messages(&mut tx, access, filters, &span, now).await?),
+            Some(inbox_messages::inbox_messages(&mut tx, access, filters, &span, now).await?),
         )
     } else {
         (None, None, None, None)

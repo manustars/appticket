@@ -175,9 +175,23 @@ impl Counted {
         })
     }
 
-    /// The state alone of `standing`, for who counts messages: by how much one is past the limit is
+    /// How many of the messages that arrived at these instants are near the limit at `now`, and how many
+    /// past it.
+    pub fn near_and_past(&self, arrived: &[OffsetDateTime], now: OffsetDateTime) -> (usize, usize) {
+        let mut count = (0, 0);
+        for state in arrived.iter().filter_map(|at| self.state(*at, now)) {
+            match state {
+                State::InTime => {}
+                State::Near => count.0 += 1,
+                State::Past => count.1 += 1,
+            }
+        }
+        count
+    }
+
+    /// The state alone of `standing`, for counting messages: by how much one is past the limit is
     /// not worked out, which takes the longer the more days have gone by since.
-    pub fn state(&self, arrived_at: OffsetDateTime, now: OffsetDateTime) -> Option<State> {
+    fn state(&self, arrived_at: OffsetDateTime, now: OffsetDateTime) -> Option<State> {
         let due_at = self.due_at(arrived_at)?;
         if now > due_at {
             return Some(State::Past);

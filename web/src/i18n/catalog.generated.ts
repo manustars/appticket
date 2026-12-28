@@ -1344,10 +1344,10 @@ export interface Messages {
   "statistics.sla.reopened": { plural: false; placeholders: never; tags: never }
   "statistics.sla.countedFrom": { plural: false; placeholders: "day"; tags: never }
   "statistics.sla.inbox": { plural: false; placeholders: never; tags: never }
-  "statistics.sla.inbox.of": { plural: false; placeholders: "of" | "within"; tags: never }
+  "statistics.sla.inbox.of": { plural: true; placeholders: "count" | "within"; tags: never }
   "statistics.sla.inbox.none": { plural: false; placeholders: never; tags: never }
   "statistics.sla.inbox.noneNorWaiting": { plural: false; placeholders: never; tags: never }
-  "statistics.sla.inbox.ofWithWaiting": { plural: false; placeholders: "of" | "waiting" | "within"; tags: never }
+  "statistics.sla.inbox.ofWithWaiting": { plural: false; placeholders: "of" | "past" | "waiting" | "within"; tags: never }
   "statistics.sla.inbox.noneBefore": { plural: false; placeholders: never; tags: never }
   "statistics.sla.inbox.beforeSorted": { plural: false; placeholders: "before"; tags: never }
   "statistics.sla.inbox.ofTickets": { plural: false; placeholders: never; tags: never }

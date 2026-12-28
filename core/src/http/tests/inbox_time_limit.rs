@@ -92,9 +92,20 @@ impl Desk {
 
 /// An e-mail from `sender`, whom nobody knows or who departed, arrives and waits in the inbox; its id.
 pub(super) async fn waits_in_the_inbox(clock: &Clock, db: &PgPool, sender: &str) -> Uuid {
+    waits_answering(clock, db, sender, None).await
+}
+
+/// As [`waits_in_the_inbox`], answering the message with the id `answers`, if any.
+pub(super) async fn waits_answering(
+    clock: &Clock,
+    db: &PgPool,
+    sender: &str,
+    answers: Option<&str>,
+) -> Uuid {
+    let answers = answers.map_or(String::new(), |id| format!("In-Reply-To: <{id}>\r\n"));
     let raw = format!(
         "From: {sender}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
-         Subject: Printer jams\r\n\r\nIt jams.\r\n",
+         {answers}Subject: Printer jams\r\n\r\nIt jams.\r\n",
         Uuid::new_v4()
     );
     let incoming = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();

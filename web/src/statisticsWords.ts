@@ -1,7 +1,7 @@
 // What the statistics page says in words: its period, the filters in force, how a figure changed
 // against the period before, the days, weeks or months a chart goes by, and why a period cannot be asked for.
 import type {
-  StatisticsFigure, StatisticsOpenOfAge, StatisticsOverview, StatisticsShare, StatisticsSortedMessages, StatisticsSortedMessagesFigure,
+  StatisticsFigure, StatisticsOpenOfAge, StatisticsOverview, StatisticsShare, StatisticsInboxMessages, StatisticsInboxMessagesFigure,
   StatisticsTicketsInBucket, StatisticsTicketsOverTime,
 } from './api/client'
 import type { Slot } from './chart'
@@ -136,27 +136,28 @@ export function shareChangeWords(
 }
 
 /** The inbox messages of a period, as a share its words are made of: those sorted within the limit are the ones met. */
-export const inboxShare = ({ within, of, percent }: StatisticsSortedMessages): Counted => ({ met: within, of, percent })
+export const inboxShare = ({ within, of, percent }: StatisticsInboxMessages): Counted => ({ met: within, of, percent })
 
 /**
- * How many inbox messages were sorted in time of how many, and how many of the late ones still wait, if any.
+ * How many inbox messages were sorted in time of how many, and how many of the others still wait, if any.
  * That none waits is said only where they are looked for: not of a period that today is not in, nor
  * `byTicket`, with a filter by what only a ticket has.
  */
 export function inboxWords(
-  { within, of, still_waiting: waiting }: StatisticsSortedMessages, byTicket: boolean, { t, formatNumber }: Numbers,
+  { within, of, still_waiting: waiting }: StatisticsInboxMessagesFigure, byTicket: boolean, { t, formatNumber }: Numbers,
 ): string {
   if (of === 0) return t(waiting === 0 && !byTicket ? 'statistics.sla.inbox.noneNorWaiting' : 'statistics.sla.inbox.none')
-  const share = { within: formatNumber(within), of: formatNumber(of) }
-  return waiting ? t('statistics.sla.inbox.ofWithWaiting', { ...share, waiting: formatNumber(waiting) }) : t('statistics.sla.inbox.of', share)
+  if (!waiting) return t('statistics.sla.inbox.of', { within: formatNumber(within), count: of })
+  return t('statistics.sla.inbox.ofWithWaiting', {
+    within: formatNumber(within), of: formatNumber(of), past: formatNumber(of - within), waiting: formatNumber(waiting),
+  })
 }
 
 /**
- * How the share of inbox messages sorted in time changed. While late ones still wait it is not said to go
- * up or down: the period before has none of those, as they count today alone, and as many waiting then would
- * read as a fall now.
+ * How the share of inbox messages sorted in time changed. While some wait past the limit no rise or fall
+ * is said: this period counts them and the period before counts only messages sorted.
  */
-export function inboxChangeWords(figure: StatisticsSortedMessagesFigure, i18n: Numbers): ReturnType<typeof shareChangeWords> {
+export function inboxChangeWords(figure: StatisticsInboxMessagesFigure, i18n: Numbers): ReturnType<typeof shareChangeWords> {
   const { before } = figure
   if (figure.still_waiting && before.of > 0) {
     return { arrow: null, words: i18n.t('statistics.sla.inbox.beforeSorted', { before: percentWords(inboxShare(before), i18n) }) }

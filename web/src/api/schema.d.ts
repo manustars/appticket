@@ -2827,9 +2827,10 @@ export interface paths {
          * The SLA tab: the shares of first response and of solution deadlines met in the period against the
          *     share to respect, each beside the period before, and through the period, by priority and by
          *     customer; the deadlines missed one by one; the tickets whose priority changed, those reopened and the
-         *     inbox messages sorted within the inbox time limit; and, whatever the period, the tickets open now by
-         *     their nearest deadline. Only what is of customers within the agent's customer access is counted, and
-         *     of the inbox the messages it showed them: a filter on another customer counts none, as one on a
+         *     inbox messages sorted within the inbox time limit, of those sorted and, when today is in the period,
+         *     those that still wait past it; and, whatever the period, the tickets open now by their nearest
+         *     deadline. Only what is of customers within the agent's customer access is counted, and of the inbox
+         *     the messages it showed them, or shows them now: a filter on another customer counts none, as one on a
          *     customer that does not exist.
          */
         get: operations["statistics_sla"];
@@ -6330,6 +6331,36 @@ export interface components {
          * @enum {string}
          */
         StatisticsHoursChoice: "sla" | "clock";
+        /** @description Some inbox messages, and how many of them were sorted within the inbox time limit. */
+        StatisticsInboxMessages: {
+            /**
+             * Format: int64
+             * @description Those sorted while an inbox time limit was set and could be counted. In the period asked for, those
+             *     that `still_waiting` counts too. One that waits within the limit is not among them.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description The share within the limit in whole hundredths, rounded down. Null when there is no such message.
+             */
+            percent?: number | null;
+            /**
+             * Format: int64
+             * @description Those sorted within the limit there was as each was sorted.
+             */
+            within: number;
+        };
+        /** @description The inbox messages of the period, beside those of the period before. */
+        StatisticsInboxMessagesFigure: components["schemas"]["StatisticsInboxMessages"] & {
+            /** @description Only messages sorted, also when today is in the period before. */
+            before: components["schemas"]["StatisticsInboxMessages"];
+            /**
+             * Format: int64
+             * @description How many of those not sorted in time still wait in the inbox past the limit, as the figures are
+             *     read. They count today: null when today is not in the period.
+             */
+            still_waiting?: number | null;
+        };
         /** @description The tickets whose time cannot be told, by why, so that they are in no figure of it. */
         StatisticsLeftOut: {
             /**
@@ -6733,7 +6764,7 @@ export interface components {
             by_priority?: components["schemas"]["StatisticsSharesOfPriority"][] | null;
             default_sla?: components["schemas"]["StatisticsDefaultSla"] | null;
             first_response?: components["schemas"]["StatisticsShareFigure"] | null;
-            inbox_sorted?: components["schemas"]["StatisticsSortedMessagesFigure"] | null;
+            inbox_sorted?: components["schemas"]["StatisticsInboxMessagesFigure"] | null;
             met?: components["schemas"]["StatisticsFigure"] | null;
             missed?: components["schemas"]["StatisticsFigure"] | null;
             /**
@@ -6757,40 +6788,6 @@ export interface components {
              *     one, when the figures are filtered on a customer, else the installation's.
              */
             to_respect_percent: number;
-        };
-        /**
-         * @description How many of the inbox messages that had a limit were sorted within it: of those sorted, and of those
-         *     that still wait past it.
-         */
-        StatisticsSortedMessages: {
-            /**
-             * Format: int64
-             * @description The messages sorted while an inbox time limit was set and could be counted, and those that
-             *     `still_waiting` counts. One that waits within the limit is not among them.
-             */
-            of: number;
-            /**
-             * Format: int64
-             * @description The share within the limit in whole hundredths, rounded down. Null when there is no such message.
-             */
-            percent?: number | null;
-            /**
-             * Format: int64
-             * @description How many of the late ones, which are `of` less `within`, still wait in the inbox as the figures
-             *     are read. They count today: null for a period that today is not in, and so for the period
-             *     before, unless the one asked for starts after today.
-             */
-            still_waiting?: number | null;
-            /** Format: int64 */
-            within: number;
-        };
-        /** @description The inbox messages of the period, beside those of the period before. */
-        StatisticsSortedMessagesFigure: components["schemas"]["StatisticsSortedMessages"] & {
-            /**
-             * @description Late messages that wait now are told of the period that today is in alone. How many were waiting
-             *     as an earlier period ended is not told: each counts in the one it was sorted in.
-             */
-            before: components["schemas"]["StatisticsSortedMessages"];
         };
         /**
          * @description Where a ticket's time goes: `worked_on` while it is open, or waiting for the `customer`, for a

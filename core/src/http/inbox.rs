@@ -134,22 +134,13 @@ async fn count_inbox(
     .bind(agent.customer_access.narrowing())
     .fetch_all(&db)
     .await?;
-    let mut count = InboxCount {
+    let limit = inbox_time_limit::counted(&mut *db.acquire().await?).await?;
+    let (near, past) = limit.map_or((0, 0), |limit| limit.near_and_past(&arrived, clock.now()));
+    Ok(Json(InboxCount {
         waiting: arrived.len(),
-        near: 0,
-        past: 0,
-    };
-    if let Some(limit) = inbox_time_limit::counted(&mut *db.acquire().await?).await? {
-        let now = clock.now();
-        for state in arrived.iter().filter_map(|at| limit.state(*at, now)) {
-            match state {
-                inbox_time_limit::State::InTime => {}
-                inbox_time_limit::State::Near => count.near += 1,
-                inbox_time_limit::State::Past => count.past += 1,
-            }
-        }
-    }
-    Ok(Json(count))
+        near,
+        past,
+    }))
 }
 
 /// A message waiting in the inbox, with its whole text, for the agents the inbox shows it to. One

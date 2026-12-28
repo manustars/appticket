@@ -774,14 +774,15 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   been sorted by, that instant included. Of the messages sorted, only those sorted while there was a
   limit that could be counted are told: not one sorted before the upgrade that brings this.
 - One that still waits counts today, as not sorted in time, as soon as it is past the limit, as a
-  deadline past its due instant and not ended does: in whatever period today is in. Where it stands
+  deadline past its due instant and not ended does: in whatever period today is in, and never in the
+  period it is compared with, also for a period that starts after today. Where it stands
   is judged as in the inbox, by the limit and the default SLA there are when the figures are read, and
   every one counts, also beyond the 200 the inbox lists at a time. One still within the limit counts
   nowhere, and none does while there is no limit or it cannot be counted. Once sorted it counts only
   on the day it was sorted. The page says how many of the late ones still wait.
-- How many messages were late and waiting as an earlier period ended is not told, as each counts in
-  the period it was sorted in. So while late messages wait, the page gives the share of the period
-  before as that of the messages sorted, and does not say that the share went up or down.
+- The period before counts only messages sorted: how many were waiting past the limit as it ended is not
+  told. So while messages wait past the limit, the page gives the share of the period before without
+  saying that it went up or down, and says that those waiting then are not counted.
 - A limited agent's figures count, of those messages, the ones the inbox showed them, or shows them
   while they wait: those attributed to one of their customers, for one sorted as it was sorted. Under
   a customer, a topic, a priority or an origin a message counts by the ticket it is on now, where the

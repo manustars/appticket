@@ -20,7 +20,9 @@ use crate::tickets::{FollowedTicket, Opener, Opening, Priority};
 /// requester or a customer brought back takes their messages back to those agents. Its aliases
 /// start with `sender_` so that they shadow none of the query it is put into; `sender_row` is a
 /// single empty row for the left joins to start from, so that a sender nobody knows still gives
-/// a row, with null. Expands to a literal, to put into `concat!`.
+/// a row, with null. The domain is taken from the address in a query of its own, once for the message
+/// rather than once for each domain it is compared with, which over a full inbox takes seconds.
+/// Expands to a literal, to put into `concat!`.
 macro_rules! attributed_customer {
     () => {
         "(SELECT CASE WHEN (sender_requester.departed_at IS NOT NULL
@@ -37,7 +39,7 @@ macro_rules! attributed_customer {
           LEFT JOIN customers sender_requester_customer
                  ON sender_requester_customer.id = sender_requester.customer_id
           LEFT JOIN customer_domains sender_domain
-                 ON sender_domain.domain = substring(m.from_address FROM '@([^@]+)$')
+                 ON sender_domain.domain = (SELECT substring(m.from_address FROM '@([^@]+)$'))
           LEFT JOIN customers sender_domain_customer
                  ON sender_domain_customer.id = sender_domain.customer_id)"
     };
