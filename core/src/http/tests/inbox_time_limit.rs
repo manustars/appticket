@@ -389,6 +389,110 @@ async fn a_limited_agent_has_the_limit_on_the_messages_they_see(db: PgPool) {
     assert_eq!(desk.stands(otto_s).await["state"], "past");
 }
 
+/// How many messages the bar and the bench tell `agent` of: those waiting, near the limit, and past it.
+async fn count(agent: &Client) -> [u64; 3] {
+    let count = agent.get("/api/inbox/count").await;
+    ["waiting", "near", "past"].map(|field| count[field].as_u64().unwrap())
+}
+
+/// The same three numbers, told from the messages the inbox lists to `agent`.
+async fn listed(agent: &Client) -> [u64; 3] {
+    let inbox = agent.get("/api/inbox").await;
+    let inbox = inbox.as_array().unwrap();
+    let standing = |state: &str| {
+        let of = |m: &&Value| m["time_limit"]["state"] == state;
+        inbox.iter().filter(of).count() as u64
+    };
+    [inbox.len() as u64, standing("near"), standing("past")]
+}
+
+/// The count says how many of the messages the agent's inbox lists are near the limit and how many
+/// past it, as time goes by: an agent limited to some customers is told nothing of the others.
+#[sqlx::test]
+async fn the_count_of_the_inbox_says_how_many_are_near_or_past_the_limit(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    let brightfield = testing::customer(&db, "Brightfield").await;
+    let oakmont = testing::customer(&db, "Oakmont").await;
+    for (customer, address) in [(brightfield, ADA), (oakmont, "otto@oakmont.test")] {
+        let requester = testing::requester(&db, customer, address).await;
+        crate::requesters::depart(&db, requester).await.unwrap();
+    }
+    let limited = async |address: &str, customers: Vec<Uuid>| {
+        let only = CustomerAccess::Only(customers);
+        agent_with(&db, address, &[Permission::SortInbox], &only)
+            .await
+            .in_state(desk.state.clone())
+    };
+    let lena = limited("lena@northgate.test", vec![brightfield]).await;
+    let nadia = limited("nadia@northgate.test", vec![]).await;
+    assert_eq!(count(&desk.admin).await, [0, 0, 0]);
+
+    desk.limit(1, "hours").await;
+    desk.receives("otto@oakmont.test").await;
+    desk.receives("guest@elsewhere.test").await;
+    desk.at("2026-03-02T09:30:00Z");
+    let ada_s = desk.receives(ADA).await;
+    // Otto's and the guest's are due at 10:00 UTC, Ada's at 10:30.
+    for (instant, everyone_s, lena_s) in [
+        ("2026-03-02T09:30:00Z", [3, 0, 0], [1, 0, 0]),
+        ("2026-03-02T09:45:01Z", [3, 2, 0], [1, 0, 0]),
+        ("2026-03-02T10:15:01Z", [3, 1, 2], [1, 1, 0]),
+        ("2026-03-02T10:30:01Z", [3, 0, 3], [1, 0, 1]),
+    ] {
+        desk.at(instant);
+        for (agent, expected) in [
+            (&desk.admin, everyone_s),
+            (&lena, lena_s),
+            (&nadia, [0, 0, 0]),
+        ] {
+            assert_eq!(count(agent).await, expected, "{instant}");
+            assert_eq!(listed(agent).await, expected, "{instant}");
+        }
+    }
+
+    // A message that leaves the inbox is counted no more.
+    let uri = format!("/api/inbox/{ada_s}/discard");
+    lena.does("POST", &uri, json!({}), DONE).await;
+    assert_eq!(count(&lena).await, [0, 0, 0]);
+    assert_eq!(count(&desk.admin).await, [2, 0, 2]);
+}
+
+/// With no limit, and while the one there is cannot be counted, the count says how many messages
+/// wait and none of them near or past it.
+#[sqlx::test]
+async fn without_a_limit_that_counts_the_count_is_of_the_waiting_alone(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    desk.receives("guest@elsewhere.test").await;
+    desk.at("2026-03-03T09:00:00Z");
+    assert_eq!(count(&desk.admin).await, [1, 0, 0]);
+    desk.limit(1, "hours").await;
+    assert_eq!(count(&desk.admin).await, [1, 0, 1]);
+
+    let no_hours = json!({"coverage": [], "national_holidays_closed": false});
+    make(&desk.admin, "No hours", no_hours).await;
+    assert_eq!(count(&desk.admin).await, [1, 0, 0]);
+    let standard = make(&desk.admin, "Standard", office_hours()).await;
+    let uri = format!("/api/slas/{standard}/default");
+    desk.admin.does("POST", &uri, json!({}), DONE).await;
+    assert_eq!(count(&desk.admin).await, [1, 0, 1]);
+    forget_the_time_zone(&db).await;
+    assert_eq!(count(&desk.admin).await, [1, 0, 0]);
+}
+
+/// The inbox lists the 200 oldest messages, and the count is of those: the ones the limit is
+/// nearest for.
+#[sqlx::test]
+async fn the_count_stops_where_the_list_does(db: PgPool) {
+    let desk = Desk::new(&db).await;
+    desk.limit(1, "hours").await;
+    for n in 0..201 {
+        desk.receives(&format!("guest{n}@elsewhere.test")).await;
+    }
+    desk.at("2026-03-02T10:00:01Z");
+    assert_eq!(count(&desk.admin).await, [200, 0, 200]);
+    assert_eq!(listed(&desk.admin).await, [200, 0, 200]);
+}
+
 /// When and how message `id` was sorted, by the core's clock. Nothing reads it through the API
 /// yet, so it is read where it is kept.
 async fn sorted(db: &PgPool, id: Uuid) -> Option<(String, String)> {

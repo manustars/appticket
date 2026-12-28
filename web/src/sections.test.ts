@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRoute } from './route'
 import type { Permission } from './api/client'
-import { allowedSections, moreToShow, scrollToShow, sectionOf } from './sections'
+import { allowedSections, moreToShow, outOfViewAt, scrollToShow, sectionOf } from './sections'
 
 describe('the sections an agent sees, in the bar and among the commands', () => {
   const seen = (permissions: Permission[], allCustomers: boolean) =>
@@ -91,5 +91,21 @@ describe('at which ends the sections go on out of view', () => {
     ['a fraction of a pixel short of the end, as a zoomed window leaves it: at its start', { scrolled: 399.5, shown: 200 }, 'start'],
   ])('%s', (_, box, ends) => {
     expect(moreToShow({ ...box, whole })).toBe(ends)
+  })
+})
+
+describe('at which end of its box a part is out of view', () => {
+  const part = { start: 200, size: 14 }
+  it.each<[string, { scrolled: number; shown: number }, ReturnType<typeof outOfViewAt>]>([
+    ['in view', { scrolled: 0, shown: 400 }, ''],
+    ['past the end', { scrolled: 0, shown: 150 }, 'end'],
+    ['cut by the end', { scrolled: 0, shown: 207 }, 'end'],
+    ['too close to the end', { scrolled: 0, shown: 223 }, 'end'],
+    ['as clear of the end as asked', { scrolled: 0, shown: 224 }, ''],
+    ['before the start', { scrolled: 300, shown: 150 }, 'start'],
+    ['too close to the start', { scrolled: 191, shown: 150 }, 'start'],
+    ['as clear of the start as asked', { scrolled: 190, shown: 150 }, ''],
+  ])('%s', (_, box, end) => {
+    expect(outOfViewAt(box, part, 10)).toBe(end)
   })
 })

@@ -13,7 +13,7 @@ use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::customer_access::CustomerAccess;
 use crate::error::Error;
-use crate::inbox_time_limit::{self, Standing};
+use crate::inbox_time_limit::{self, Standing, State as Stands};
 use crate::roles::Permission;
 use crate::slas::Amount;
 use crate::tickets::FollowedTicket;
@@ -22,6 +22,7 @@ use crate::triage;
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_inbox))
+        .routes(routes!(count_inbox))
         .routes(routes!(inbox_message))
         .routes(routes!(open_ticket))
         .routes(routes!(attach))
@@ -78,6 +79,35 @@ pub struct WholeInboxMessage {
     body_text: String,
 }
 
+/// How many messages wait in the inbox, and how many of them are near the inbox time limit or past
+/// it as they are counted.
+#[derive(Serialize, ToSchema)]
+pub struct InboxCount {
+    /// As many as the inbox lists to the agent.
+    waiting: usize,
+    /// How many of them are near the limit; none while no limit is set, or it cannot be counted.
+    near: usize,
+    /// How many of them are past the limit; none while no limit is set, or it cannot be counted.
+    past: usize,
+}
+
+/// The end of a query on the messages `m` that the inbox lists to an agent whose narrowing is $1,
+/// 200 at most, the oldest first, and which also meet the condition given, if any. The list and its
+/// count both end so. Expands to a literal, to put into `concat!`.
+macro_rules! listed_in_the_inbox {
+    ($($and:literal)?) => {
+        concat!(
+            " WHERE m.direction = 'inbound' AND m.ticket_id IS NULL AND m.discarded_at IS NULL
+                AND ($1::uuid[] IS NULL OR ",
+            triage::attributed_customer!(),
+            " = ANY($1)) ",
+            $($and,)?
+            " ORDER BY m.created_at
+              LIMIT 200",
+        )
+    };
+}
+
 /// Messages waiting in the inbox, oldest first. An agent limited to some customers gets only the
 /// messages whose sender leads to one of them for certain: a departed requester, or an address or
 /// domain of an offboarded customer, with nothing about the sender leading to another customer.
@@ -88,6 +118,39 @@ async fn list_inbox(
     agent: SignedIn,
 ) -> Result<Json<Vec<InboxMessage>>, ApiError> {
     Ok(Json(waiting(&state, None, &agent.customer_access).await?))
+}
+
+/// How many messages the inbox lists to the agent, and how many of them are near or past the inbox
+/// time limit, without the messages: every page of the UI asks for it.
+#[utoipa::path(get, path = "/api/inbox/count", tag = "inbox",
+    responses((status = OK, body = InboxCount), (status = UNAUTHORIZED, body = Problem)))]
+async fn count_inbox(
+    State(AppState { db, clock, .. }): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<InboxCount>, ApiError> {
+    let arrived: Vec<OffsetDateTime> = sqlx::query_scalar(concat!(
+        "SELECT m.created_at FROM messages m",
+        listed_in_the_inbox!(),
+    ))
+    .bind(agent.customer_access.narrowing())
+    .fetch_all(&db)
+    .await?;
+    let mut count = InboxCount {
+        waiting: arrived.len(),
+        near: 0,
+        past: 0,
+    };
+    if let Some(limit) = inbox_time_limit::counted(&mut *db.acquire().await?).await? {
+        let now = clock.now();
+        for standing in arrived.iter().filter_map(|at| limit.standing(*at, now)) {
+            match standing.state {
+                Stands::InTime => {}
+                Stands::Near => count.near += 1,
+                Stands::Past => count.past += 1,
+            }
+        }
+    }
+    Ok(Json(count))
 }
 
 /// A message waiting in the inbox, with its whole text, for the agents the inbox shows it to. One
@@ -128,14 +191,8 @@ async fn waiting(
          FROM messages m
          LEFT JOIN requester_addresses a ON a.address = m.from_address
          LEFT JOIN requesters r ON r.id = a.requester_id AND r.departed_at IS NOT NULL
-         LEFT JOIN customers c ON c.id = r.customer_id
-         WHERE m.direction = 'inbound' AND m.ticket_id IS NULL AND m.discarded_at IS NULL
-           AND ($1::uuid[] IS NULL OR ",
-        triage::attributed_customer!(),
-        " = ANY($1))
-           AND ($2::uuid IS NULL OR m.id = $2)
-         ORDER BY m.created_at
-         LIMIT 200",
+         LEFT JOIN customers c ON c.id = r.customer_id",
+        listed_in_the_inbox!("AND ($2::uuid IS NULL OR m.id = $2)"),
     ))
     .bind(access.narrowing())
     .bind(id)

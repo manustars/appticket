@@ -247,7 +247,8 @@ limit](../GLOSSARY.md#work), which is not set until the help desk sets it. Agent
 and have access to all customers set it in the UI, under Administration, Mail and signing in, in
 minutes or hours, 720 hours at most (`/api/inbox-time-limit` in the API). It counts from when a
 message arrived, in the hours of the default SLA, and by the clock while no SLA exists; each message
-in the inbox then shows how much is left or by how much it is past, and nothing else happens to it.
+in the inbox then shows how much is left or by how much it is past, the inbox's count in the bar and
+on the bench says when one is near or past it, and nothing else happens to it.
 A limit cannot be set while the default SLA has no hours on any day, and one set before is not
 counted. From the upgrade that brings it, the core also keeps when each message was sorted, whether
 it opened a ticket, was attached to one or was discarded, and by when it should have been sorted,

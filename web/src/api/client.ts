@@ -44,6 +44,7 @@ export type ImportKind = Schemas['ImportKind']
 export type ImportReport = Schemas['ImportReport']
 export type ImportRow = Schemas['ImportRow']
 export type InboxMessage = Schemas['InboxMessage']
+export type InboxCount = Schemas['InboxCount']
 export type WholeInboxMessage = Schemas['WholeInboxMessage']
 export type MailState = Schemas['MailState']
 export type Moved = Schemas['Moved']
@@ -429,6 +430,11 @@ export function statisticsAgents(): Promise<StatisticsAgent[]> {
 
 export function listInbox(ownRefresh: OwnRefresh = false): Promise<InboxMessage[]> {
   return json('GET', '/api/inbox', undefined, { ownRefresh })
+}
+
+/** How many messages the inbox lists, and how many of them are near or past the inbox time limit. */
+export function countInbox(ownRefresh: OwnRefresh = false): Promise<InboxCount> {
+  return json('GET', '/api/inbox/count', undefined, { ownRefresh })
 }
 
 /** A message waiting in the inbox with its whole text, of which the list has only a preview. */

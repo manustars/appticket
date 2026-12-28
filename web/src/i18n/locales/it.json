@@ -1746,6 +1746,16 @@
   "inbox.limit.nearUnderMinute": "Manca poco: pochi secondi",
   "inbox.limit.pastBy": "Limite superato di {time}",
   "inbox.limit.past": "Limite superato",
+  "inbox.limit.howManyPast": {
+    "one": "{count} oltre il limite",
+    "many": "{count} oltre il limite",
+    "other": "{count} oltre il limite"
+  },
+  "inbox.limit.howManyNear": {
+    "one": "{count} vicino al limite",
+    "many": "{count} vicini al limite",
+    "other": "{count} vicini al limite"
+  },
   "inbox.limit.each": "Ogni messaggio va smistato entro {limit}: apri un ticket, aggancialo a un ticket o scartalo.",
   "inbox.limit.byTheClock": "Il limite conta ogni ora, anche di notte e nei festivi, finché l'help desk non ha uno SLA.",
   "inbox.limit.inCoverage": "Il limite conta nell'orario dello SLA predefinito, {name}.",

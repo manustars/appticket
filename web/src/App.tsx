@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Account } from './Account'
 import { Admin } from './Admin'
 import {
+  countInbox,
   currentAgent,
   getTimeLeft,
   identityProviderSignIn,
@@ -15,7 +16,6 @@ import {
   signOut,
   Unauthorized,
   type Agent,
-  type InboxMessage,
   type OwnRefresh,
   type TicketSummary,
 } from './api/client'
@@ -54,6 +54,7 @@ import { chooseTheme, otherTheme } from './theme'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { Toasts } from './Toast'
 import { RequesterPage } from './Requester'
+import { useLoad } from './useAction'
 import { useKeyboardPlace } from './useKeyboardPlace'
 import { usePoll } from './usePoll'
 import { useSignOut } from './useSignOut'
@@ -268,6 +269,9 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
   )
 }
 
+/** In place of the inbox's messages where they do not show. */
+const noMessages = () => Promise.resolve(null)
+
 function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   agent: Agent
   /** The core answered with the agent again: their role may have changed meanwhile. */
@@ -364,8 +368,9 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
   // The bench reads its queue by itself, in pages (useQueue.ts).
   const [tickets, setTickets] = useState<TicketSummary[] | null>(null)
-  const [inbox, setInbox] = useState<InboxMessage[] | null>(null)
-  const [inboxFailed, setInboxFailed] = useState(false)
+  // The bar and the bench count the inbox on every page; its messages are read only where they show.
+  const inbox = useLoad(countInbox, onSignedOut)
+  const messages = useLoad(route.view === 'inbox' ? listInbox : noMessages, onSignedOut)
   const { leave, refused: signOutRefused } = useSignOut(signOut, onLeft)
   // Only the latest list may be shown: an answer for filters changed since must not overwrite it.
   const latest = useRef(0)
@@ -375,9 +380,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   const refresh = useCallback(async (ownRefresh: OwnRefresh = false) => {
     const mine = ++latest.current
     void refreshAgent(ownRefresh).catch(() => {})
-    // Each is shown when it answers: the ticket list may wait for an add-on that says nothing, and
-    // the inbox must not wait with it.
-    const list = listTickets(ticketQuery(filters), ownRefresh).then((tickets) => {
+    await listTickets(ticketQuery(filters), ownRefresh).then((tickets) => {
       if (mine === latest.current) setTickets(tickets)
     }, (error: unknown) => {
       if (error instanceof Unauthorized) onSignedOut()
@@ -385,14 +388,6 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
       // not be had leaves the count as it was.
       else if (error instanceof Refused && mine === latest.current) setTickets(null)
     })
-    const waiting = listInbox(ownRefresh).then((messages) => {
-      setInbox(messages)
-      setInboxFailed(false)
-    }, (error: unknown) => {
-      if (error instanceof Unauthorized) onSignedOut()
-      else setInboxFailed(true)
-    })
-    await Promise.all([list, waiting])
   }, [filters, onSignedOut, refreshAgent])
 
   // The first load, when the desk opens, and the load with other filters are the agent's doing, and
@@ -406,10 +401,19 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
     const first = setTimeout(() => void latestRefresh.current(), 0)
     return () => clearTimeout(first)
   }, [filters])
+  // Each is shown when it answers: the ticket list may wait for an add-on that says nothing, and the
+  // inbox must not wait with it.
+  const { reload: reloadInbox } = inbox
+  const { reload: reloadMessages } = messages
+  const refreshAll = useCallback((ownRefresh: OwnRefresh = false) => {
+    void refresh(ownRefresh)
+    void reloadInbox(ownRefresh)
+    void reloadMessages(ownRefresh)
+  }, [refresh, reloadInbox, reloadMessages])
   // Mail is read every few seconds, so the lists follow it.
-  usePoll(refresh)
+  usePoll(refreshAll)
 
-  const changed = useCallback(() => void refresh(), [refresh])
+  const changed = useCallback(() => refreshAll(), [refreshAll])
   const undo = useUndo(session, changed, onSignedOut)
   // Held in state, not a ref: pages draw their head once the shell's element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
@@ -419,7 +423,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
       <PageHeadSlot value={headSlot}>
         <>
           <Bar section={sectionOf(route)} accountCurrent={route.view === 'account'} listHref={listHref}
-            tickets={tickets?.length ?? null} inbox={inbox?.length ?? null}
+            tickets={tickets?.length ?? null} inbox={inbox.data}
             find={find} onFind={setFind} onAction={(action) => actions[action]()} onOpen={open} onLeave={leave} onSignedOut={onSignedOut} />
           <main>
             {/* Not the page itself, which a press on any of its words would then focus; empty again
@@ -430,9 +434,9 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
             <div className="page-body">
               <SessionWarnings getTimeLeft={getTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
               {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
-              {inboxFailed && <p className="error" role="alert">{t('error.loadFailed')}</p>}
+              {(inbox.error !== null || messages.error !== null) && <p className="error" role="alert">{t('error.loadFailed')}</p>}
               {route.view === 'inbox' ? (
-                <Inbox messages={inbox} onChanged={changed} onSignedOut={onSignedOut} />
+                <Inbox messages={messages.data} onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'customers' ? (
                 <Customers onSignedOut={onSignedOut} />
               ) : route.view === 'import' ? (
@@ -460,7 +464,7 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
                 // The list's address, a ticket's and the new ticket's are the same bench: going from one
                 // to the other keeps the queue as it is read and the ticket as it is open.
                 <Bench filters={filters} number={onTicket} listHref={listHref}
-                  inbox={inbox?.length ?? null} newTicket={adding ? route : null} onNewTicket={askNewTicket}
+                  inbox={inbox.data} newTicket={adding ? route : null} onNewTicket={askNewTicket}
                   onCloseNewTicket={closeNewTicket} onFilters={changeFilters}
                   onOpen={open} onOpenNew={(href, name) => open(href, name, replace)} onShortcuts={() => setFind('shortcuts')} undoings={undo.undoings} onUndoable={undo.changed}
                   onChanged={changed} onSignedOut={onSignedOut} />
