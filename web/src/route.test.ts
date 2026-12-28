@@ -3,7 +3,7 @@
 // address keeps. Which tabs the last two have is in adminTabs.test.ts and statisticsTabs.test.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  adminHref, customerHref, customerTabs, defaultStatisticsFilters, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
+  adminHref, changesPlace, customerHref, customerTabs, defaultStatisticsFilters, newSlaHref, newTicketHref, onlyOfTickets, parseRoute, slaHref, statisticsHref, statisticsQuery,
   type StatisticsFilters,
 } from './route'
 
@@ -169,4 +169,27 @@ describe('the filters that only a ticket answers to', () => {
   ])('%o: %s', (change, only) => {
     expect(onlyOfTickets({ ...defaultStatisticsFilters, ...change })).toBe(only)
   })
+})
+
+describe('a change of place', () => {
+  it.each([
+    ['a ticket opened from the queue', '#/tickets?assignee=me', '#/tickets/12'],
+    ['another ticket', '#/tickets/12', '#/tickets/13'],
+    ['a ticket opened from another page', '#/assets/a1', '#/tickets/12'],
+    ['back to the queue', '#/tickets/12', '#/tickets'],
+    ["another tab of a customer's page", '#/customers/c1', '#/customers/c1/assets'],
+    ['another tab of the administration', '#/admin/agents', '#/admin/roles'],
+    ['another tab of the statistics, with the same filters', '#/statistics?period=week', '#/statistics/sla?period=week'],
+    ['another page', '#/inbox', '#/assets'],
+    ["a ticket opened in the portal, whose list is at '#/'", '#/', '#/tickets/12'],
+  ])('is %s', (_, from, to) => expect(changesPlace(from, to)).toBe(true))
+
+  it.each([
+    ['another filter of the queue', '#/tickets', '#/tickets?assignee=me'],
+    ['another filter of the assets', '#/assets', '#/assets?q=srv'],
+    ['another filter of the statistics', '#/statistics/sla', '#/statistics/sla?period=week'],
+    ['the panel of a new ticket, which opens over the page', '#/tickets/12', '#/tickets/new'],
+    ['the end of that panel', '#/tickets/new?asset=a1', '#/assets/a1'],
+    ['the address it was', '#/tickets/12', '#/tickets/12'],
+  ])('is not %s', (_, from, to) => expect(changesPlace(from, to)).toBe(false))
 })

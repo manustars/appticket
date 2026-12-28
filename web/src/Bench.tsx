@@ -17,6 +17,7 @@ import { useNarrow } from './narrow'
 import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
 import { PageHeadSlot } from './pageHeadSlot'
+import { PriorityTag } from './PriorityTag'
 import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
@@ -385,7 +386,7 @@ function QueueGroup({ group, open, withAssignee, now, readingOn, onMore }: {
           {more ? t('bench.group.orMore', { count: group.rows.length }) : formatNumber(group.rows.length)}
         </span>
       </h2>
-      {group.rows.length === 0 && more === null && <p className="empty">{t('bench.group.none')}</p>}
+      {group.rows.length === 0 && more === null && <p className="empty">{t(`bench.group.none.${group.name}`)}</p>}
       {group.rows.length > 0 && (
         <ul>
           {group.rows.map((row) => (
@@ -437,8 +438,7 @@ function QueueRow({ row, open, withAssignee, now }: {
       <span className="bench-row-title">{row.title}</span>
       <span className="bench-row-about">#{row.number}, {row.customer_name}</span>
       <span className="bench-row-tags">
-        {row.priority === 'high' && <Tag tone="warn">{t('priority.high')}</Tag>}
-        {row.priority === 'urgent' && <Tag tone="danger">{t('priority.urgent')}</Tag>}
+        {(row.priority === 'high' || row.priority === 'urgent') && <PriorityTag priority={row.priority} />}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
         <DeadlineTag row={row} now={now} />
         {/* Nobody assigned asks for attention while there is work left on the ticket. */}

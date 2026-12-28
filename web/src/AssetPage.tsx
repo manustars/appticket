@@ -220,7 +220,8 @@ export function AssetPage({ id, onOpenTicket, cameBack, onSignedOut }: {
             <AddonPanel key={addon} asset={a} addon={addon} details={detailsOf(addon)} now={now}
               onAttempted={() => void reloadSessions()} onSignedOut={onSignedOut} />
           ))}
-          <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')} empty={t('asset.noTickets')} />
+          <AssetTickets assetId={a.id} tickets={tickets} title={t('asset.tickets')}
+            empty={opensTicket ? t('asset.noTicketsOpen', { action: t('asset.openTicket') }) : t('asset.noTickets')} />
           <AssetRemoteSessions list={sessions} />
         </div>
         <div className="asset-side">

@@ -21,6 +21,7 @@ import type { allowedSections } from './sections'
 import { useSession } from './session'
 import { findKey, shortcuts } from './shortcuts'
 import { AssetStateMark, TicketStateMark } from './StateMark'
+import { Tag } from './Tag'
 import { otherTheme } from './theme'
 import { useLoad } from './useAction'
 import { useShortcuts } from './useShortcuts'
@@ -267,7 +268,7 @@ function Panel({ sections, onAction, onOpen, onClose, onSignedOut }: {
           <>
             {[requester.name ? requester.address : null, requester.customer_name].filter(Boolean).join(', ')}
             {requester.departed && <DepartedMarker />}
-            {requester.customer_offboarded && <> <span className="marker offboarded">{t('marker.offboarded')}</span></>}
+            {requester.customer_offboarded && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
           </>
         ),
         run: () => onOpen(requesterHref(requester.id), requesterLabel(t, requester.name, requester.address)),

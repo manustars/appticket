@@ -1,13 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { changedGroup, type Group } from './queue'
-
-/**
- * Whether a row is seen to move: not where the browser cannot show it, nor to whoever asked for
- * less motion, nor over an open dialog, which the browser would draw the row upon.
- */
-const seenToMove = () => 'startViewTransition' in document && !document.hidden
-  && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector('dialog[open]') === null
+import { seenToChange } from './viewTransition'
 
 /**
  * The groups to draw in `queue`, whose rows carry their ticket's number in data-ticket. A row that
@@ -22,7 +16,7 @@ export function useMovingRows(groups: Group[], queue: RefObject<HTMLElement | nu
   useLayoutEffect(() => {
     latest.current = groups
   })
-  const moving = drawn !== groups && changedGroup(drawn, groups).length > 0 && seenToMove()
+  const moving = drawn !== groups && changedGroup(drawn, groups).length > 0 && seenToChange()
   if (drawn !== groups && !moving) setDrawn(groups)
 
   // Asked of the browser and not begun yet: it then draws the latest groups.

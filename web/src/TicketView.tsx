@@ -351,10 +351,10 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
         {historyError !== null && (
           <p className="error" role="alert">{t('entry.changesNotRead', { error: errorText(historyError) })}</p>
         )}
-        <Conversation ticket={ticket} history={history} />
+        <Conversation ticket={ticket} writable={writable} history={history} />
 
         {closed && (
-          <p className="closed-notice">{t('ticket.closedNotice')}</p>
+          <p className="notice">{t('ticket.closedNotice')}</p>
         )}
         {draftError !== null && <p className="error" role="alert">{errorText(draftError)}</p>}
         {!writable && <p className="notice" ref={notice} tabIndex={-1}>{t(canWork && notesClosed ? 'composer.parentNotesNeedAllCustomers' : 'composer.notAllowed')}</p>}

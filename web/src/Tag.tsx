@@ -9,6 +9,11 @@ import type { ReactNode } from 'react'
  */
 export type TagTone = 'warn' | 'danger' | 'suggest' | 'accent' | 'ended'
 
-export function Tag({ tone, children }: { tone?: TagTone; children: ReactNode }) {
-  return <span className={tone ? `tag ${tone}` : 'tag'}>{children}</span>
+export function Tag({ tone, title, children }: {
+  tone?: TagTone
+  /** What more there is to know under the pointer, which nothing may depend on. */
+  title?: string
+  children: ReactNode
+}) {
+  return <span className={tone ? `tag ${tone}` : 'tag'} title={title}>{children}</span>
 }

@@ -157,7 +157,7 @@ export function AdminKinds({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       <Problem error={creating.error} />
       <Problem error={kinds.error} />
-      {kinds.data?.length === 0 && <p className="empty">{t('kinds.empty')}</p>}
+      {kinds.data?.length === 0 && <p className="empty">{t('kinds.empty', { action: t('kinds.add') })}</p>}
       {kinds.data && kinds.data.length > 0 && (
         // The row being edited submits the form below by its id, so that the table sits in no form.
         <div className="table-scroll">

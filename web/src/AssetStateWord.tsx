@@ -5,6 +5,7 @@ import { inLanguage } from './addon'
 import { useI18n } from './i18n/context'
 import { addonsOf } from './remoteViews'
 import { AssetStateMark } from './StateMark'
+import { Tag } from './Tag'
 
 /**
  * The asset state in a word beside its shape; the date of a retired asset, whose add-ons are not
@@ -13,7 +14,7 @@ import { AssetStateMark } from './StateMark'
  */
 export function AssetStateWord({ asset: a, named = false }: { asset: AssetWithState; named?: boolean }) {
   const { t, formatTime } = useI18n()
-  if (a.retired_at) return <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span>
+  if (a.retired_at) return <Tag tone="ended">{t('assets.retired', { date: formatTime(a.retired_at) })}</Tag>
   if (!a.state) {
     return <span className="muted">{addonsOf(a).length === 0 ? t('assetList.noAddons') : t('asset.noState')}</span>
   }

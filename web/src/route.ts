@@ -4,6 +4,7 @@ import type { AdminTab } from './adminTabs'
 import type { Priority, StatisticsQuery, TicketOrigin, TicketQuery, TicketState } from './api/client'
 import { assetGroups, type AssetGroup } from './assetGroups'
 import { priorities } from './slaWords'
+import { changePlace } from './viewTransition'
 
 export const allStates: TicketState[] = ['open', 'waiting', 'resolved', 'closed']
 /** What the ticket list shows when nothing else is asked for. */
@@ -335,11 +336,35 @@ export function replace(href: string) {
   window.location.replace(href)
 }
 
+/** Which page, which of its tabs or which ticket an address opens, whatever it is filtered by. */
+function placeOf(route: Route): string {
+  const which = [
+    'number' in route && route.number, 'id' in route && route.id, 'tab' in route && route.tab, 'item' in route && route.item,
+  ]
+  return [route.view, ...which.map((part) => part || '')].join('/')
+}
+
+/**
+ * Whether going from one address to the other is a change of place, which is seen to happen: not
+ * another filter of the same page, nor the panel of a new ticket, which opens over the page.
+ */
+export function changesPlace(from: string, to: string): boolean {
+  const [before, after] = [parseRoute(from), parseRoute(to)]
+  return before.view !== 'newTicket' && after.view !== 'newTicket' && placeOf(before) !== placeOf(after)
+}
+
 /** The address that asks before it is left (holdAddress), if any. */
 let held: { hash: string; mayLeave: () => boolean } | null = null
 const watchers = new Set<() => void>()
+/** The address the page still shows while the browser gets ready to change it (viewTransition.ts), if any. */
+let shown: string | null = null
 
-function hashChanged() {
+function draw() {
+  shown = null
+  for (const changed of watchers) changed()
+}
+
+function hashChanged(event: HashChangeEvent) {
   if (held && window.location.hash !== held.hash) {
     if (!held.mayLeave()) {
       // By then the address has changed already, as by the browser's Back: put back on top of where
@@ -349,7 +374,13 @@ function hashChanged() {
     }
     held = null
   }
-  for (const changed of watchers) changed()
+  const from = shown ?? new URL(event.oldURL).hash
+  if (!changesPlace(from, window.location.hash)) {
+    draw()
+    return
+  }
+  shown = from
+  changePlace(draw)
 }
 
 function subscribe(onChange: () => void) {
@@ -379,7 +410,7 @@ export function holdAddress(mayLeave: () => boolean): () => void {
 
 /** The address after `#`, following links and the back button; the portal routes on it too. */
 export function useHash(): string {
-  return useSyncExternalStore(subscribe, () => held?.hash ?? window.location.hash)
+  return useSyncExternalStore(subscribe, () => held?.hash ?? shown ?? window.location.hash)
 }
 
 export function useRoute(): Route {

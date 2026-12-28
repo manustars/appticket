@@ -6,6 +6,7 @@ import { addonName } from './addon'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import type { Offer, ViewOffers } from './remoteViews'
+import { Tag } from './Tag'
 import { useMenu } from './useMenu'
 import { useRemoteAccess, type RemoteAccessOpener } from './useRemoteAccess'
 
@@ -53,7 +54,7 @@ export function RemoteAccess({ assetId, addon, offered, onOpened, onAttempted, o
           {t(`remoteAccess.${view}`)}
         </button>
       ))}
-      {!offered.online && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
+      {!offered.online && <Tag tone="ended">{t('remoteAccess.offline')}</Tag>}
       <RemoteAccessProblem opener={opener} />
     </div>
   )
@@ -85,7 +86,7 @@ export function HeadRemoteAccess({ assetId, offers, opener }: {
           saysOffline={!offline && through.every((o) => !o.online)}
           onChoose={(addon) => void opener.open(assetId, addon, view)} />
       ))}
-      {offline && <span className="marker unavailable">{t('remoteAccess.offline')}</span>}
+      {offline && <Tag tone="ended">{t('remoteAccess.offline')}</Tag>}
     </div>
   )
 }

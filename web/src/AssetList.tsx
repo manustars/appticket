@@ -219,6 +219,8 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
   const [paging, setPaging] = useState({ query, shown: page })
   if (paging.query !== query) setPaging({ query, shown: page })
   const narrowed = query !== assetsHref(defaultAssetFilters)
+  // The customer's page has the form that adds an asset under the list.
+  const addsHere = pageCustomer && !pageCustomer.offboarded_at && can('catalog.manage')
 
   const groupsInTable = groups ? groupsShown(groups, filters.group) : []
 
@@ -229,7 +231,8 @@ function AssetStates({ filters, onFilters, onSignedOut, above, pageCustomer = nu
       <LoadingOver table={groupsInTable.length > 0} words={loading ? t('assetList.loading') : ''} />
       {listed?.length === 0 && (
         <p className="empty">
-          {narrowed ? t('assetList.noMatch') : pageCustomer ? t('assetList.customerEmpty') : t('assetList.empty')}
+          {narrowed ? t('assetList.noMatch') : !pageCustomer ? t('assetList.empty')
+            : addsHere ? t('assetList.customerEmptyAdd', { action: t('assets.add') }) : t('assetList.customerEmpty')}
         </p>
       )}
       {/* A group picked by its box may have no assets, or come to have none at a refresh. */}

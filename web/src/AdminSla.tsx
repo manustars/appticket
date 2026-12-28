@@ -118,7 +118,7 @@ function Slas({ slas, manages, reload, onChanged, onSignedOut }: PartProps & { s
     )}>
       {slas.length === 0 ? (
         <>
-          <p className="notice">{t('slas.none')}</p>
+          <p className="notice">{t(manages ? 'slas.none' : 'slas.noneMadeByOthers')}</p>
           {manages && (
             <div className="saved-choice">
               <button type="button" className="primary" onClick={() => go(newSlaHref)}>{t('slas.first')}</button>

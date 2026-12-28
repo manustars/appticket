@@ -126,7 +126,7 @@ export function AdminRemoteSessions({ onSignedOut }: { onSignedOut: () => void }
       <LoadingOver table={Boolean(shown?.length)}
         words={!loading ? '' : shown?.length ? t('remoteSessions.loadingOthers') : t('remoteSessions.loading')} />
       {sessions.data?.length === 0 && (
-        <p className="empty">{narrowed ? t('remoteSessions.noMatch') : t('remoteSessions.empty')}</p>
+        <p className="empty">{narrowed ? t('remoteSessions.noMatch', { clear: t('remoteSessions.clear') }) : t('remoteSessions.empty')}</p>
       )}
       {shown && shown.length > 0 && (
         <div className="table-scroll" aria-busy={loading}>

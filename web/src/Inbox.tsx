@@ -17,7 +17,7 @@ import { InboxTimeLimitLine, TimeLimitTag } from './InboxTimeLimit'
 import { ShortInstant } from './Instant'
 import { PageHead } from './PageHead'
 import { InboxProposal, type TriageDone } from './Proposals'
-import { ticketHref } from './route'
+import { defaultFilters, ticketHref, ticketsHref } from './route'
 import { useSession } from './session'
 import { Tag } from './Tag'
 
@@ -38,7 +38,7 @@ type Done =
 const listLimit = 200
 
 export function Inbox({ messages, onChanged, onSignedOut }: Props) {
-  const { t, errorText } = useI18n()
+  const { t, rich, errorText } = useI18n()
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const { can, allCustomers } = useSession()
@@ -87,7 +87,7 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
       {messages.length > 0 && <InboxTimeLimitLine onSignedOut={onSignedOut} />}
       {messages.length === 0 ? (
         <Card>
-          <p className="empty">{t('inbox.empty')}</p>
+          <p className="empty">{rich('inbox.empty', { link: (inner) => <a href={ticketsHref(defaultFilters)}>{inner}</a> })}</p>
           <p className="hint">{t(allCustomers ? 'inbox.emptyHint' : 'inbox.emptyHintLimited')}</p>
         </Card>
       ) : (
