@@ -5,7 +5,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { timeLimitWords } from './inboxLimitWords'
+import { inboxLimitLines, timeLimitWords } from './inboxLimitWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -27,5 +27,22 @@ describe('where a message stands', () => {
     const standing = { due_at: '2026-03-02T10:00:00Z', state, seconds_left }
     expect(timeLimitWords(standing, english.t)).toBe(inEnglish)
     expect(timeLimitWords(standing, inItalian.t)).toBe(translated)
+  })
+})
+
+describe('how many messages of the inbox are past the limit or near it', () => {
+  it.each<[string, number, number, [string, string, string][]]>([
+    ['nothing with none of them', 0, 0, []],
+    ['one near', 1, 0, [['near', '1 near the limit', '1 vicino al limite']]],
+    ['some near', 3, 0, [['near', '3 near the limit', '3 vicini al limite']]],
+    ['one past', 0, 1, [['past', '1 past the limit', '1 oltre il limite']]],
+    ['those past before those near', 1, 2, [
+      ['past', '2 past the limit', '2 oltre il limite'],
+      ['near', '1 near the limit', '1 vicino al limite'],
+    ]],
+  ])('%s', (_, near, past, expected) => {
+    const lines = (t: typeof english.t) => inboxLimitLines({ waiting: 7, near, past }, t)
+    expect(lines(english.t)).toEqual(expected.map(([standing, words]) => ({ standing, words })))
+    expect(lines(inItalian.t)).toEqual(expected.map(([standing, , words]) => ({ standing, words })))
   })
 })

@@ -61,6 +61,19 @@ export function scrollToShow(
 }
 
 /**
+ * At which end of the box a part of its content is out of view, less than `room` px clear of that
+ * end; empty while it shows.
+ */
+export function outOfViewAt(
+  box: { scrolled: number; shown: number },
+  part: { start: number; size: number },
+  room: number,
+): '' | 'start' | 'end' {
+  if (part.start - box.scrolled < room) return 'start'
+  return box.scrolled + box.shown - (part.start + part.size) < room ? 'end' : ''
+}
+
+/**
  * At which ends a box that shows `shown` px from `scrolled` of content `whole` px long has more out
  * of view: `start`, `end`, both or neither, as the words of the bar's `data-more`. A pixel is not
  * more: a zoomed window leaves the box a fraction short of its end.

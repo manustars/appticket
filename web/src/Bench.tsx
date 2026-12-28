@@ -2,7 +2,7 @@
 // it, so that an agent answers one ticket after another without leaving the page (.bench in
 // index.css).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { countMyOpenTickets, Refused, type TicketState, type TicketSummary } from './api/client'
+import { countMyOpenTickets, Refused, type InboxCount, type TicketState, type TicketSummary } from './api/client'
 import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
@@ -13,6 +13,7 @@ import {
 import { rowDeadline } from './deadlineWords'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
+import { inboxLimitLines } from './inboxLimitWords'
 import { useNarrow } from './narrow'
 import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
@@ -21,7 +22,7 @@ import { PriorityTag } from './PriorityTag'
 import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
-import { StandingTag } from './StandingTag'
+import { StandingIcon, StandingTag } from './StandingTag'
 import { Tag } from './Tag'
 import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
@@ -45,7 +46,7 @@ interface Props {
   /** The address of the list with these filters: the way back from the ticket in a narrow window. */
   listHref: string
   /** How many messages wait in the inbox, as the bar says it; null while not known. */
-  inbox: number | null
+  inbox: InboxCount | null
   /** What the panel of a new ticket starts from, on its address; null while it is closed. */
   newTicket: { asset: string; customer: string } | null
   onNewTicket: () => void
@@ -292,14 +293,16 @@ const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.ever
  * The top of the queue: the line that greets the agent and says how many Open tickets are assigned
  * to them, the box that counts them and, for who sorts the inbox, the one that counts the messages
  * waiting there and leads to it. A count is null while it is not known: the agent's own also
- * after a failure to read it again, where the inbox's keeps its last number, as the bar's does.
+ * after a failure to read it again, where the inbox's keeps its last number, as the bar's does. The
+ * inbox's box says in words how many messages are past the inbox time limit or near it.
  */
-function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }) {
+function BenchTop({ mine, inbox }: { mine: number | null; inbox: InboxCount | null }) {
   const { t, formatNumber } = useI18n()
   const { agent, can } = useSession()
   const box = (count: number | null) => ({
     value: count === null ? '…' : formatNumber(count), tone: 'warn' as const, empty: !count,
   })
+  const limitLines = inbox ? inboxLimitLines(inbox, t) : []
   return (
     <>
       <p className="bench-hello">
@@ -309,7 +312,13 @@ function BenchTop({ mine, inbox }: { mine: number | null; inbox: number | null }
       </p>
       <div className="count-boxes">
         <CountBox label={t('bench.box.mine')} {...box(mine)} />
-        {can('inbox.triage') && <CountBox label={t('bench.box.inbox')} {...box(inbox)} href={inboxHref} />}
+        {can('inbox.triage') && (
+          <CountBox label={t('bench.box.inbox')} {...box(inbox?.waiting ?? null)} href={inboxHref}
+            tone={limitLines[0]?.standing === 'past' ? 'danger' : 'warn'}
+            line={limitLines.length > 0 && limitLines.map(({ standing, words }) => (
+              <span key={standing} className="standing"><StandingIcon standing={standing} />{words}</span>
+            ))} />
+        )}
       </div>
     </>
   )

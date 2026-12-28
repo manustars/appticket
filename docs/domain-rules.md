@@ -599,6 +599,10 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   threshold as they are then, for the messages already waiting too. In the coverage of a default SLA
   with no hours on any day no limit can be set, and one set before counts nothing, as while the core
   does not know the installation's country or time zone.
+- The inbox's count in the bar of every page, and for who sorts the inbox the box that counts it on
+  the bench, say how many messages are past the limit and how many near it, by the same reading, of
+  the messages the inbox lists to the agent. Past weighs more than near: one message past the limit
+  gives the count its colour.
 - The core keeps when each message left the inbox and how, by hand or by accepting a proposal: a
   ticket opened from it, attached to a ticket, or discarded. With it the core keeps by when the
   message should have been sorted, by the limit, the default SLA and the settings there were then,

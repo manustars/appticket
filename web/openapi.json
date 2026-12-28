@@ -5043,6 +5043,35 @@
         }
       }
     },
+    "/api/inbox/count": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "How many messages the inbox lists to the agent, and how many of them are near or past the inbox\ntime limit, without the messages: every page of the UI asks for it.",
+        "operationId": "count_inbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox/{id}": {
       "get": {
         "tags": [
@@ -14378,6 +14407,32 @@
               "null"
             ],
             "description": "Why the row is left out."
+          }
+        }
+      },
+      "InboxCount": {
+        "type": "object",
+        "description": "How many messages wait in the inbox, and how many of them are near the inbox time limit or past\nit as they are counted.",
+        "required": [
+          "waiting",
+          "near",
+          "past"
+        ],
+        "properties": {
+          "near": {
+            "type": "integer",
+            "description": "How many of them are near the limit; none while no limit is set, or it cannot be counted.",
+            "minimum": 0
+          },
+          "past": {
+            "type": "integer",
+            "description": "How many of them are past the limit; none while no limit is set, or it cannot be counted.",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "As many as the inbox lists to the agent.",
+            "minimum": 0
           }
         }
       },

@@ -1,16 +1,18 @@
 // The bar at the top of every page of the agents' UI (.bar in index.css): the wordmark, the
 // sections with their counts, the field that finds things and runs commands, the theme switch and
 // the agent's own menu.
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { countAssetProblems } from './api/client'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { countAssetProblems, type InboxCount } from './api/client'
 import { Avatar } from './Avatar'
 import { Find, type FindOpen } from './Find'
 import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
+import { inboxLimitLines } from './inboxLimitWords'
 import { accountHref } from './route'
-import { allowedSections, moreToShow, scrollToShow, type Section } from './sections'
+import { allowedSections, moreToShow, outOfViewAt, scrollToShow, type Section } from './sections'
 import { roleLabel, useSession } from './session'
+import { StandingIcon } from './StandingTag'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useLoad } from './useAction'
 import { useMenu } from './useMenu'
@@ -26,7 +28,7 @@ interface Props {
   /** How many tickets that list has; null while not known. */
   tickets: number | null
   /** How many messages wait in the inbox; null while not known. */
-  inbox: number | null
+  inbox: InboxCount | null
   /** Whether the panel that finds things, or the list of the shortcuts, is open. */
   find: FindOpen
   onFind: Dispatch<SetStateAction<FindOpen>>
@@ -42,29 +44,39 @@ interface Props {
 
 export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, onFind, onAction, onOpen, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
+  const stands = inbox ? inboxLimitLines(inbox, t)[0]?.standing : undefined
   const sections = allowedSections(useSession(), listHref)
   const current = (s: Section) => (section === s ? 'page' : undefined)
   // The count of the tickets is of the list as filtered, as the list itself shows it.
-  const counts: Partial<Record<Section, number | null>> = { tickets, inbox }
-  const { box, more } = useSectionsInView(section, sections.length)
+  const counts: Partial<Record<Section, ReactNode>> = {
+    tickets: tickets !== null && <span className="section-count">{formatNumber(tickets)}</span>,
+    inbox: inbox && <WaitingCount inbox={inbox} />,
+  }
+  const { box, more, standingOut } = useSectionsInView(section, sections.length)
 
   return (
     <header className="bar">
       <p className="wordmark">{t('app.title')}</p>
-      {/* The section the keyboard comes to is shown whole: a browser leaves one that is half in view
-          where it is, its focus ring cut. Not one the pointer presses, which would go from under
-          the pointer before its release; the page it opens brings it into view. */}
-      <nav className="sections" aria-label={t('desk.sections')} ref={box} data-more={more}
-        onFocus={(e) => { if (e.target.matches(':focus-visible')) bringIntoView(e.currentTarget, e.target) }}>
-        {sections.map(({ section: s, label, href }) => (s === 'assets' ? (
-          <AssetsSection key={s} label={t(label)} href={href} current={current(s)} onSignedOut={onSignedOut} />
-        ) : (
-          <a key={s} href={href} aria-current={current(s)}>
-            {t(label)}
-            {counts[s] != null && <> <span className="section-count">{formatNumber(counts[s])}</span></>}
-          </a>
-        )))}
-      </nav>
+      <div className="sections-room">
+        {/* The section the keyboard comes to is shown whole: a browser leaves one that is half in view
+            where it is, its focus ring cut. Not one the pointer presses, which would go from under
+            the pointer before its release; the page it opens brings it into view. */}
+        <nav className="sections" aria-label={t('desk.sections')} ref={box} data-more={more}
+          onFocus={(e) => { if (e.target.matches(':focus-visible')) bringIntoView(e.currentTarget, e.target) }}>
+          {sections.map(({ section: s, label, href }) => (s === 'assets' ? (
+            <AssetsSection key={s} label={t(label)} href={href} current={current(s)} onSignedOut={onSignedOut} />
+          ) : (
+            <a key={s} href={href} aria-current={current(s)}>
+              {t(label)}{' '}
+              {counts[s]}
+            </a>
+          )))}
+        </nav>
+        {/* Drawn only: the section it is about is in the bar for a screen reader, in view or not. */}
+        {stands && standingOut && (
+          <span className={`inbox-mark ${stands}`} data-at={standingOut} aria-hidden="true"><StandingIcon standing={stands} /></span>
+        )}
+      </div>
       <Find open={find} setOpen={onFind} sections={sections} onAction={onAction} onOpen={onOpen} onSignedOut={onSignedOut} />
       <ThemeSwitcher />
       <AgentMenu accountCurrent={accountCurrent} onLeave={onLeave} />
@@ -89,6 +101,18 @@ function bringIntoView(sections: HTMLElement, section: Element) {
   )
 }
 
+/** How far from an end of the sections' box an icon has to be to show, in px: clear of what the mark there covers (--gone-start in index.css). */
+const clearOfTheMark = 16
+
+/** At which end of the sections' box the icon beside the inbox's count is out of view, if there is one. */
+function endTheStandingIsPast(sections: HTMLElement) {
+  const icon = sections.querySelector('.section-count.standing svg')
+  if (!icon) return ''
+  const { left, width } = icon.getBoundingClientRect()
+  const start = left - sections.getBoundingClientRect().left + sections.scrollLeft
+  return outOfViewAt({ scrolled: sections.scrollLeft, shown: sections.clientWidth }, { start, size: width }, clearOfTheMark)
+}
+
 /** At which ends of the sections' box sections are out of view. */
 const endsWithMore = (sections: HTMLElement) => moreToShow({
   scrolled: sections.scrollLeft, shown: sections.clientWidth, whole: sections.scrollWidth,
@@ -97,7 +121,8 @@ const endsWithMore = (sections: HTMLElement) => moreToShow({
 /**
  * The sections' box in a window too narrow for all the sections, where it scrolls sideways. Gives
  * the ref of the box and `more`, at which of its ends sections are out of view, for the stylesheet
- * to fade those ends.
+ * to fade those ends, and `standingOut`, the end past which the inbox's icon is, if it has one and it
+ * is out of view, for the bar to show it there.
  *
  * The current section is brought into view when the page changes, also while the focus is on
  * another section: a section pressed keeps the focus, and the browser's back then shows a page of
@@ -108,11 +133,16 @@ const endsWithMore = (sections: HTMLElement) => moreToShow({
 function useSectionsInView(section: Section | null, howMany: number) {
   const box = useRef<HTMLElement>(null)
   const [more, setMore] = useState<ReturnType<typeof moreToShow>>('')
+  const [standingOut, setStandingOut] = useState<ReturnType<typeof outOfViewAt>>('')
+  const measure = useCallback((sections: HTMLElement) => {
+    setMore(endsWithMore(sections))
+    setStandingOut(endTheStandingIsPast(sections))
+  }, [])
 
   useEffect(() => {
     const sections = box.current
     if (!sections) return
-    const measure = () => setMore(endsWithMore(sections))
+    const scrolled = () => measure(sections)
     const wheel = (e: WheelEvent) => {
       // A wheel that already goes sideways, as a touchpad's, scrolls the box by itself.
       if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
@@ -121,13 +151,13 @@ function useSectionsInView(section: Section | null, howMany: number) {
       // At the box's end the wheel scrolls the page, as anywhere else.
       if (sections.scrollLeft !== before) e.preventDefault()
     }
-    sections.addEventListener('scroll', measure, { passive: true })
+    sections.addEventListener('scroll', scrolled, { passive: true })
     sections.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      sections.removeEventListener('scroll', measure)
+      sections.removeEventListener('scroll', scrolled)
       sections.removeEventListener('wheel', wheel)
     }
-  }, [])
+  }, [measure])
 
   // `section`: the page changed, and its section comes into view. `howMany`: Administration came
   // or went, and the observer takes the sections there are now.
@@ -137,16 +167,35 @@ function useSectionsInView(section: Section | null, howMany: number) {
     const current = () => sections.querySelector('[aria-current="page"]')
     const show = (which: Element | null) => {
       if (which) bringIntoView(sections, which)
-      setMore(endsWithMore(sections))
+      measure(sections)
     }
     show(current())
     const sizes = new ResizeObserver(() => show(sections.querySelector(':focus-visible') ?? current()))
     sizes.observe(sections)
     for (const each of sections.children) sizes.observe(each)
     return () => sizes.disconnect()
-  }, [section, howMany])
+  }, [section, howMany, measure])
 
-  return { box, more }
+  return { box, more, standingOut }
+}
+
+/**
+ * How many messages wait in the inbox. When one is near the inbox time limit or past it the number
+ * takes that colour, with an icon beside it, and says how many in words to a screen reader and under
+ * the pointer.
+ */
+function WaitingCount({ inbox }: { inbox: InboxCount }) {
+  const { t, formatNumber } = useI18n()
+  const lines = inboxLimitLines(inbox, t)
+  const count = formatNumber(inbox.waiting)
+  if (lines.length === 0) return <span className="section-count">{count}</span>
+  const [{ standing }] = lines
+  const words = lines.map((line) => line.words).join(', ')
+  return (
+    <span className={`section-count standing ${standing}`} title={words}>
+      <StandingIcon standing={standing} />{count}<span className="visually-hidden">, {words}</span>
+    </span>
+  )
 }
 
 /**

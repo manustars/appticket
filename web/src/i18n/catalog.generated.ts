@@ -1554,6 +1554,8 @@ export interface Messages {
   "inbox.limit.nearUnderMinute": { plural: false; placeholders: never; tags: never }
   "inbox.limit.pastBy": { plural: false; placeholders: "time"; tags: never }
   "inbox.limit.past": { plural: false; placeholders: never; tags: never }
+  "inbox.limit.howManyPast": { plural: true; placeholders: "count"; tags: never }
+  "inbox.limit.howManyNear": { plural: true; placeholders: "count"; tags: never }
   "inbox.limit.each": { plural: false; placeholders: "limit"; tags: never }
   "inbox.limit.byTheClock": { plural: false; placeholders: never; tags: never }
   "inbox.limit.inCoverage": { plural: false; placeholders: "name"; tags: never }

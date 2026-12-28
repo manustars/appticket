@@ -1664,6 +1664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many messages the inbox lists to the agent, and how many of them are near or past the inbox
+         *     time limit, without the messages: every page of the UI asks for it.
+         */
+        get: operations["count_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox/{id}": {
         parameters: {
             query?: never;
@@ -4733,6 +4753,18 @@ export interface components {
             outcome: components["schemas"]["ImportOutcome"];
             /** @description Why the row is left out. */
             reason?: string | null;
+        };
+        /**
+         * @description How many messages wait in the inbox, and how many of them are near the inbox time limit or past
+         *     it as they are counted.
+         */
+        InboxCount: {
+            /** @description How many of them are near the limit; none while no limit is set, or it cannot be counted. */
+            near: number;
+            /** @description How many of them are past the limit; none while no limit is set, or it cannot be counted. */
+            past: number;
+            /** @description As many as the inbox lists to the agent. */
+            waiting: number;
         };
         InboxMessage: {
             answers_closed?: components["schemas"]["FollowedTicket"] | null;
@@ -11532,6 +11564,33 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    count_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

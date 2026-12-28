@@ -74,12 +74,13 @@ export const pairs = [
   // focus ring and the line of its time are in the words' colour too.
   ['toast-text', ['toast-bg', 'toast-hover'], TEXT],
   // The bar at the top, whose fill lets the page show through: the wordmark and a section under the
-  // pointer, the other sections and their counts, and the count of assets with a problem, on that
-  // fill over the darkest and over the lightest a page can hold. (The current section's words are
-  // on its own tint, above.)
+  // pointer, the other sections and their counts, the count of assets with a problem and that
+  // of the inbox with a message near its time limit or past it, on that fill over the darkest and
+  // over the lightest a page can hold. (The current section's words are on its own tint, above.)
   ['text', ['bar-darkest', 'bar-lightest'], TEXT],
   ['muted', ['bar-darkest', 'bar-lightest'], TEXT],
   ['danger', ['bar-darkest', 'bar-lightest'], TEXT],
+  ['warn', ['bar-darkest', 'bar-lightest'], TEXT],
   // Graphics. The border of fields and buttons, on every fill it goes around (the surface for
   // fields, buttons and filter pills, raised for a menu, the warning's tint for the control of a
   // High priority) and on the ground, what is sunk and every soft tint they stand on. It is not

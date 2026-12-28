@@ -1709,6 +1709,14 @@
   "inbox.limit.nearUnderMinute": "Only seconds left",
   "inbox.limit.pastBy": "Past the limit by {time}",
   "inbox.limit.past": "Past the limit",
+  "inbox.limit.howManyPast": {
+    "one": "{count} past the limit",
+    "other": "{count} past the limit"
+  },
+  "inbox.limit.howManyNear": {
+    "one": "{count} near the limit",
+    "other": "{count} near the limit"
+  },
   "inbox.limit.each": "Each message should be sorted within {limit}: open a ticket, attach it to one or discard it.",
   "inbox.limit.byTheClock": "The limit counts by the clock, nights and holidays too, while the help desk has no SLA.",
   "inbox.limit.inCoverage": "The limit counts in the hours of the default SLA, {name}.",

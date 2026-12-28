@@ -320,11 +320,36 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
   overflow-x: auto;
   scrollbar-width: none;
   --fade: 1.25rem;
-  mask-image: linear-gradient(to right, var(--fade-start, black), black var(--fade), black calc(100% - var(--fade)), var(--fade-end, black));
+  mask-image: linear-gradient(to right, var(--fade-start, black) var(--gone-start, 0px), black var(--fade), black calc(100% - var(--fade)), var(--fade-end, black) calc(100% - var(--gone-end, 0px)));
 }
 .sections[data-more~='start'] { --fade-start: transparent; }
 .sections[data-more~='end'] { --fade-end: transparent; }
 .sections:has(:focus-visible) { mask-image: none; }
+/* Around the box of the sections. Where the inbox's icon, of a message near its time limit or past
+   it, is out of view, one like it stands at the end it is past, partly in the gap beside the box, so
+   that it is seen from any page; what it covers of the sections is gone, not faded. Not while the
+   keyboard is on a section, whose focus ring stays whole. */
+.sections-room { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.inbox-mark {
+  position: absolute;
+  inset-block: 0;
+  margin-block: auto;
+  display: grid;
+  place-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.inbox-mark[data-at='start'] { left: -0.3rem; }
+.inbox-mark[data-at='end'] { right: -0.3rem; }
+.sections-room:has(> .inbox-mark[data-at='start']) { --gone-start: 0.95rem; }
+.sections-room:has(> .inbox-mark[data-at='end']) { --gone-end: 0.95rem; }
+.inbox-mark.near { background: var(--warn-bg); color: var(--warn); }
+.inbox-mark.past { background: var(--danger-bg); color: var(--danger); }
+.sections:has(:focus-visible) + .inbox-mark { display: none; }
+/* The icon itself, half covered, would show beside the mark. */
+.sections:not(:has(:focus-visible)):has(+ .inbox-mark) .section-count.standing svg { visibility: hidden; }
 .sections a {
   flex: none;
   display: flex;
@@ -341,11 +366,16 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 /* The current section is a pill in the accent's soft tint, its words and its count in the accent
    and bolder, so that it reads as current without its colour. */
 .sections a[aria-current='page'] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
-.section-count { color: var(--muted); font-size: 0.8667rem; font-weight: 400; }
-.sections a[aria-current='page'] .section-count:not(.problems) { color: inherit; font-weight: inherit; }
+/* Its words for a screen reader alone (.visually-hidden) are placed in it, not on the page. */
+.section-count { position: relative; color: var(--muted); font-size: 0.8667rem; font-weight: 400; }
+.sections a[aria-current='page'] .section-count:not(.problems, .near, .past) { color: inherit; font-weight: inherit; }
 /* The number of assets with a problem beside Assets: in the danger colour, and in words, so that
    the colour is never all that says it. */
 .section-count.problems { color: var(--danger); font-weight: 600; }
+/* The messages in the inbox while one is near the inbox time limit, or past it: an icon stands
+   beside the number, and says it without the colour. */
+.section-count.near { color: var(--warn); font-weight: 600; }
+.section-count.past { color: var(--danger); font-weight: 600; }
 /* Forced colours drop the fill: the current section takes the system's selected colours instead,
    its count with it. */
 @media (forced-colors: active) {
@@ -1799,6 +1829,8 @@ input[type='file']::file-selector-button { margin-right: 0.75rem; padding: 0.3re
 .count-label { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
 .count-value { font-size: 1.9333rem; font-weight: 800; line-height: 1.15; }
 .count-line { color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
+/* One under the other where a line says how many are past a time and how many near it. */
+.count-line > .standing { display: block; }
 .count-box.warn { border-color: var(--warn-line); background: var(--warn-bg); }
 .count-box.warn .count-value { color: var(--warn); }
 .count-box.danger { border-color: var(--danger-line); background: var(--danger-bg); }

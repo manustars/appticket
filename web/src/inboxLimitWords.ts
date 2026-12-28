@@ -1,5 +1,5 @@
-// Where a message waiting in the inbox stands by the inbox time limit, in words for agents.
-import type { InboxMessageTimeLimit } from './api/client'
+// Where the messages waiting in the inbox stand by the inbox time limit, in words for agents.
+import type { InboxCount, InboxMessageTimeLimit } from './api/client'
 import type { I18n } from './i18n/translate'
 import { hoursAndMinutes } from './queue'
 
@@ -19,4 +19,17 @@ export function timeLimitWords({ state, seconds_left: left }: InboxMessageTimeLi
     return underMinute ? t('inbox.limit.nearUnderMinute') : t('inbox.limit.near', { time: hoursAndMinutes(ms, t) })
   }
   return underMinute ? t('inbox.limit.leftUnderMinute') : t('inbox.limit.left', { time: hoursAndMinutes(ms, t) })
+}
+
+/**
+ * How many messages of the inbox are past the limit, and how many near it: a line for each that has
+ * any, those past the limit first, whose standing is so the one to show where there is room for one.
+ */
+export function inboxLimitLines(
+  { near, past }: InboxCount, t: I18n['t'],
+): { standing: 'near' | 'past'; words: string }[] {
+  const lines = []
+  if (past > 0) lines.push({ standing: 'past' as const, words: t('inbox.limit.howManyPast', { count: past }) })
+  if (near > 0) lines.push({ standing: 'near' as const, words: t('inbox.limit.howManyNear', { count: near }) })
+  return lines
 }
