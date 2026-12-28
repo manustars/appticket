@@ -17,7 +17,7 @@ use crate::catalog;
 use crate::requesters::SiteRef;
 use crate::roles::Permission;
 use crate::slas::{self, TicketSla};
-use crate::ticket_deadlines::{self, TicketDeadline};
+use crate::ticket_deadlines::{self, Risk, TicketDeadline};
 use crate::ticket_history::{self, TicketChange};
 use crate::tickets::{
     self, AgentTicket, Moved, Priority, RequesterMove, TicketOrigin, TicketState,
@@ -29,6 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_tickets, open_ticket))
         .routes(routes!(my_open_count))
+        .routes(routes!(at_risk_count))
         .routes(routes!(get_ticket))
         .routes(routes!(get_history))
         .routes(routes!(add_note))
@@ -141,6 +142,11 @@ pub struct TicketFilter {
     /// Text found in the title, any of the requester's addresses or the customer's name; `#12` or
     /// `12` also finds ticket 12.
     q: Option<String>,
+    /// `true` for only the tickets at risk now: open or waiting, with a deadline that is at risk, or
+    /// missed and not ended yet. `at-risk-count` says how many they are.
+    // A string parsed by the handler, so that a bad value is refused with a Problem body.
+    #[param(value_type = Option<bool>)]
+    at_risk: Option<String>,
     /// `updated`, the last changed first, which is the order when none is asked for; or `bench`,
     /// whose turn it is: open tickets by the longest wait, then waiting ones by the longest wait,
     /// then resolved ones by the latest, then closed ones by the latest, each by `turn_since`.
@@ -179,6 +185,17 @@ pub const NEXT_CURSOR_HEADER: &str = "hd-next-cursor";
 
 /// The most tickets a page of the list holds, and how many it holds when no size is asked for.
 const PAGE_LIMIT: u16 = 200;
+
+/// Whether the `at_risk` parameter asks for the tickets at risk alone.
+fn only_at_risk(filter: Option<&str>) -> Result<bool, ApiError> {
+    match filter.map(str::trim) {
+        None | Some("" | "false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(ApiError::BadRequest(
+            "the filter at_risk must be true or false".into(),
+        )),
+    }
+}
 
 /// The size of a page the `limit` parameter asks for.
 fn page_limit(limit: Option<&str>) -> Result<u16, ApiError> {
@@ -397,7 +414,7 @@ macro_rules! bench_place {
     };
 }
 
-/// The query of the ticket list: `$1` to `$11` are the filters and the customer access, `$12` the
+/// The query of the ticket list: `$1` to `$12` are the filters and the customer access, `$13` the
 /// most rows to read; `$after`, empty for the first page, is ` AND ` what holds for the tickets
 /// after the place a later page starts at, in the order `$order`. The first page and the later
 /// ones are queries of their own, so that the database starts a later page at its place in the
@@ -433,16 +450,17 @@ macro_rules! list_query {
                     OR EXISTS (SELECT 1 FROM ticket_assets ta WHERE ta.ticket_id = t.id AND ta.asset_id = $10))
                AND ",
             topics::topic_or_under!("t.topic_id", "$11"),
+            " AND ($12::uuid[] IS NULL OR t.id = ANY($12))",
             $after,
             " ORDER BY ",
             $order,
-            " LIMIT $12"
+            " LIMIT $13"
         )
     };
 }
 
 /// The list's own order, the last changed first, and what comes after the place of a ticket last
-/// changed at `$13`, with the number `$14`.
+/// changed at `$14`, with the number `$15`.
 macro_rules! updated_order {
     () => {
         "t.updated_at DESC, t.number DESC"
@@ -450,12 +468,12 @@ macro_rules! updated_order {
 }
 const UPDATED_FIRST_PAGE: &str = list_query!("", updated_order!());
 const UPDATED_NEXT_PAGE: &str = list_query!(
-    " AND (t.updated_at, t.number) < ($13::timestamptz, $14::bigint)",
+    " AND (t.updated_at, t.number) < ($14::timestamptz, $15::bigint)",
     updated_order!()
 );
 
-/// The order of the bench, and what comes after the place of a ticket of the group `$15` whose
-/// turn it is since `$13`, with the number `$14`.
+/// The order of the bench, and what comes after the place of a ticket of the group `$16` whose
+/// turn it is since `$14`, with the number `$15`.
 macro_rules! bench_order {
     () => {
         concat!(bench_place!("t.state", "t.turn_since"), ", t.number")
@@ -467,8 +485,8 @@ const BENCH_NEXT_PAGE: &str = list_query!(
         " AND (",
         bench_order!(),
         ") > (",
-        bench_place!("$15::text", "$13::timestamptz"),
-        ", $14::bigint)"
+        bench_place!("$16::text", "$14::timestamptz"),
+        ", $15::bigint)"
     ),
     bench_order!()
 );
@@ -489,12 +507,13 @@ const BENCH_NEXT_PAGE: &str = list_query!(
 /// further on, and need not be last nor come again. Attached to a waiting or resolved ticket,
 /// the message reopens it, which counts from now as any return to Open.
 ///
-/// A ticket that joins what is being read with its turn as it was (for instance one assigned to
-/// the agent, moved to the customer, of a customer added to the agent's customer access, given
-/// the topic, the site or the asset asked for) can be behind the place already read, and so can one whose change is
-/// saved only after the page was read: it is there when the tickets are read again from the
-/// first page. Among the resolved and the closed ones a ticket resolved or closed meanwhile is
-/// first, on the first page when that is read again.
+/// A ticket that joins what is being read with its turn as it was (for instance one assigned
+/// to the agent, moved to the customer, of a customer added to the agent's customer access,
+/// given the topic, the site or the asset asked for, or at risk since a moment ago) can be
+/// behind the place already read, and so can one whose change is saved only after the page was
+/// read: it is there when the tickets are read again from the first page. Among the resolved
+/// and the closed ones a ticket resolved or closed meanwhile is first, on the first page when
+/// that is read again.
 ///
 /// A row says whether one of its ticket's assets has a problem by the asset states of the list of
 /// assets: the add-ons of the page's assets are read as that list reads them, each at most once
@@ -540,6 +559,20 @@ async fn list_tickets(
     let order = ListOrder::asked(filter.order.as_deref())?;
     let limit = page_limit(filter.limit.as_deref())?;
     let after = Place::asked(filter.cursor.as_deref(), order)?;
+    let now = state.clock.now();
+    let at_risk: Option<Vec<Uuid>> = if !only_at_risk(filter.at_risk.as_deref())? {
+        None
+    } else if states.as_ref().is_some_and(|states| {
+        !(states.contains(&TicketState::Open) || states.contains(&TicketState::Waiting))
+    }) {
+        // No ticket of these states is: the bench asks each state by itself, again and again.
+        Some(Vec::new())
+    } else {
+        // Which they are takes the coverage of each SLA, which the database does not count by, so
+        // they are found first and the pages are read among them.
+        let at_risk = ticket_deadlines::at_risk_within(&state.db, &agent.customer_access, now);
+        Some(at_risk.await?.into_keys().collect())
+    };
 
     let query = sqlx::query_as(match (order, &after) {
         (ListOrder::Updated, None) => UPDATED_FIRST_PAGE,
@@ -558,6 +591,7 @@ async fn list_tickets(
     .bind(agent.customer_access.narrowing())
     .bind(asset)
     .bind(topic)
+    .bind(at_risk)
     // One more than the page holds, to know whether another page follows.
     .bind(i64::from(limit) + 1);
     let query = match after {
@@ -585,7 +619,7 @@ async fn list_tickets(
     let ids: Vec<Uuid> = tickets.iter().map(|t| t.id).collect();
     let mut sites = tickets::sites(&state.db, &ids).await?;
     let mut slas = slas::of_tickets(&state.db, &ids).await?;
-    let mut deadlines = ticket_deadlines::of_tickets(&state.db, &ids, state.clock.now()).await?;
+    let mut deadlines = ticket_deadlines::of_tickets(&state.db, &ids, now).await?;
     let topics = topics::by_id(&state.db).await?;
     let with_problem = asset_states::tickets_with_a_problem(
         &state.db,
@@ -630,6 +664,39 @@ async fn my_open_count(
     .fetch_one(&state.db)
     .await?;
     Ok(Json(MyOpenCount { open }))
+}
+
+/// How many tickets are at risk now.
+#[derive(Serialize, ToSchema)]
+struct AtRiskCount {
+    /// The tickets open or waiting with a deadline at risk, or missed and not ended yet. Null while
+    /// the help desk has no SLA, when no ticket can have a deadline.
+    tickets: Option<usize>,
+    /// How many of them have a deadline missed and not ended yet.
+    missed: usize,
+}
+
+/// The number of tickets at risk now within the agent's customer access, whoever they are assigned
+/// to: those the ticket list gives for `at_risk=true`, all of them, where the list ends each page at
+/// 200, and with no add-on to wait for.
+#[utoipa::path(get, path = "/api/tickets/at-risk-count", tag = "tickets",
+    responses((status = OK, body = AtRiskCount), (status = UNAUTHORIZED, body = Problem)))]
+async fn at_risk_count(
+    State(AppState { db, clock, .. }): State<AppState>,
+    agent: SignedIn,
+) -> Result<Json<AtRiskCount>, ApiError> {
+    if !slas::any(&db).await? {
+        return Ok(Json(AtRiskCount {
+            tickets: None,
+            missed: 0,
+        }));
+    }
+    let at_risk =
+        ticket_deadlines::at_risk_within(&db, &agent.customer_access, clock.now()).await?;
+    Ok(Json(AtRiskCount {
+        tickets: Some(at_risk.len()),
+        missed: at_risk.values().filter(|r| **r == Risk::Missed).count(),
+    }))
 }
 
 /// A ticket with its messages and notes. Its parent, children and announcements leave out the

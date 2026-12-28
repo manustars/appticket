@@ -44,6 +44,7 @@ export type ImportKind = Schemas['ImportKind']
 export type ImportReport = Schemas['ImportReport']
 export type ImportRow = Schemas['ImportRow']
 export type InboxMessage = Schemas['InboxMessage']
+export type AtRiskCount = Schemas['AtRiskCount']
 export type InboxCount = Schemas['InboxCount']
 export type WholeInboxMessage = Schemas['WholeInboxMessage']
 export type MailState = Schemas['MailState']
@@ -306,6 +307,8 @@ export type TicketQuery = {
   q?: string
   /** The most rows, 1 to 200; 200 without it. */
   limit?: string
+  /** Only the tickets at risk now. */
+  at_risk?: 'true'
 }
 
 export function listTickets(query: TicketQuery = {}, ownRefresh: OwnRefresh = false): Promise<TicketSummary[]> {
@@ -344,6 +347,11 @@ export async function listBenchPage(
 /** How many Open tickets are assigned to the signed-in agent: all of them, however many. */
 export async function countMyOpenTickets(ownRefresh: OwnRefresh = false): Promise<number> {
   return (await json<Schemas['MyOpenCount']>('GET', '/api/tickets/my-open-count', undefined, { ownRefresh })).open
+}
+
+/** How many tickets are at risk now, whoever they are assigned to: those the list gives for `at_risk`. */
+export function countTicketsAtRisk(ownRefresh: OwnRefresh = false): Promise<AtRiskCount> {
+  return json('GET', '/api/tickets/at-risk-count', undefined, { ownRefresh })
 }
 
 /** `path` with the parts of `query` that are set as its query string, if any. */

@@ -305,6 +305,17 @@
   },
   "bench.noneOpen": "Non hai ticket aperti.",
   "bench.box.mine": "I tuoi ticket aperti",
+  "bench.box.atRisk": "Ticket a rischio",
+  "bench.box.atRisk.past": {
+    "one": "{count} in ritardo",
+    "many": "{count} in ritardo",
+    "other": "{count} in ritardo"
+  },
+  "bench.box.atRisk.near": {
+    "one": "{count} vicino alla scadenza",
+    "many": "{count} vicini alla scadenza",
+    "other": "{count} vicini alla scadenza"
+  },
   "bench.box.inbox": "Nella posta in arrivo",
   "bench.shown": {
     "one": "{count} ticket nella coda",
@@ -410,6 +421,9 @@
   "filters.state": "Stato",
   "filters.notClosed": "Non chiusi",
   "filters.allStates": "Tutti",
+  "filters.deadline": "Scadenza",
+  "filters.deadline.any": "Qualsiasi",
+  "filters.deadline.atRisk": "A rischio o mancata",
   "filters.assignee": "Assegnatario",
   "filters.anyone": "Chiunque",
   "filters.customer": "Cliente",

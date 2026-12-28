@@ -588,6 +588,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
 - A deadline missed, or at risk, is shown to agents and counted. It changes nothing by itself:
   not the ticket's state, priority or assignee. No notification is sent and no event goes to
   add-ons for now. Requesters never see a deadline, in the portal or in a message.
+- The bench counts the tickets at risk now in a box, and the ticket list can be narrowed to them.
+  They are the ones the statistics count: open or waiting, with any deadline, not only the nearest,
+  that is at risk, or missed and not ended yet. They are all those within the agent's customer
+  access, whoever they are assigned to, so the box shows the queue of exactly the tickets it counts,
+  in place of the filters in force before. It says how many have a deadline missed and how many are
+  only near one. While no SLA exists there is no box, and the list narrowed to them is empty.
 - The inbox has a time limit of its own, one for the installation and part of no SLA: the time
   within which a message that waits there should be sorted, counted from when it arrived, in the
   coverage of the default SLA, and in clock hours while no SLA exists. It is set where the mail

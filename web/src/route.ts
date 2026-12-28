@@ -24,11 +24,13 @@ export interface TicketFilters {
   asset: string
   /** '' for every topic, else a topic's id: the tickets that have it or a topic under it. */
   topic: string
+  /** Only the tickets at risk now, those with a deadline missed and not ended yet included. */
+  atRisk: boolean
   q: string
 }
 
 export const defaultFilters: TicketFilters = {
-  states: notClosed, assignee: '', customer: '', site: '', asset: '', topic: '', q: '',
+  states: notClosed, assignee: '', customer: '', site: '', asset: '', topic: '', atRisk: false, q: '',
 }
 
 /** What the asset list is narrowed to, as the agent picked it; '' does not narrow. */
@@ -153,6 +155,7 @@ export function ticketsHref(filters: TicketFilters = defaultFilters): string {
   if (filters.site) parts.push(`site=${encodeURIComponent(filters.site)}`)
   if (filters.asset) parts.push(`asset=${encodeURIComponent(filters.asset)}`)
   if (filters.topic) parts.push(`topic=${encodeURIComponent(filters.topic)}`)
+  if (filters.atRisk) parts.push('at_risk=true')
   if (filters.q) parts.push(`q=${encodeURIComponent(filters.q)}`)
   return parts.length ? `#/tickets?${parts.join('&')}` : '#/tickets'
 }
@@ -166,6 +169,7 @@ export function ticketQuery(filters: TicketFilters): TicketQuery {
     site: filters.site || undefined,
     asset: filters.asset || undefined,
     topic: filters.topic || undefined,
+    at_risk: filters.atRisk ? 'true' : undefined,
     q: filters.q || undefined,
   }
 }
@@ -279,6 +283,7 @@ function parseFilters(search: string): TicketFilters {
     site: params.get('site')?.trim() ?? '',
     asset: params.get('asset')?.trim() ?? '',
     topic: params.get('topic')?.trim() ?? '',
+    atRisk: params.get('at_risk')?.trim() === 'true',
     q: params.get('q')?.trim() ?? '',
   }
 }

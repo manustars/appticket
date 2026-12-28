@@ -2040,8 +2040,9 @@ button.compact-select.reason::after { content: ''; flex: none; width: 5px; heigh
 .bench-queue .cross-pills { font-size: 0.8667rem; }
 /* The top of the queue: the line that greets the agent, and the boxes under it. */
 .bench-hello { margin: 0; padding-inline: 0.2rem; color: var(--muted); font-size: 0.8667rem; overflow-wrap: anywhere; }
-.bench-queue .count-boxes { gap: 0.5rem; }
-.bench-queue .count-box { padding: 0.6rem 0.8rem; }
+/* The three boxes side by side also in the narrowest queue. */
+.bench-queue .count-boxes { grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 0.5rem; }
+.bench-queue .count-box { padding: 0.6rem 0.7rem; }
 .bench-more[aria-disabled='true'] { cursor: default; }
 .bench-group h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 0 0 0.3rem; padding-inline: 0.2rem; font-size: 0.8667rem; font-weight: 700; }
 .bench-group h2 .count { color: var(--muted); font-weight: 600; }

@@ -902,6 +902,13 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// Whether the help desk has any SLA. Once it has one it always does: an SLA is never deleted, and the
+/// default is never retired.
+pub(crate) async fn any(db: impl PgExecutor<'_>) -> Result<bool> {
+    let any = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM slas)");
+    Ok(any.fetch_one(db).await?)
+}
+
 /// Refuses a name that an SLA that is not retired has, other than `except`, ignoring case.
 async fn name_is_free(tx: &mut PgConnection, name: &str, except: Option<Uuid>) -> Result<()> {
     let taken: bool = sqlx::query_scalar(

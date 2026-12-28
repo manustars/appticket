@@ -21,6 +21,7 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::customer_access::CustomerAccess;
 use crate::error::Result;
 use crate::slas::{Amount, Content};
 use crate::tickets::{Priority, TicketOrigin, TicketState, is_a_reply};
@@ -594,6 +595,69 @@ pub async fn of_tickets(
             });
     }
     Ok(deadlines)
+}
+
+/// The SQL condition that the ticket `t` can be at risk now, as [`at_risk_now`] tells: it is open or
+/// waiting, with a deadline that has not ended and is not stopped. Expands to a literal, to put into
+/// `concat!`.
+macro_rules! can_be_at_risk {
+    () => {
+        "t.state IN ('open', 'waiting')
+         AND EXISTS (SELECT 1 FROM ticket_deadlines d
+                     WHERE d.ticket_id = t.id AND d.ended_at IS NULL AND d.due_at IS NOT NULL)"
+    };
+}
+pub(crate) use can_be_at_risk;
+
+/// Why a ticket is among those at risk now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Risk {
+    /// A deadline of it is at risk, and none that has not ended is missed.
+    AtRisk,
+    /// It has a deadline missed and not ended yet.
+    Missed,
+}
+
+/// Those of `tickets` that are at risk at `now`, and why: the one reading of it for the statistics,
+/// the ticket list and its count. All of `tickets` meet `can_be_at_risk!`.
+pub(crate) async fn at_risk_now(
+    db: &PgPool,
+    tickets: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<HashMap<Uuid, Risk>> {
+    let risk = |of_ticket: &[TicketDeadline]| {
+        // A missed one that ended is no risk any more: of those not ended, the one missed is the
+        // nearest.
+        let missed = |d: &TicketDeadline| d.state == State::Missed && d.nearest;
+        if of_ticket.iter().any(missed) {
+            Some(Risk::Missed)
+        } else {
+            let at_risk = of_ticket.iter().any(|d| d.state == State::AtRisk);
+            at_risk.then_some(Risk::AtRisk)
+        }
+    };
+    let deadlines = of_tickets(db, tickets, now).await?;
+    Ok(deadlines
+        .into_iter()
+        .filter_map(|(ticket, deadlines)| Some((ticket, risk(&deadlines)?)))
+        .collect())
+}
+
+/// The tickets within `access` that are at risk at `now`, and why.
+pub(crate) async fn at_risk_within(
+    db: &PgPool,
+    access: &CustomerAccess,
+    now: OffsetDateTime,
+) -> Result<HashMap<Uuid, Risk>> {
+    let tickets: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT t.id FROM tickets t
+         WHERE ($1::uuid[] IS NULL OR t.customer_id = ANY($1)) AND ",
+        can_be_at_risk!()
+    ))
+    .bind(access.narrowing())
+    .fetch_all(db)
+    .await?;
+    at_risk_now(db, &tickets, now).await
 }
 
 /// Whether the working time left is less than `below_percent` hundredths of the working time given.

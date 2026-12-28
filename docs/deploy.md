@@ -279,6 +279,10 @@ Agents see a ticket's nearest deadline on the bench: on its row, by when, how mu
 at risk, or by how much it was missed; and on the open ticket in a sentence, with the SLA's name and
 the time it gives the ticket's priority, or that the solution time is stopped and why. How late a
 deadline is reads by the clock on the bench, and in the hours of the SLA in the statistics.
+From the first SLA on, a box above the queue counts the tickets at risk, or with a deadline missed and
+not ended yet, among those of the customers the agent has access to, and narrows the queue to them;
+in the API, `at_risk=true` narrows the ticket list likewise and `GET /api/tickets/at-risk-count` counts
+them.
 The API gives agents a ticket's SLA and every deadline, on the ticket and in the ticket list, with
 where each stands, how much of its time is left and which is the nearest; it gives requesters and
 add-ons neither the SLA nor the deadlines.

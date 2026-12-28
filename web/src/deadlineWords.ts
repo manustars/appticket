@@ -1,6 +1,7 @@
 // The deadlines of tickets in words for agents: when one is due, and by how much one was late; and the
-// nearest one of a ticket, on its row of the bench and in the sentence of the open ticket.
-import type { StatisticsMissedDeadline, TicketDeadline, TicketDetail } from './api/client'
+// nearest one of a ticket, on its row of the bench and in the sentence of the open ticket; and how many
+// tickets have missed a deadline or are near one.
+import type { AtRiskCount, StatisticsMissedDeadline, TicketDeadline, TicketDetail } from './api/client'
 import { dayOf, shortTime, timeOfDay } from './dates'
 import { hoursWords } from './durationWords'
 import { formattingLocale } from './i18n/locale'
@@ -196,4 +197,18 @@ export function ticketDeadline(
     return { standing: standings[last.state], words: t(last.state === 'met' ? 'deadline.solutionMet' : 'deadline.solutionMissed'), sla: null }
   }
   return { standing: null, words: t('deadline.none'), sla: slaGives() }
+}
+
+/**
+ * How many of the tickets at risk now have missed a deadline that has not ended, then how many are only
+ * near one: a line for each that has any.
+ */
+export function atRiskLines(
+  { tickets, missed }: AtRiskCount, t: I18n['t'],
+): { standing: 'near' | 'past'; words: string }[] {
+  const near = (tickets ?? 0) - missed
+  const lines = []
+  if (missed > 0) lines.push({ standing: 'past' as const, words: t('bench.box.atRisk.past', { count: missed }) })
+  if (near > 0) lines.push({ standing: 'near' as const, words: t('bench.box.atRisk.near', { count: near }) })
+  return lines
 }

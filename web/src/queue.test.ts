@@ -467,6 +467,7 @@ describe("the filter bar's filters", () => {
     expect(named('state=all')).toEqual(['states'])
     expect(named('state=all&customer=c1&site=s1&q=printer&assignee=none')).toEqual(['states', 'customer', 'site', 'q'])
     expect(named('assignee=a1&topic=t1&asset=x1')).toEqual(['assignee', 'asset', 'topic'])
+    expect(named('at_risk=true&assignee=a1&state=all')).toEqual(['states', 'atRisk', 'assignee'])
   })
 
   it('are removed alone, the others and the switch staying as they are', () => {
@@ -474,6 +475,7 @@ describe("the filter bar's filters", () => {
     expect(without(asked, 'states')).toBe('#/tickets?assignee=me&customer=c1&q=printer')
     expect(without(asked, 'q')).toBe('#/tickets?state=all&assignee=me&customer=c1')
     expect(without('asset=x1', 'asset')).toBe('#/tickets')
+    expect(without('at_risk=true&assignee=me', 'atRisk')).toBe('#/tickets?assignee=me')
     expect(without('assignee=a1&topic=t1', 'assignee')).toBe('#/tickets?topic=t1')
   })
 
@@ -484,7 +486,7 @@ describe("the filter bar's filters", () => {
 
   it('go without moving the switch, and with the agent an address asked for', () => {
     expect(withoutBarFilters(parseFilters('state=all&customer=c1&assignee=none'))).toEqual({ ...none, assignee: 'none' })
-    expect(withoutBarFilters(parseFilters('assignee=a1&q=printer'))).toEqual(none)
+    expect(withoutBarFilters(parseFilters('assignee=a1&q=printer&at_risk=true'))).toEqual(none)
   })
 })
 
@@ -508,6 +510,15 @@ describe('what an empty queue says', () => {
       'No tickets to work on. New ones show here as they arrive; for past ones, pick All as the state in Filters.',
       'Nessun ticket da seguire. I nuovi compaiono qui quando arrivano; per quelli passati scegli Tutti come stato in Filtri.',
     ])
+  })
+
+  it('does not send to the closed tickets from those at risk, which none of them is', () => {
+    expect(says('at_risk=true')).toEqual([
+      'No tickets match these filters. Remove one to see more.',
+      'Nessun ticket corrisponde a questi filtri. Togline uno per vederne altri.',
+    ])
+    expect(says('at_risk=true&assignee=me')[0])
+      .toBe("None of your tickets match these filters. Remove one, or look under Everyone's.")
   })
 
   it('is not to remove a filter when the closed tickets are asked for too, and nothing else', () => {
@@ -686,7 +697,7 @@ describe('what a group without a ticket says, beside one that has some', () => {
     expect(says('assignee=none', 'waiting')).toBe('None unassigned.')
   })
 
-  it.each(['customer=c1', 'q=printer', 'assignee=me&topic=t1'])('is that none match, under %s', (search) => {
+  it.each(['customer=c1', 'at_risk=true', 'q=printer', 'assignee=me&topic=t1'])('is that none match, under %s', (search) => {
     for (const group of ['open', 'waiting', 'resolved', 'earlier'] as const) {
       expect(says(search, group)).toBe('None that match these filters.')
     }

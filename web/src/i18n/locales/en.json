@@ -302,6 +302,15 @@
   },
   "bench.noneOpen": "You have no open tickets.",
   "bench.box.mine": "Your open tickets",
+  "bench.box.atRisk": "Tickets at risk",
+  "bench.box.atRisk.past": {
+    "one": "{count} missed a deadline",
+    "other": "{count} missed a deadline"
+  },
+  "bench.box.atRisk.near": {
+    "one": "{count} near a deadline",
+    "other": "{count} near a deadline"
+  },
   "bench.box.inbox": "Messages in the inbox",
   "bench.shown": {
     "one": "{count} ticket in the queue",
@@ -404,6 +413,9 @@
   "filters.state": "State",
   "filters.notClosed": "Not closed",
   "filters.allStates": "All",
+  "filters.deadline": "Deadline",
+  "filters.deadline.any": "Any",
+  "filters.deadline.atRisk": "At risk or missed",
   "filters.assignee": "Assignee",
   "filters.anyone": "Anyone",
   "filters.customer": "Customer",
