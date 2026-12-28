@@ -883,7 +883,7 @@
     "other": "Retire the SLA {name}? It can then be chosen for no customer, and it cannot be brought back. {count} customers have it and keep it, also for new tickets, until another choice is made on each customer's page. An offboarded customer that has it keeps it too."
   },
   "slas.retired": "{name} is retired.",
-  "slas.hint": "SLAs are retired, not deleted: a retired SLA stays with the customers and the tickets that have it. The default is retired only after another one is made the default. A new default holds for the tickets that customers on the default get from now on, and at once for the inbox time limit, also on messages already waiting. Offboarded customers are not counted.",
+  "slas.hint": "SLAs are retired, not deleted: a retired SLA stays with the customers and the tickets that have it. The default is retired only after another one is made the default. A new default holds for the tickets that customers on the default get from now on, and at once for the inbox time limit, also on messages already waiting, and for when tickets without an SLA that wait for an agreed date return to Open. Offboarded customers are not counted.",
   "slas.values": "Standard values",
   "slas.valuesHint": "They hold for every customer without values of its own, which are set on the customer's page. A new threshold for at risk holds at once, also for open tickets and for the inbox.",
   "slas.valuesSaved": "Standard values changed.",
@@ -891,7 +891,7 @@
   "slas.country": "Country of the national holidays",
   "slas.timeZone": "Time zone",
   "slas.timeZoneHint": "Its name in the IANA time-zone database, letter for letter, such as Europe/Rome.",
-  "slas.countryAndTimeZoneHint": "The product works out the country's national holidays, and each SLA says whether they are closed days. The hours of the SLAs are hours of the time zone. A change of either leaves open tickets due when they were, but at once changes how much time they have left, and so whether they are at risk, and the inbox time limit, also on messages already waiting. A change of the time zone also changes at once the days of the statistics, past ones included.",
+  "slas.countryAndTimeZoneHint": "The product works out the country's national holidays, and each SLA says whether they are closed days. The hours of the SLAs are hours of the time zone. A change of either leaves open tickets due when they were, but at once changes how much time they have left, and so whether they are at risk, and the inbox time limit, also on messages already waiting, and when tickets that wait for an agreed date return to Open. A change of the time zone also changes at once the days of the statistics, past ones included.",
   "slas.countryAndTimeZoneSaved": "Country and time zone changed.",
   "slas.new": "New SLA",
   "slas.first": "Make the first SLA",

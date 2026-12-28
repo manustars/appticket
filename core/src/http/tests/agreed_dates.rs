@@ -12,13 +12,15 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
 
 use super::slas::{make, office_hours};
 use super::ticket_deadlines::{Desk, forget_the_time_zone};
 use super::ticket_origin::opened;
-use super::{ADA, Client, addon, crossed, ticket_id};
+use super::{ADA, Client, addon};
 use crate::addons::{TICKET_STATE_CHANGED, TICKETS_READ, TICKETS_WRITE};
-use crate::agreed_dates::return_due;
+use crate::agreed_dates::{return_due, return_due_by};
 use crate::testing;
 
 const AGREED: &str = "agreed_intervention";
@@ -67,15 +69,8 @@ fn from(opens: &str) -> Value {
 /// and returns then. The instants are in order.
 async fn return_at(desk: &Desk, tickets: &[(i64, &str, &str)]) {
     for &(number, instant, what) in tickets {
-        let (minute, _) = instant.rsplit_once(":00Z").unwrap();
-        let before = match minute.rsplit_once(':').unwrap() {
-            (hour, "30") => format!("{hour}:29:59Z"),
-            (hour, "00") => {
-                let (day, hour) = hour.split_once('T').unwrap();
-                format!("{day}T{:02}:59:59Z", hour.parse::<u8>().unwrap() - 1)
-            }
-            _ => panic!("{instant}"),
-        };
+        let before = OffsetDateTime::parse(instant, &Rfc3339).unwrap() - Duration::SECOND;
+        let before = before.format(&Rfc3339).unwrap();
         desk.at(&before);
         runs(desk).await;
         assert_eq!(state(desk, number).await, "waiting", "{what}, before");
@@ -124,6 +119,7 @@ async fn a_ticket_returns_as_the_coverage_of_its_sla_starts(db: PgPool) {
         ("2026-03-19", "2026-03-18T23:00:00Z", "a day closed by hand"),
         ("2026-03-30", "2026-03-30T06:30:00Z", "in summer time"),
         ("2026-04-06", "2026-04-05T22:00:00Z", "Easter Monday"),
+        ("2026-10-26", "2026-10-26T07:30:00Z", "in winter time again"),
     ] {
         let number = desk.opens(desk.brightfield).await;
         desk.waits_for(number, AGREED, Some(date)).await;
@@ -172,7 +168,15 @@ async fn a_ticket_without_an_sla_goes_by_the_default_one(db: PgPool) {
     for number in [its, none] {
         assert_eq!(state(&desk, number).await, "open");
     }
-    return_at(&desk, &[(urgent, "2026-03-03T09:00:00Z", "its own SLA")]).await;
+    desk.waits_for(none, AGREED, Some("2026-03-08")).await;
+    return_at(
+        &desk,
+        &[
+            (urgent, "2026-03-03T09:00:00Z", "its own SLA"),
+            (none, "2026-03-07T23:00:00Z", "a Sunday, without coverage"),
+        ],
+    )
+    .await;
 }
 
 /// What a ticket waits for when the day comes is what counts: another date, another reason, which a
@@ -252,7 +256,8 @@ async fn a_ticket_whose_instant_went_by_returns_at_once(db: PgPool) {
     }
     // On a Sunday, before any coverage.
     desk.at("2026-03-08T03:00:00Z");
-    assert_eq!(runs(&desk).await, 5);
+    let returned = return_due_by(&desk.db, &desk.state.clock, 2).await;
+    assert_eq!(returned.unwrap(), 5);
     for number in tickets {
         assert_eq!(
             returns(&desk, number).await[0]["at"],
@@ -323,42 +328,86 @@ async fn the_product_made_the_change(db: PgPool) {
     );
 }
 
-/// The step as something that crosses another change, which [`crossed`] takes the answer of.
-async fn crossing(desk: &Desk) -> (StatusCode, Value) {
-    (StatusCode::OK, json!(runs(desk).await))
-}
-
-/// Two runs of the step at the same moment, as of two replicas of the core, return a ticket once.
+/// Runs of the step at the same moment, as of two replicas of the core, return each ticket once.
 #[sqlx::test]
 async fn two_runs_that_overlap_return_a_ticket_once(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
-    let number = desk.opens(desk.brightfield).await;
-    desk.waits_for(number, AGREED, Some(TUESDAY)).await;
+    let mut tickets = Vec::new();
+    for _ in 0..6 {
+        let number = desk.opens(desk.brightfield).await;
+        desk.waits_for(number, AGREED, Some(TUESDAY)).await;
+        tickets.push(number);
+    }
     desk.at(TUESDAY_OPENS);
-    let id = ticket_id(&db, number).await;
-    let ((_, one), (_, other)) = crossed(
-        &db,
-        ("SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE", id),
-        true,
-        crossing(&desk),
-        crossing(&desk),
-    )
-    .await;
-    assert_eq!((one, other), (json!(1), json!(0)));
-    assert_eq!(returns(&desk, number).await.len(), 1);
-    assert_eq!(testing::state_changes(&db).await.len(), 2);
+    let (one, other) = tokio::join!(runs(&desk), runs(&desk));
+    assert_eq!(one + other, 6);
+    for number in tickets {
+        assert_eq!(returns(&desk, number).await.len(), 1);
+    }
+    let told = testing::state_changes(&db).await;
+    assert_eq!(told.len(), 12, "each put in Waiting and returned");
 }
 
-/// The step and another change of the ticket at the same moment, whichever comes first, are both
-/// done in turn: a requester's message reopens the ticket or finds it open, and the ticket returns
-/// once; one put off, or moved to a customer whose coverage starts later, as the step was about to
-/// return it waits on.
+/// A ticket another change holds is not waited for: the ones after it return, and it does the next
+/// time, unless that change was a requester's message that reopened it, which then reopened it alone.
+/// A message that comes after the return finds the ticket open.
 #[sqlx::test]
-async fn a_change_that_crosses_the_return_takes_its_turn(db: PgPool) {
+async fn a_ticket_that_is_held_keeps_no_other_waiting(db: PgPool) {
     let desk = Desk::new(db.clone()).await;
     testing::requester(&db, desk.brightfield, ADA).await;
     let ada = Client::requester(&db, ADA).await;
     let ada = ada.in_state(desk.state.clone());
+    let mut tickets = Vec::new();
+    for _ in 0..3 {
+        let number = desk.ada_writes().await;
+        desk.waits_for(number, AGREED, Some(TUESDAY)).await;
+        tickets.push(number);
+    }
+    let [held, written_on, free] = tickets[..] else {
+        panic!("{tickets:?}");
+    };
+    desk.at(TUESDAY_OPENS);
+    let hold = async |number: i64| {
+        let mut holder = db.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM tickets WHERE number = $1 FOR UPDATE")
+            .bind(number)
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        holder
+    };
+    let (holder, before_the_message) = (hold(held).await, hold(written_on).await);
+    let writes = ada.writes_in_the_portal(written_on);
+    let meanwhile = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        assert_eq!(runs(&desk).await, 1);
+        assert_eq!(state(&desk, free).await, "open");
+        for number in [held, written_on] {
+            assert_eq!(state(&desk, number).await, "waiting");
+        }
+        before_the_message.commit().await.unwrap();
+    };
+    tokio::join!(writes, meanwhile);
+    holder.commit().await.unwrap();
+
+    assert_eq!(runs(&desk).await, 1);
+    ada.writes_in_the_portal(held).await;
+    assert_eq!(runs(&desk).await, 0);
+    for (number, by_product) in [(held, 1), (written_on, 0), (free, 1)] {
+        assert_eq!(state(&desk, number).await, "open");
+        assert_eq!(returns(&desk, number).await.len(), by_product);
+        let history = format!("/api/tickets/{number}/history");
+        let history = desk.admin.get(&history).await;
+        assert_eq!(history.as_array().unwrap().len(), 2, "reopened once");
+    }
+}
+
+/// A ticket that changed after the step read it, and before its turn, waits on: one put off, one
+/// moved to a customer whose coverage starts later, one that waits for something else. The step is
+/// kept at the first ticket meanwhile, by an add-on to tell of it that another change holds.
+#[sqlx::test]
+async fn a_ticket_that_changed_since_it_was_read_does_not_return(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
     make(&desk.admin, "Standard", office_hours()).await;
     let late = make(&desk.admin, "Late", from("10:00")).await;
     let oakmont = testing::customer(&db, "Oakmont").await;
@@ -367,63 +416,71 @@ async fn a_change_that_crosses_the_return_takes_its_turn(db: PgPool) {
         .await;
     let mut tickets = Vec::new();
     for _ in 0..4 {
-        let number = desk.ada_writes().await;
+        let number = desk.opens(desk.brightfield).await;
         desk.waits_for(number, AGREED, Some(TUESDAY)).await;
         tickets.push(number);
     }
-    let changes = async |number: i64| -> usize {
-        let uri = format!("/api/tickets/{number}/history");
-        desk.admin.get(&uri).await.as_array().unwrap().len()
-    };
-    let hold = "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE";
-    desk.at(TUESDAY_OPENS);
-    // Until its turn each of the others waits for a later day.
-    for &number in &tickets[1..] {
-        desk.waits_for(number, AGREED, Some("2026-03-20")).await;
-    }
-
-    for (number, step_first) in [(tickets[0], true), (tickets[1], false)] {
-        if state(&desk, number).await == "waiting" {
-            desk.waits_for(number, AGREED, Some(TUESDAY)).await;
-        }
-        let before = changes(number).await;
-        let messages = format!("/api/portal/tickets/{number}/messages");
-        let body = json!({"body": "It still jams."});
-        let ((_, returned), (status, answer)) = crossed(
-            &db,
-            (hold, ticket_id(&db, number).await),
-            step_first,
-            crossing(&desk),
-            ada.call("POST", &messages, Some(body)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CREATED, "{answer}");
-        assert_eq!(returned, json!(usize::from(step_first)));
-        assert_eq!(state(&desk, number).await, "open");
-        assert_eq!(changes(number).await, before + 1, "reopened once");
-        assert_eq!(returns(&desk, number).await.len(), usize::from(step_first));
-    }
-
-    let [_, _, postponed, moved] = tickets[..] else {
+    let [first, postponed, moved, supplier] = tickets[..] else {
         panic!("{tickets:?}");
     };
-    let to_oakmont = json!({"customer_id": oakmont, "requester": "remove"});
-    let later = json!({"state": "waiting", "waiting_reason": AGREED, "agreed_date": "2026-03-20"});
-    for (number, path, body) in [(postponed, "state", later), (moved, "customer", to_oakmont)] {
-        desk.waits_for(number, AGREED, Some(TUESDAY)).await;
-        let uri = format!("/api/tickets/{number}/{path}");
-        let ((_, returned), (status, answer)) = crossed(
-            &db,
-            (hold, ticket_id(&db, number).await),
-            false,
-            crossing(&desk),
-            desk.admin.call("PUT", &uri, Some(body)),
-        )
-        .await;
-        assert!(status.is_success(), "{answer}");
-        assert_eq!(returned, json!(0), "{path}");
-        assert_eq!(state(&desk, number).await, "waiting", "{path}");
+    let kinds = [TICKET_STATE_CHANGED.into()];
+    crate::addons::register(&db, "watchtower", "http://127.0.0.1:9", &kinds, &[])
+        .await
+        .unwrap();
+    desk.at(TUESDAY_OPENS);
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM addons FOR UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let changes = async {
+        assert!(testing::some_statement_waits_for_a_lock(&db).await);
+        desk.waits_for(postponed, AGREED, Some("2026-03-20")).await;
+        desk.moves_to(moved, oakmont, "remove").await;
+        desk.waits_for(supplier, "third_party", None).await;
+        holder.commit().await.unwrap();
+    };
+    let (returned, ()) = tokio::join!(runs(&desk), changes);
+    assert_eq!(returned, 1);
+    assert_eq!(state(&desk, first).await, "open");
+    for number in [postponed, moved, supplier] {
+        assert_eq!(state(&desk, number).await, "waiting", "ticket {number}");
     }
+    assert_eq!(runs(&desk).await, 0, "nor the next time");
+}
+
+/// When the coverage of an SLA cannot be told, as with a country the core does not know any more, the
+/// tickets that wait for today under it stay as they were, with one warning, and return once it can;
+/// one whose date went by returns all the same.
+#[sqlx::test]
+async fn an_sla_that_cannot_be_read_keeps_only_its_own_tickets(db: PgPool) {
+    let desk = Desk::new(db.clone()).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let mut tickets = Vec::new();
+    for date in ["2026-03-04", "2026-03-04", TUESDAY] {
+        let number = desk.opens(desk.brightfield).await;
+        desk.waits_for(number, AGREED, Some(date)).await;
+        tickets.push(number);
+    }
+    desk.at("2026-03-04T09:00:00Z");
+    for change in [
+        "ALTER TABLE installation_settings DROP CONSTRAINT installation_settings_country_check",
+        "UPDATE installation_settings SET country = 'XX'",
+    ] {
+        sqlx::query(change).execute(&db).await.unwrap();
+    }
+    let logs = super::Logs::default();
+    {
+        let _capturing = logs.capture();
+        assert_eq!(runs(&desk).await, 1);
+    }
+    let told = logs.text();
+    assert_eq!(told.matches("cannot be told").count(), 1, "{told}");
+    for (number, now) in tickets.iter().zip(["waiting", "waiting", "open"]) {
+        assert_eq!(state(&desk, *number).await, now);
+    }
+    desk.threshold(25).await;
+    assert_eq!(runs(&desk).await, 2);
 }
 
 /// A ticket that cannot return, as when the database refuses its change, stays as it was and is named

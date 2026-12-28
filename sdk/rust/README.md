@@ -10,8 +10,8 @@ Apache-2.0, like the rest of `sdk/`.
   an `Addon`, by name, that resolved a ticket it opened, the `Product` itself, which returns a
   ticket that waited for an agreed date to Open on that day, or `Other` for a kind of changer this
   version does not know; on a change to Waiting, its `waiting_reason`, a `WaitingReason`, and the
-  `agreed_date` of an agreed intervention; and the add-on's ticket reference (`reference`), when it opened it with
-  one.
+  `agreed_date` of an agreed intervention; and the add-on's ticket reference (`reference`), when it
+  opened it with one.
 - `signature`: `Verifier` checks `hd-signature` (HMAC-SHA-256 over `<hd-timestamp>.<raw body>`) in
   constant time and refuses timestamps more than five minutes off; its clock can be replaced in
   tests. `sign` computes the header, for testing an add-on.
