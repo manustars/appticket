@@ -144,11 +144,11 @@ const asItWas = (row: TicketSummary) => `${row.number} ${row.state} ${row.turn_s
 
 /**
  * The place of `ticket` in the queue, given the one `held` until now. It follows the ticket's row
- * while the ticket is on the turn it had there. Once its turn is another, as when it is resolved, its
- * agreed date has passed or no longer has, or
- * its row left the queue, as when it is given to another agent, the place stays where the agent was
- * working, between the rows that were around it, also when that is undone: the row may be back at
- * the other end of its group, or past the rows read. Null for a ticket that never had a row.
+ * while the ticket is on the turn it had there. Once its turn is another, as when it is resolved, or
+ * its agreed date has passed or no longer has, or its row left the queue, as when it is given to
+ * another agent, the place stays where the agent was working, between the rows that were around it,
+ * also when that is undone: the row may be back at the other end of its group, or past the rows
+ * read. Null for a ticket that never had a row.
  */
 export function placeOf(groups: readonly Group[], ticket: number | null, held: Place | null): Place | null {
   const known = held?.ticket === ticket ? held : null
@@ -381,13 +381,14 @@ export const turnWords = (ticket: Turn, now: number, locale: Locale, t: I18n['t'
 
 /**
  * The rows read with the open ticket as its page has just read it, so that a change made there, or
- * a message come meanwhile, shows on its row before the queue is read again: in place while its
- * turn is the same and its agreed date has not come to pass, or no longer has, else where the order of the bench puts it in the group of its state. It leaves
- * the queue where that state is not asked for, and where its place is after the last row of a group
- * with more to read, as it would when read again. A problem of its assets, which only the list says,
- * stays as the row had it. A ticket the queue has no row for changes nothing: whether it belongs
- * there is the core's to say. Nor does one read before its row was, which the row is newer than: so
- * the same call puts the ticket back over an older answer that lands after it.
+ * a message come meanwhile, shows on its row before the queue is read again: in place while its turn
+ * is the same, and the date that has passed if one has, else where the order of the bench puts it in
+ * the group of its state. It leaves the queue where that state is not asked for, and where its place
+ * is after the last row of a group with more to read, as it would when read again. A problem of its
+ * assets, which only the list says, stays as the row had it. A ticket the queue has no row for changes
+ * nothing: whether it belongs there is the core's to say. Nor does one read before its row was, which
+ * the row is newer than: so the same call puts the ticket back over an older answer that lands after
+ * it.
  */
 export function withTicket(readings: Readings, ticket: TicketDetail): Readings {
   // States read apart can each have it, one from before a change and one from after.

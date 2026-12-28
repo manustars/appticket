@@ -551,7 +551,7 @@
   "composer.notePlaceholder": "Write a note for the agents…",
   "composer.then": "Then set the ticket to",
   "composer.thenAsItIs": "Leave as it is",
-  "composer.thenForCustomer": "This reply leaves the ticket waiting for the customer. Its waiting reason now: {reason}.",
+  "composer.thenForCustomer": "This reply leaves the ticket waiting for the customer. Its waiting reason now is “{reason}”.",
   "composer.to": "To",
   "composer.chooseAddress": "Choose an address…",
   "composer.sendToKeyRequesters": {
@@ -1012,7 +1012,7 @@
   "slaEditor.whoHasThem": "A ticket opened by a requester's message has both deadlines, one an agent opens by hand only that of the solution, one an add-on opens none.",
   "slaEditor.stops": "When the time stops",
   "slaEditor.stopsWaiting": "The solution time stops only while the ticket is waiting: for the customer, for a supplier or another third party, or for an intervention agreed for a date. A deadline already past by then is missed, and does not stop.",
-  "slaEditor.stopsAgain": "It starts again, from where it stopped, when the ticket is back to Open. After the date of an agreed intervention it stays stopped until then.",
+  "slaEditor.stopsAgain": "It starts again, from where it stopped, when the ticket is back to Open. The date of an agreed intervention does not start it: also after it, the time stays stopped until the ticket is back to Open.",
   "slaEditor.stopsResolved": "It ends when the ticket is resolved. If the ticket is reopened it goes on with what was left.",
   "slaEditor.stopsPriority": "When the priority changes, or the ticket moves to another customer, the times start over from that moment, as the SLA then gives them. The first response does not, once an agent has replied.",
   "slaEditor.stopsFirst": "The first response time never stops.",

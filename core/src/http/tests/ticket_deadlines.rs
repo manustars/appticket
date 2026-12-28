@@ -79,12 +79,12 @@ impl Desk {
         e_mail_by(clock, &self.db, ADA, "Ada Fenwright", "Printer jams", None).await
     }
 
-    pub(super) async fn puts(&self, uri: &str, body: Value) {
+    async fn puts(&self, uri: &str, body: Value) {
         self.admin.does("PUT", uri, body, DONE).await;
     }
 
     /// Gives Brightfield another SLA.
-    pub(super) async fn chooses(&self, choice: Value) {
+    async fn chooses(&self, choice: Value) {
         let uri = format!("/api/customers/{}/sla", self.brightfield);
         self.puts(&uri, choice).await;
     }
@@ -140,7 +140,7 @@ impl Desk {
     }
 
     /// The Administrator edits the SLA `sla`, which says `content` from then on.
-    pub(super) async fn edits(&self, sla: &str, content: Value) {
+    async fn edits(&self, sla: &str, content: Value) {
         let uri = format!("/api/slas/{sla}/versions");
         self.admin
             .does("POST", &uri, content, StatusCode::CREATED)
