@@ -2062,7 +2062,7 @@
   "figuresPerAgent.turnOn": "Attiva le statistiche per operatore…",
   "figuresPerAgent.turnOff": "Disattiva le statistiche per operatore",
   "figuresPerAgent.notice": "Prima di attivarle",
-  "figuresPerAgent.noticeFollowed": "Le statistiche per operatore permettono di seguire il lavoro delle singole persone. La pagina delle statistiche filtrata su un operatore conta i ticket assegnati a lui, come i nuovi, i risolti e quelli aperti adesso, e non indica né tempi né scadenze. Nessun file CSV dei ticket riporta a chi è assegnato un ticket accanto ai suoi tempi e alle sue scadenze. Ogni ticket continua a mostrare entrambi a tutti gli operatori che possono leggerlo.",
+  "figuresPerAgent.noticeFollowed": "Le statistiche per operatore permettono di seguire il lavoro delle singole persone. La pagina delle statistiche filtrata su un operatore conta i ticket assegnati a lui, come i nuovi, i risolti e quelli aperti adesso, e non indica né tempi né scadenze. Nessun file CSV dei ticket riporta a chi è assegnato un ticket accanto ai suoi tempi e alle sue scadenze. Ogni ticket mostra ancora l'assegnatario, i tempi e le scadenze a tutti gli operatori che possono leggerlo.",
   "figuresPerAgent.noticeLaws": "Possono applicarsi leggi sul controllo dei lavoratori. In Italia l'articolo 4 della legge 300/1970 può richiedere un accordo con le rappresentanze sindacali o un'autorizzazione dell'Ispettorato del lavoro, e che i lavoratori siano informati.",
   "figuresPerAgent.noticeObligations": "Il prodotto non può verificarlo per l'help desk: controlla prima i tuoi obblighi. Attivandole dichiari di aver letto questo avviso, e restano registrati il tuo nome e il momento.",
   "figuresPerAgent.confirm": "Attiva le statistiche per operatore",

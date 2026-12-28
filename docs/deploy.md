@@ -420,8 +420,10 @@ counts the tickets assigned to them, on every tab, and tells no times and no dea
 nor in its CSV file, to anyone. No CSV file of the tickets has a ticket's assignee beside its times and
 deadlines. Made without the filter on an agent, it has the times and no column for the assignee, whoever
 makes it and whether figures per agent are on or off. Filtered on an agent, it has no times, and a last
-column, `assignee`, only for who has the permission. Each ticket still shows its assignee and its times to
-every agent who can read it.
+column, `assignee`, only for who has the permission. Each ticket still shows its assignee, its times
+and its deadlines to every agent who can read it. Who has the permission can still match the file filtered
+on an agent with the one that has the times, by the number of each ticket: weigh it before giving the
+permission.
 
 That file has a row for each ticket opened in the period, for the filters of the page, with what became
 of the ticket since:
@@ -437,9 +439,9 @@ of the ticket since:
 - A ticket opened before the help desk kept changes of state has no times, and says whether it was
   reopened, or its priority changed, only where that is known. The replies of a resolved ticket are
   those until its solution.
-- Of the page filtered on an agent it has the same columns, besides the assignee's, with those of times
-  and deadlines, `first_response_at` and `solution_at` empty; its name then ends in
-  `_without-times-and-deadlines`.
+- Of the page filtered on an agent it has the same columns, and the assignee's for who has the
+  permission. Those of times and deadlines, `first_response_at` and `solution_at` are empty, and its name
+  ends in `_without-times-and-deadlines`.
 - An apostrophe stands before each `=`, `+`, `-` or `@` that would start a cell in a title or a name,
   so that a spreadsheet reads a text and not a formula.
 

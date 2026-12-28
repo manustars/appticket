@@ -892,11 +892,11 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   from: the customers of the agent's customer access.
 - No export names a ticket's assignee beside its times and deadlines. Made without the filter by agent it
   has no column for the assignee, whoever makes it and whether figures per agent are on or off.
-- An export filtered on an agent has the columns of one made without that filter, with those of times
-  and deadlines empty, and so the instants of the first response and of the solution, which beside that of the opening tell how long
-  they took. The ticket's state says whether it is resolved, and the name of the file that it is without
-  times and deadlines. It alone has a last column with the assignee, for an agent who may see the figures
-  of other agents.
+- An export filtered on an agent has every column of one made without that filter and, for an agent who
+  may see the figures of other agents, a last one more with the assignee. Those of times and deadlines are
+  empty, and so are the instants of the first response and of the solution, which beside that of the
+  opening tell how long they took. The ticket's state says whether it is resolved, and the name of the
+  file that it is without times and deadlines.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for the customer has only that customer's SLA, times and volumes, and no agent's name,
   whatever is turned on. It is made, on paper and as a file, from the page filtered on that customer,

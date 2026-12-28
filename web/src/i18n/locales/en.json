@@ -2018,7 +2018,7 @@
   "figuresPerAgent.turnOn": "Turn on figures per agent…",
   "figuresPerAgent.turnOff": "Turn off figures per agent",
   "figuresPerAgent.notice": "Before turning them on",
-  "figuresPerAgent.noticeFollowed": "Figures per agent let the work of single people be followed. The statistics page filtered on an agent counts the tickets assigned to them, such as those opened, resolved and open now, and tells no times and no deadlines. No CSV file of the tickets names who a ticket is assigned to beside its times and deadlines. Each ticket still shows both to every agent who can read it.",
+  "figuresPerAgent.noticeFollowed": "Figures per agent let the work of single people be followed. The statistics page filtered on an agent counts the tickets assigned to them, such as those opened, resolved and open now, and tells no times and no deadlines. No CSV file of the tickets names who a ticket is assigned to beside its times and deadlines. Each ticket still shows its assignee, its times and its deadlines to every agent who can read it.",
   "figuresPerAgent.noticeLaws": "Laws on monitoring workers may apply. In Italy, article 4 of law 300/1970 can ask for an agreement with the workers' representatives or an authorization of the labour inspectorate, and for workers to be informed.",
   "figuresPerAgent.noticeObligations": "The product cannot check this for the help desk: check your own obligations first. By turning them on you say that you have read this, and your name and the time are recorded.",
   "figuresPerAgent.confirm": "Turn on figures per agent",
