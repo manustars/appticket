@@ -1,24 +1,28 @@
 //! What the SLA tab of the statistics tells beside the shares (docs/domain-rules.md, "Statistics"; ADR
 //! 0019): the open tickets by their nearest deadline, the deadlines missed one by one, the tickets whose
-//! priority changed, those reopened, and the inbox messages sorted within the inbox time limit, each for
-//! the customers of each agent's customer access.
+//! priority changed, those reopened, and the inbox messages sorted within the inbox time limit or past it
+//! and still waiting, each for the customers of each agent's customer access.
 //!
 //! The help desk is in Rome, an hour ahead of UTC on these days of March 2026.
 
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::inbox_time_limit::waits_in_the_inbox;
+use super::inbox_time_limit::{count, listed, waits_in_the_inbox};
 use super::slas::{make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla::{at_all_hours, desk};
-use super::{ADA, Client, agent_with, before_the_upgrade};
+use super::{ADA, Client, addon, agent_with, before_the_upgrade};
+use crate::addons::PROPOSALS_WRITE;
 use crate::customer_access::CustomerAccess;
 use crate::testing;
 
+const ADMIN: &str = "marco@northgate.test";
 const OTTO: &str = "otto@oakmont.test";
 const LENA: &str = "lena@northgate.test";
+const NADIA: &str = "nadia@northgate.test";
 
 impl Desk {
     async fn limits_the_inbox(&self, limit: Value) {
@@ -26,11 +30,16 @@ impl Desk {
             .await;
     }
 
+    /// An e-mail of `from` arrives in the inbox at `instant` and waits there; its id.
+    async fn receives(&self, from: &str, instant: &str) -> Uuid {
+        self.at(instant);
+        waits_in_the_inbox(&self.state.clock, &self.db, from).await
+    }
+
     /// An e-mail of `from` arrives in the inbox at the first instant, and an agent sorts it as `path`
     /// does at the second.
     async fn sorts(&self, from: &str, [arrives, sorted]: [&str; 2], path: &str, body: Value) {
-        self.at(arrives);
-        let message = waits_in_the_inbox(&self.state.clock, &self.db, from).await;
+        let message = self.receives(from, arrives).await;
         self.at(sorted);
         let uri = format!("/api/inbox/{message}/{path}");
         let (status, answer) = self.admin().await.call("POST", &uri, Some(body)).await;
@@ -80,11 +89,19 @@ fn with_before(figure: &Value) -> (i64, Option<i64>) {
     (figure["value"].as_i64().unwrap(), figure["before"].as_i64())
 }
 
-/// The messages sorted in time of how many, in the period and in the one before: `1/2, 0/1`.
+/// The messages sorted in time of how many, in the period and in the one before: `1/2, 0/1`. Of the late
+/// ones, those that still wait are told by [`still_waiting`].
 fn sorted_in_time(sla: &Value) -> String {
     let inbox = &sla["inbox_sorted"];
     let of = |figure: &Value| format!("{}/{}", figure["within"], figure["of"]);
     format!("{}, {}", of(inbox), of(&inbox["before"]))
+}
+
+/// How many of the late messages still wait, in the period and in the one before: none of one that today is
+/// not in.
+fn still_waiting(sla: &Value) -> [Option<i64>; 2] {
+    let inbox = &sla["inbox_sorted"];
+    [inbox, &inbox["before"]].map(|figure| figure["still_waiting"].as_i64())
 }
 
 /// The tickets open now are listed by their nearest deadline, the one due first and past due
@@ -478,7 +495,7 @@ async fn a_message_counts_by_the_limit_there_was_as_it_was_sorted(db: PgPool) {
         from(desk.brightfield),
     )
     .await;
-    // Still waiting, long past the limit.
+    // Still waiting, long past the limit, on a day after the period.
     desk.at("2026-03-03T09:00:00Z");
     waits_in_the_inbox(&desk.state.clock, &desk.db, "five@elsewhere.test").await;
     desk.limits_the_inbox(Value::Null).await;
@@ -514,6 +531,228 @@ async fn a_message_counts_by_the_limit_there_was_as_it_was_sorted(db: PgPool) {
     desk.puts(&uri, json!({"agent_id": nina.agent})).await;
     let sla = desk.sla(&format!("{period}&{of_nina}")).await;
     assert_eq!(sla["inbox_sorted"], Value::Null);
+}
+
+/// A message that still waits counts as not sorted in time as soon as it is past the limit, the instant it
+/// should have been sorted by not included, on the day the figures are read: in a period that day is in,
+/// and in the one before when it is in that one. Once sorted it counts on the day it was, and no more
+/// on another.
+#[sqlx::test]
+async fn a_message_past_the_limit_counts_today_while_it_waits(db: PgPool) {
+    let desk = Desk::new(db).await;
+    desk.limits_the_inbox(json!({"amount": 1, "unit": "hours"}))
+        .await;
+    let in_time = ["2026-03-03T09:00:00Z", "2026-03-03T09:30:00Z"];
+    desk.discards("one@elsewhere.test", in_time).await;
+    let waits = desk
+        .receives("two@elsewhere.test", "2026-03-03T10:00:00Z")
+        .await;
+    let the_3rd = "from=2026-03-03&to=2026-03-03";
+    for (instant, sorted, waiting) in [
+        ("2026-03-03T11:00:00Z", "1/1, 0/0", 0),
+        ("2026-03-03T11:00:01Z", "1/2, 0/0", 1),
+    ] {
+        desk.at(instant);
+        let sla = desk.sla(the_3rd).await;
+        assert_eq!(sorted_in_time(&sla), sorted, "{instant}");
+        assert_eq!(still_waiting(&sla), [Some(waiting), None], "{instant}");
+    }
+
+    desk.at("2026-03-04T12:00:00Z");
+    let the_4th = "from=2026-03-04&to=2026-03-04";
+    let the_5th = "from=2026-03-05&to=2026-03-05";
+    for (period, sorted, waiting) in [
+        (the_3rd, "1/1, 0/0", [None, None]),
+        (the_4th, "0/1, 1/1", [Some(1), None]),
+        (the_5th, "0/0, 0/1", [None, Some(1)]),
+        ("period=7d", "1/2, 0/0", [Some(1), None]),
+    ] {
+        let sla = desk.sla(period).await;
+        assert_eq!(sorted_in_time(&sla), sorted, "{period}");
+        assert_eq!(still_waiting(&sla), waiting, "{period}");
+    }
+    assert_eq!(desk.sla(the_4th).await["inbox_sorted"]["percent"], 0);
+
+    desk.at("2026-03-05T09:00:00Z");
+    let uri = format!("/api/inbox/{waits}/discard");
+    let (status, answer) = desk.admin().await.call("POST", &uri, Some(json!({}))).await;
+    assert!(status.is_success(), "{status} {answer}");
+    for (period, sorted, waiting) in [
+        (the_4th, "0/0, 1/1", [None, None]),
+        (the_5th, "0/1, 0/0", [Some(0), None]),
+        ("period=7d", "1/2, 0/0", [Some(0), None]),
+    ] {
+        let sla = desk.sla(period).await;
+        assert_eq!(sorted_in_time(&sla), sorted, "{period}");
+        assert_eq!(still_waiting(&sla), waiting, "{period}");
+    }
+}
+
+/// Whether a message that waits is late is judged by the limit and the default SLA there are as the
+/// figures are read: one within the limit counts nowhere, and none does with no limit or with one that
+/// cannot be counted.
+#[sqlx::test]
+async fn a_message_that_waits_counts_by_the_limit_there_is_now(db: PgPool) {
+    let desk = Desk::new(db).await;
+    // Friday at 17:30 in Rome, and then Sunday.
+    desk.receives("one@elsewhere.test", "2026-03-06T16:30:00Z")
+        .await;
+    desk.at("2026-03-08T12:00:00Z");
+    let figures = async || {
+        let sla = desk.sla("period=7d").await;
+        (sorted_in_time(&sla), still_waiting(&sla)[0])
+    };
+    let none = ("0/0, 0/0".to_owned(), Some(0));
+    let late = ("0/1, 0/0".to_owned(), Some(1));
+    assert_eq!(figures().await, none);
+    for (hours, expected) in [(1, &late), (720, &none), (2, &late)] {
+        desk.limits_the_inbox(json!({"amount": hours, "unit": "hours"}))
+            .await;
+        assert_eq!(&figures().await, expected, "{hours}");
+    }
+    desk.limits_the_inbox(Value::Null).await;
+    assert_eq!(figures().await, none);
+
+    desk.limits_the_inbox(json!({"amount": 1, "unit": "hours"}))
+        .await;
+    let admin = desk.admin().await;
+    // Of its hour half went by on Friday, and the other half is Monday's.
+    make(&admin, "Standard", office_hours()).await;
+    assert_eq!(figures().await, none);
+    let mut no_hours = at_all_hours();
+    no_hours["coverage"] = json!([]);
+    let never = make(&admin, "Never", no_hours).await;
+    desk.at("2026-03-09T08:00:01Z");
+    assert_eq!(figures().await, late);
+    let uri = format!("/api/slas/{never}/default");
+    let (status, answer) = desk.admin().await.call("POST", &uri, None).await;
+    assert!(status.is_success(), "{status} {answer}");
+    assert_eq!(figures().await, none);
+}
+
+/// Each agent's figures count the late messages that wait in the inbox as it shows it to them, and as many
+/// as the inbox and its count say. The page's filters go by the customer a message is attributed to now;
+/// it has no topic, priority or origin, whatever closed ticket it answers and whatever is proposed for it.
+#[sqlx::test]
+async fn the_late_messages_that_wait_are_those_the_inbox_shows(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let access = CustomerAccess::Only(vec![desk.brightfield]);
+    agent_with(&desk.db, LENA, &[], &access).await;
+    agent_with(&desk.db, NADIA, &[], &CustomerAccess::Only(vec![])).await;
+    let ada = testing::requester(&desk.db, desk.brightfield, ADA).await;
+    let otto = testing::requester(&desk.db, oakmont, OTTO).await;
+    // What Ada writes next answers a ticket of hers that was closed.
+    let closed = desk.writes(ADA, "2026-03-03T07:00:00Z").await;
+    let changes = [
+        ("resolved", "2026-03-03T07:10:00Z"),
+        ("closed", "2026-03-03T07:20:00Z"),
+    ];
+    desk.moves(closed, &changes).await;
+    for requester in [ada, otto] {
+        crate::requesters::depart(&desk.db, requester)
+            .await
+            .unwrap();
+    }
+    desk.limits_the_inbox(json!({"amount": 1, "unit": "hours"}))
+        .await;
+    let first: String = sqlx::query_scalar(
+        "SELECT m.rfc_message_id FROM messages m JOIN tickets t ON t.id = m.ticket_id
+         WHERE t.number = $1 AND m.direction = 'inbound'",
+    )
+    .bind(closed)
+    .fetch_one(&desk.db)
+    .await
+    .unwrap();
+    desk.at("2026-03-03T08:00:00Z");
+    let raw = format!(
+        "From: {ADA}\r\nTo: helpdesk@helpdesk.test\r\nMessage-ID: <{}@mail.test>\r\n\
+         In-Reply-To: <{first}>\r\nSubject: Printer\r\n\r\nIt jams again.\r\n",
+        Uuid::new_v4()
+    );
+    let answer = crate::mail::Incoming::parse(raw.as_bytes()).unwrap();
+    let mut tx = desk.db.begin().await.unwrap();
+    let routed = crate::mail::route(&mut tx, &desk.state.clock, &answer).await;
+    assert_eq!(routed.unwrap(), crate::mail::Routed::Inbox);
+    tx.commit().await.unwrap();
+    desk.receives("guest@elsewhere.test", "2026-03-03T08:00:00Z")
+        .await;
+    let otto_s = desk.receives(OTTO, "2026-03-03T08:00:00Z").await;
+    // What an add-on proposes to do with a message, naming another customer, attributes it to nobody.
+    let assistant = addon(
+        &desk.db,
+        &desk.admin().await,
+        "assistant",
+        &[PROPOSALS_WRITE],
+    )
+    .await
+    .in_state(desk.state.clone());
+    let to_brightfield =
+        json!({"kind": "triage", "action": "open_ticket", "customer_id": desk.brightfield});
+    let proposal =
+        json!({"message_id": otto_s, "content": to_brightfield, "rationale": "Printers."});
+    let made = StatusCode::CREATED;
+    assistant
+        .does("POST", "/api/addon/proposals", proposal, made)
+        .await;
+    // Within the limit still.
+    desk.receives(ADA, "2026-03-03T09:00:00Z").await;
+    desk.at("2026-03-03T09:30:00Z");
+    let inbox = desk.admin().await.get("/api/inbox").await;
+    assert_eq!(inbox[0]["answers_closed"]["number"], closed, "{inbox}");
+    let proposed = |message: &&Value| !message["proposal"].is_null();
+    assert_eq!(inbox.as_array().unwrap().iter().filter(proposed).count(), 1);
+
+    let agrees = async |agent: &str, late: u64| {
+        let client = desk.signed_in(agent).await;
+        let sla = desk.sla_as(agent, "period=7d").await;
+        assert_eq!(sorted_in_time(&sla), format!("0/{late}, 0/0"), "{agent}");
+        assert_eq!(still_waiting(&sla)[0], Some(late as i64), "{agent}");
+        assert_eq!(count(&client).await[2], late, "{agent}");
+        assert_eq!(listed(&client).await[2], late, "{agent}");
+    };
+    agrees(ADMIN, 3).await;
+    agrees(LENA, 1).await;
+    agrees(NADIA, 0).await;
+
+    let of = async |agent: &str, filter: &str| {
+        let sla = desk.sla_as(agent, &format!("period=7d&{filter}")).await;
+        (sorted_in_time(&sla), still_waiting(&sla)[0])
+    };
+    let late = |n: i64| (format!("0/{n}, 0/0"), Some(n));
+    let of_brightfield = format!("customer={}", desk.brightfield);
+    let of_oakmont = format!("customer={oakmont}");
+    assert_eq!(of(ADMIN, &of_brightfield).await, late(1));
+    assert_eq!(of(ADMIN, &of_oakmont).await, late(1));
+    assert_eq!(of(LENA, &of_brightfield).await, late(1));
+    assert_eq!(of(LENA, &of_oakmont).await, late(0));
+    let topic = format!("topic={}", Uuid::new_v4());
+    for filter in ["origin=mail", "priority=normal", &topic] {
+        assert_eq!(of(ADMIN, filter).await, late(0), "{filter}");
+    }
+
+    // Who came back leads to nobody for certain: the inbox shows her messages to Lena no more.
+    crate::requesters::bring_back(&desk.db, ada).await.unwrap();
+    agrees(ADMIN, 3).await;
+    agrees(LENA, 0).await;
+    assert_eq!(of(ADMIN, &of_brightfield).await, late(0));
+}
+
+/// The inbox lists 200 messages at a time, and the statistics count every late one.
+#[sqlx::test]
+async fn the_late_messages_beyond_those_the_inbox_lists_count_too(db: PgPool) {
+    let desk = Desk::new(db).await;
+    desk.limits_the_inbox(json!({"amount": 1, "unit": "hours"}))
+        .await;
+    for n in 0..201 {
+        let from = format!("guest{n}@elsewhere.test");
+        desk.receives(&from, "2026-03-03T09:00:00Z").await;
+    }
+    desk.at("2026-03-03T10:00:01Z");
+    assert_eq!(count(&desk.admin().await).await, [200, 0, 200]);
+    let sla = desk.sla("period=7d").await;
+    assert_eq!(sorted_in_time(&sla), "0/201, 0/0");
+    assert_eq!(still_waiting(&sla)[0], Some(201));
 }
 
 /// The limit counts in the coverage of the default SLA as the message is sorted. While it cannot be

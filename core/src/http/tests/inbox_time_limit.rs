@@ -390,13 +390,13 @@ async fn a_limited_agent_has_the_limit_on_the_messages_they_see(db: PgPool) {
 }
 
 /// How many messages the bar and the bench tell `agent` of: those waiting, near the limit, and past it.
-async fn count(agent: &Client) -> [u64; 3] {
+pub(super) async fn count(agent: &Client) -> [u64; 3] {
     let count = agent.get("/api/inbox/count").await;
     ["waiting", "near", "past"].map(|field| count[field].as_u64().unwrap())
 }
 
 /// The same three numbers, told from the messages the inbox lists to `agent`.
-async fn listed(agent: &Client) -> [u64; 3] {
+pub(super) async fn listed(agent: &Client) -> [u64; 3] {
     let inbox = agent.get("/api/inbox").await;
     let inbox = inbox.as_array().unwrap();
     let standing = |state: &str| {

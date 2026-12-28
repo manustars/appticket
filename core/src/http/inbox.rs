@@ -97,10 +97,9 @@ pub struct InboxCount {
 macro_rules! listed_in_the_inbox {
     ($($and:literal)?) => {
         concat!(
-            " WHERE m.direction = 'inbound' AND m.ticket_id IS NULL AND m.discarded_at IS NULL
-                AND ($1::uuid[] IS NULL OR ",
-            triage::attributed_customer!(),
-            " = ANY($1)) ",
+            " WHERE ",
+            triage::shown_in_the_inbox!(),
+            " ",
             $($and,)?
             " ORDER BY m.created_at
               LIMIT 200",

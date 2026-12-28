@@ -671,8 +671,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   customer access: a customer outside it changes no figure, and appears in no list, filter or
   export. So too for the inbox: an agent's figures count the messages that agent sees there.
 - Statistics count from what the core keeps: the tickets, their origin and their history, the
-  deadlines met and missed, the messages of the inbox sorted within its time limit or not, the
-  add-ons' proposals with how they ended, and the remote sessions.
+  deadlines met and missed, the messages of the inbox sorted within its time limit or not and those
+  past it that still wait, the add-ons' proposals with how they ended, and the remote sessions.
   They count apart the tickets that were reopened and those whose priority changed, and the time
   tickets waited by waiting reason.
 - Statistics are of a period: whole days of the installation's time zone, the first and the last
@@ -771,13 +771,22 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   included; those whose only deadline is stopped come last. This list and that of the deadlines missed
   have 100 rows at most, and say how many there are in all.
 - An inbox message counts on the day it was sorted, as sorted in time up to the instant it should have
-  been sorted by, that instant included. Only the messages sorted while there was a limit that could be
-  counted are told: not one sorted before the upgrade that brings this, nor one that still waits, also
-  past the limit. So the share does not say that messages wait too long now: the inbox does.
-- A limited agent's figures count, of those messages, the ones the inbox showed them: those attributed to
-  one of their customers as they were sorted. Under a customer, a topic, a priority or an
-  origin a message counts by the ticket it is on now, where the agent may read it, else under the
-  customer it was attributed to as it was sorted, and under no topic, priority or origin.
+  been sorted by, that instant included. Of the messages sorted, only those sorted while there was a
+  limit that could be counted are told: not one sorted before the upgrade that brings this.
+- One that still waits counts today, as not sorted in time, as soon as it is past the limit, as a
+  deadline past its due instant and not ended does: in whatever period today is in. Where it stands
+  is judged as in the inbox, by the limit and the default SLA there are when the figures are read, and
+  every one counts, also beyond the 200 the inbox lists at a time. One still within the limit counts
+  nowhere, and none does while there is no limit or it cannot be counted. Once sorted it counts only
+  on the day it was sorted. The page says how many of the late ones still wait.
+- How many messages were late and waiting as an earlier period ended is not told, as each counts in
+  the period it was sorted in. So while late messages wait, the page gives the share of the period
+  before as that of the messages sorted, and does not say that the share went up or down.
+- A limited agent's figures count, of those messages, the ones the inbox showed them, or shows them
+  while they wait: those attributed to one of their customers, for one sorted as it was sorted. Under
+  a customer, a topic, a priority or an origin a message counts by the ticket it is on now, where the
+  agent may read it, else under the customer it was attributed to as it was sorted, or is while it
+  waits, and under no topic, priority or origin.
 - The tickets open now are those open or waiting when the figures are read, whatever the period: the
   open ones wait for the help desk, as on the bench, and those with no assignee are unassigned.
   How old they are is told by the days of the installation's time zone since they were opened: today,

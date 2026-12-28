@@ -3,12 +3,12 @@
 //! from when the message arrived, in the coverage of the default SLA, and by the clock while no SLA
 //! exists.
 //!
-//! Where a message stands is worked out whenever the inbox is read, from the limit, the default SLA
-//! and the settings as they are then, and no job has to run. Only as a message leaves the inbox is
-//! kept by when it should have been sorted (`triage`), so that what the statistics say of it does not
-//! change with the limit. That a limit cannot be counted, as in the coverage of a default SLA with no
-//! hours on any day, never keeps anyone from reading the inbox or sorting a message: its messages are
-//! then without it.
+//! Where a message stands is worked out whenever the inbox is read, or the statistics that count the late
+//! ones, from the limit, the default SLA and the settings as they are then, and no job has to run. Only
+//! as a message leaves the inbox is kept by when it should have been sorted (`triage`), so that what the
+//! statistics say of it from then on does not change with the limit. That a limit cannot be counted, as in
+//! the coverage of a default SLA with no hours on any day, never keeps anyone from reading the inbox or
+//! sorting a message: its messages are then without it.
 
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool};

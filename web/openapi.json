@@ -19137,7 +19137,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/StatisticsSortedMessagesFigure",
-                    "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted."
+                    "description": "The inbox messages sorted in the period, by hand or by accepting a proposal, and how many of them\nwithin the inbox time limit: the limit there was as each was sorted. As a deadline does, one past\nthe limit there is now that still waits counts today, as not sorted in time."
                   },
                   {
                     "type": "null"
@@ -19228,7 +19228,7 @@
       },
       "StatisticsSortedMessages": {
         "type": "object",
-        "description": "How many of the inbox messages sorted that had a limit were sorted within it.",
+        "description": "How many of the inbox messages that had a limit were sorted within it: of those sorted, and of those\nthat still wait past it.",
         "required": [
           "within",
           "of"
@@ -19237,7 +19237,7 @@
           "of": {
             "type": "integer",
             "format": "int64",
-            "description": "The messages sorted while an inbox time limit was set and could be counted. One still waiting is\nnot among them, also when it is past the limit."
+            "description": "The messages sorted while an inbox time limit was set and could be counted, and those that\n`still_waiting` counts. One that waits within the limit is not among them."
           },
           "percent": {
             "type": [
@@ -19246,6 +19246,14 @@
             ],
             "format": "int64",
             "description": "The share within the limit in whole hundredths, rounded down. Null when there is no such message."
+          },
+          "still_waiting": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many of the late ones, which are `of` less `within`, still wait in the inbox as the figures\nare read. They count today: null for a period that today is not in, and so for the period\nbefore, unless the one asked for starts after today."
           },
           "within": {
             "type": "integer",
@@ -19265,12 +19273,13 @@
             ],
             "properties": {
               "before": {
-                "$ref": "#/components/schemas/StatisticsSortedMessages"
+                "$ref": "#/components/schemas/StatisticsSortedMessages",
+                "description": "Late messages that wait now are told of the period that today is in alone. How many were waiting\nas an earlier period ended is not told: each counts in the one it was sorted in."
               }
             }
           }
         ],
-        "description": "The inbox messages sorted in the period, beside those sorted in the period before."
+        "description": "The inbox messages of the period, beside those of the period before."
       },
       "StatisticsSpent": {
         "type": "string",

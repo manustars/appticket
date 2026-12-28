@@ -3,7 +3,6 @@
 // their nearest deadline and the deadlines missed; and the counts that say how the shares are to be read.
 import type {
   Priority, SlaContent, SlaPriorityTimes, StatisticsChangedTickets, StatisticsQuery, StatisticsShare, StatisticsShareFigure, StatisticsSla,
-  StatisticsSortedMessages,
 } from './api/client'
 import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
@@ -13,14 +12,14 @@ import { useCustomerReport, useTold } from './customerReport'
 import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
-import { PartBox } from './PartBox'
 import { onlyOfTickets } from './route'
 import { ShareCell, Verdict } from './ShareCell'
 import { MissedDeadlines, OpenByDeadline } from './SlaDeadlines'
 import { SlaSays } from './SlaParts'
 import { timesOf, timeWords } from './slaWords'
 import {
-  bucketSlot, changeWords, dayWords, deadlinesChangeWords, overTimeWords, percentWords, periodKey, shareChangeWords, shareWords,
+  bucketSlot, changeWords, dayWords, deadlinesChangeWords, inboxChangeWords, inboxShare, inboxWords, overTimeWords, percentWords, periodKey,
+  shareChangeWords, shareWords,
 } from './statisticsWords'
 import { Tag } from './Tag'
 import { TimesNotTold, type WithTimes } from './TimesNotTold'
@@ -142,21 +141,22 @@ function ChangedBox({ label, figure }: { label: string; figure: StatisticsChange
   )
 }
 
-/** The inbox messages sorted, as a share says them: those within the limit are the ones met. */
-const asShare = ({ within, of, percent }: StatisticsSortedMessages) => ({ met: within, of, percent })
-
-/** The share of the inbox messages sorted within the inbox time limit: how many of how many, and its change. */
+/**
+ * The share of the inbox messages sorted within the inbox time limit: how many of how many, those that still
+ * wait past it included, and its change.
+ */
 function InboxBox({ figure, byTicket }: { figure: SlaWithTimes['inbox_sorted']; byTicket: boolean }) {
-  const { t, formatNumber } = useI18n()
+  const i18n = useI18n()
+  const { t } = i18n
   return (
-    <PartBox label={t('statistics.sla.inbox')} part={asShare(figure)} before={asShare(figure.before)}
-      noneBefore="statistics.sla.inbox.noneBefore" how={(
-        <>
-          {figure.of === 0 ? t('statistics.sla.inbox.none')
-            : t('statistics.sla.inbox.of', { within: formatNumber(figure.within), of: formatNumber(figure.of) })}
-          {byTicket && <><br />{t('statistics.sla.inbox.ofTickets')}</>}
-        </>
-      )} />
+    <CountBox label={t('statistics.sla.inbox')} value={percentWords(inboxShare(figure), i18n)} empty={figure.of === 0} line={(
+      <>
+        {inboxWords(figure, byTicket, i18n)}
+        {byTicket && <><br />{t('statistics.sla.inbox.ofTickets')}</>}
+        <br />
+        <Change {...inboxChangeWords(figure, i18n)} />
+      </>
+    )} />
   )
 }
 
