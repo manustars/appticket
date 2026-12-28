@@ -6,15 +6,22 @@
 //! Monday. What an answer says is told as `first 1/2 -> 2/2, solution 0/1 -> 1/1`: how many deadlines
 //! were met of those counted, as they were and as they would have been.
 
-use axum::http::StatusCode;
+use std::time::Duration;
+
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use super::ADA;
 use super::slas::{answer, conflict, make, office_hours};
 use super::statistics::Desk;
 use super::statistics_sla::{at_all_hours, desk};
+use crate::agreed_dates::return_due;
+use crate::http::what_ifs::{Limits, WhatIfs};
+use crate::statistics::{self, GivenUp, Limited};
 use crate::testing;
 
 /// `content` with the times of normal tickets in place of its own, in hours; none of a kind for no
@@ -190,6 +197,90 @@ async fn what_the_sla_says_already_changes_nothing(db: PgPool) {
     }
 }
 
+/// One ticket goes through everything that starts, stops, ends or takes away a deadline, slowly and
+/// quickly, so that its deadlines are met, missed and neither: before and after each change the draft
+/// that says what the SLA says tells what happened. A rule of the deadlines that changes without the
+/// what-if fails here.
+#[sqlx::test]
+async fn a_ticket_that_goes_through_everything_goes_as_it_went(db: PgPool) {
+    let desk = desk(db).await;
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    let mut starts = OffsetDateTime::parse("2026-03-09T08:00:00Z", &Rfc3339).unwrap();
+    let mut each = Vec::new();
+    for minutes in [20, 90, 5 * 60, 30 * 60] {
+        let mut step = 0;
+        let mut next = || {
+            step += 1;
+            let at = starts + time::Duration::minutes(minutes * step);
+            let written = |at: OffsetDateTime| at.format(&Rfc3339).unwrap();
+            (written(at - time::Duration::seconds(1)), written(at))
+        };
+        let number = desk.writes(ADA, &next().1).await;
+        for (what, to) in [
+            ("priority", "urgent"),
+            ("reply", "waiting"),
+            ("priority", "normal"),
+            ("state", "open"),
+            ("priority", "urgent"),
+            ("state", "resolved"),
+            ("state", "open"),
+            ("state", "resolved"),
+            ("priority", "normal"),
+            ("state", "open"),
+            ("move", "Oakmont"),
+            ("state", "waiting"),
+            ("state", "resolved"),
+            ("state", "waiting"),
+            ("state", "open"),
+            ("state", "resolved"),
+            ("state", "closed"),
+        ] {
+            let (just_before, at) = next();
+            let goes_as_it_went = async |when: &str| {
+                let answer = desk.what_if("Standard", &at_all_hours()).await;
+                for shares in [&answer]
+                    .into_iter()
+                    .chain(answer["by_priority"].as_array().unwrap())
+                {
+                    for kind in ["first_response", "solution"] {
+                        let kind = &shares[kind];
+                        assert_eq!(
+                            kind["was"], kind["would_be"],
+                            "every {minutes} minutes, {when} {what} {to}: {shares}"
+                        );
+                    }
+                }
+                told(&answer)
+            };
+            desk.at(&just_before);
+            goes_as_it_went("before").await;
+            match what {
+                "priority" => desk.gives(number, to, &at).await,
+                "reply" => desk.replies(number, to, &at).await,
+                "move" => desk.moves_to(number, oakmont, &at).await,
+                _ => desk.moves(number, &[(to, &at)]).await,
+            }
+            let went = goes_as_it_went("after").await;
+            if to == "closed" {
+                each.push(went);
+            }
+        }
+        starts += time::Duration::minutes(minutes * 20);
+    }
+    // After each ticket, those before included. In time throughout; then late with the first response as
+    // an urgent ticket; then also as a normal one, and with the two solutions as an urgent one; then
+    // with all of them.
+    assert_eq!(
+        each,
+        [
+            "first 1/1 -> 1/1, solution 1/1 -> 1/1",
+            "first 1/2 -> 1/2, solution 2/2 -> 2/2",
+            "first 1/4 -> 1/4, solution 3/5 -> 3/5",
+            "first 1/6 -> 1/6, solution 3/11 -> 3/11",
+        ]
+    );
+}
+
 /// With other times each deadline is judged by when it ended: a longer time meets some that were
 /// missed and a shorter one misses some that were met, one still running included, which would be past
 /// due; a time taken away leaves no deadline. Nothing is kept: the SLA says what it said.
@@ -292,6 +383,30 @@ async fn a_deadline_is_followed_again_through_its_ticket_s_history(db: PgPool) {
             .await,
         "first 1/2 -> 1/1, solution 3/4 -> 4/4"
     );
+}
+
+/// A ticket that the product returned to Open, on the day an intervention was agreed for, runs on from
+/// there as one that an agent did.
+#[sqlx::test]
+async fn a_return_by_the_product_is_followed_as_any_other(db: PgPool) {
+    let desk = desk(db).await;
+    let number = desk.opens(desk.brightfield, "2026-03-09T08:00:00Z").await;
+    desk.at("2026-03-09T09:00:00Z");
+    let waits = json!({"state": "waiting", "waiting_reason": "agreed_intervention",
+                       "agreed_date": "2026-03-12"});
+    desk.puts(&format!("/api/tickets/{number}/state"), waits)
+        .await;
+    // As the coverage of that day starts; and two hours later it is resolved, after three in all.
+    desk.at("2026-03-12T07:30:00Z");
+    let returned = return_due(&desk.db, &desk.state.clock).await.unwrap();
+    assert_eq!(returned, 1);
+    desk.moves(number, &[("resolved", "2026-03-12T09:30:00Z")])
+        .await;
+    for (hours, solution) in [(24, "1/1 -> 1/1"), (3, "1/1 -> 1/1"), (2, "1/1 -> 0/1")] {
+        let draft = normal(at_all_hours(), Some(4), Some(hours));
+        let expected = format!("first 0/0 -> 0/0, solution {solution}");
+        assert_eq!(desk.would_go(&draft).await, expected, "{hours} hours");
+    }
 }
 
 /// The draft's own hours count: its coverage, its closed days, national holidays, and all hours for a
@@ -468,4 +583,78 @@ async fn a_draft_is_refused_as_saving_it_is(db: PgPool) {
     let uri = format!("/api/slas/{}/what-if", Uuid::new_v4());
     let (status, _) = admin.call("POST", &uri, Some(office_hours())).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// The few what-ifs counted at once leave the rest of the core its connections: another waits for its
+/// turn, and is told to try again when it does not come. The database gives up one that takes too long,
+/// who asked is told so, and the turn goes to another.
+#[sqlx::test]
+async fn what_ifs_take_turns_and_end(db: PgPool) {
+    let mut desk = desk(db).await;
+    let uri = format!("/api/slas/{}/what-if", desk.sla_called("Standard").await);
+    let limits = |counted| Limits {
+        at_once: 1,
+        wait: Duration::ZERO,
+        counted,
+    };
+    desk.state.what_ifs = WhatIfs::with(limits(Duration::from_secs(5)));
+    let admin = desk.admin().await;
+    let asks = || admin.call_with_headers("POST", &uri, Some(at_all_hours()));
+
+    let mut holder = desk.db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ticket_deadlines IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    // Either may come first; the one refused its turn is told so at once.
+    let (one, other) = tokio::join!(asks(), asks());
+    let ((refused, headers, why_not), (given_up, _, why)) = if one.2["code"] == "too_many_what_ifs"
+    {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    let too_long = "How the SLA would have gone took too long to count: try again later, or save \
+                    without it.";
+    assert_eq!(given_up, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(why, json!({"error": too_long, "code": "what_if_too_long"}));
+    let others = "How other SLAs would have gone is being counted: try again in a moment.";
+    assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        why_not,
+        json!({"error": others, "code": "too_many_what_ifs"})
+    );
+    assert_eq!(headers[header::RETRY_AFTER], "10");
+    // By the database, before the core stopped waiting for it.
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(&desk.db)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0);
+    holder.rollback().await.unwrap();
+    assert_eq!(asks().await.0, StatusCode::OK);
+}
+
+/// One that nobody waits for any more ends without an answer.
+#[sqlx::test]
+async fn a_what_if_given_up_ends(db: PgPool) {
+    let desk = desk(db).await;
+    let sla = desk.sla_called("Standard").await.parse().unwrap();
+    let draft = serde_json::from_value(at_all_hours()).unwrap();
+    let answers = async |given_up: &GivenUp| {
+        let limited = Limited {
+            for_a_query: Duration::from_secs(600),
+            given_up: given_up.clone(),
+        };
+        let now = desk.state.clock.now();
+        let answer = statistics::what_if(&desk.db, sla, &draft, limited, now).await;
+        answer.unwrap().is_some()
+    };
+    let given_up = GivenUp::default();
+    assert!(answers(&given_up).await);
+    given_up.give_up();
+    assert!(!answers(&given_up).await);
 }

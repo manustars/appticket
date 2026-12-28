@@ -1568,7 +1568,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .sla-what-if { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
 .sla-what-if > button { justify-self: start; }
 .what-if-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
-.what-if-figures[aria-busy='true'] { opacity: 0.55; }
+/* Those of the values before, while the core counts: readable, as under .loading-over. */
+.what-if-figures[aria-busy='true'] :is(dd, dd *, td, td *, p, p *) { color: var(--muted); }
+.what-if-figures[aria-busy='true'] .what-if-kind .measure-bar > span { background: var(--muted); }
 .what-if-kind h3 { margin: 0 0 0.35rem; font-size: 0.9333rem; }
 .what-if-kind dl { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 0.3rem 0.6rem; margin: 0; }
 .what-if-kind dl > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
@@ -1580,9 +1582,9 @@ span.priority.urgent { border-color: var(--warn); font-weight: 700; }
 .what-if-kind p { margin-top: 0.3rem; font-size: 0.8667rem; }
 .sla-what-if td { white-space: nowrap; }
 /* Close enough for three columns of the widest shares, 100% each, beside the form. */
-.sla-what-if .share-table :is(th, td) { padding-inline: 0 0.5rem; }
+.sla-what-if .share-table :is(th, td) { padding-inline: 0 0.35rem; }
 .sla-what-if .share-table :is(th, td):last-child { padding-inline-end: 0; }
-.sla-what-if table + .hint { margin-top: 0.5rem; }
+.sla-what-if .table-scroll + .hint { margin-top: 0.5rem; }
 @media (width < 700px) {
   .sla-row, .sla-own-day, .sla-priorities { grid-template-columns: minmax(0, 1fr); }
   .sla-row > :first-child { padding-top: 0; }

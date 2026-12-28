@@ -182,7 +182,8 @@ async function call(method: string, path: string, body?: unknown, { keepalive = 
     keepalive,
     credentials: 'same-origin',
     headers,
-    signal: timeoutMs === undefined ? signal : AbortSignal.timeout(timeoutMs),
+    signal: timeoutMs === undefined ? signal
+      : AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 401) throw new Unauthorized()

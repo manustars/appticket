@@ -5,7 +5,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { anyEnded, asMany, cellWords, changeOf, timeRefused, whatIfSentence } from './whatIfWords'
+import { anyEnded, asMany, cellWords, changeOf, timeRefused, unlike, whatIfSentence } from './whatIfWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -51,6 +51,17 @@ describe('the deadlines counted', () => {
   })
 })
 
+describe('the shares of an answer', () => {
+  const ofNormal = (first: SlaWhatIfShares, solution: SlaWhatIfShares): SlaWhatIf =>
+    ({ ...whatIf(first, solution), by_priority: [{ priority: 'normal', first_response: first, solution }] })
+
+  it('are unlike when those of any priority are, also by the same share of others', () => {
+    expect(unlike(ofNormal(shares([1, 2], [1, 2]), none))).toBe(false)
+    expect(unlike(ofNormal(none, shares([1, 2], [2, 2])))).toBe(true)
+    expect(unlike(ofNormal(shares([1, 2], [2, 4]), none))).toBe(true)
+  })
+})
+
 describe('the time a draft is refused for', () => {
   it('is named as the form names it', () => {
     expect(timeRefused('times.urgent.solution', english)).toBe('Urgent: Solution within')
@@ -70,7 +81,7 @@ describe('the words for a screen reader', () => {
   })
 
   it('say both shares of a priority', () => {
-    expect(cellWords(answer.first_response, english)).toBe('was 90%, with these values 80%')
-    expect(cellWords(none, english)).toBe('was no deadline, with these values no deadline')
+    expect(cellWords(answer.first_response, english)).toBe('as it was: 90%; with these values: 80%')
+    expect(cellWords(none, english)).toBe('as it was: no deadline; with these values: no deadline')
   })
 })

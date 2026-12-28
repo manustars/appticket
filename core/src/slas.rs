@@ -434,6 +434,14 @@ impl PriorityTimes {
             Counting::InCoverage
         }
     }
+
+    /// The time until what a deadline of this kind is for; none for no deadline.
+    pub fn of(&self, kind: Kind) -> Option<Amount> {
+        match kind {
+            Kind::FirstResponse => self.first_response,
+            Kind::Solution => self.solution,
+        }
+    }
 }
 
 /// The times of a priority as a version of an SLA keeps them (`sla_version_times`).
@@ -924,14 +932,35 @@ struct Standing {
     retired: bool,
 }
 
+impl Standing {
+    /// Refuses the edit of a retired SLA.
+    fn require_editable(&self) -> Result<()> {
+        if self.retired {
+            return Err(SlaRefused::RetiredEdited.into());
+        }
+        Ok(())
+    }
+}
+
+/// Refuses what is asked of the SLA `id` when editing it would be, whatever it is to say: not found if
+/// there is none, and refused if it is retired. For a read: it waits for no change of the SLAs.
+pub(crate) async fn require_editable(connection: &mut PgConnection, id: Uuid) -> Result<()> {
+    standing(connection, id).await?.require_editable()
+}
+
 /// Takes the turn of the changes of the SLAs, then reads how the SLA `id` stands; not found if
 /// there is none.
 async fn take(tx: &mut PgConnection, id: Uuid) -> Result<Standing> {
     take_the_turn(tx).await?;
+    standing(tx, id).await
+}
+
+/// How the SLA `id` stands; not found if there is none.
+async fn standing(connection: &mut PgConnection, id: Uuid) -> Result<Standing> {
     let standing: Option<(bool, bool)> =
         sqlx::query_as("SELECT is_default, retired_at IS NOT NULL FROM slas WHERE id = $1")
             .bind(id)
-            .fetch_optional(tx)
+            .fetch_optional(connection)
             .await?;
     let (is_default, retired) = standing.ok_or(Error::NotFound("SLA"))?;
     Ok(Standing {
@@ -1080,9 +1109,7 @@ pub async fn edit(db: &PgPool, id: Uuid, content: &Content, now: OffsetDateTime)
     let mut tx = db.begin().await?;
     // The SLA before what is asked of it: one that does not exist is not found whatever the
     // content, and a retired one is not edited.
-    if take(&mut tx, id).await?.retired {
-        return Err(SlaRefused::RetiredEdited.into());
-    }
+    take(&mut tx, id).await?.require_editable()?;
     let counted = content.counted(&settings, now)?;
     let version = write_version(&mut tx, id, content, counted, now).await?;
     tx.commit().await?;

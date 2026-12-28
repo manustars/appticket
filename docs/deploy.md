@@ -415,6 +415,9 @@ in a minute. So that none keeps the others waiting, a file that takes over three
 because the database no longer answers, is given up, and a download that takes nothing for 30 seconds, or
 lasts over five minutes, is broken off.
 
+What the card beside the form of an SLA shows is counted two at a time too: another waits up to 10
+seconds for its turn, and one that takes over 20 seconds is given up. The SLA can be saved all the same.
+
 The PDF of the statistics is made by the browser, from its print dialog: every tab for the period and the
 filters of the page, with what the agent who makes it sees there, the figures per agent included, and with
 nothing kept by the core. It holds the names of requesters and the titles of tickets too, so it is worth a

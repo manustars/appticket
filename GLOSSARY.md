@@ -250,6 +250,11 @@ Of a ticket's deadlines that have not ended and are not stopped, the one due fir
 missed.
 _Avoid_: Next deadline, most urgent deadline
 
+**What-if**:
+How the deadlines an SLA gave in the last 90 days would have gone with the values being typed in its
+form, beside how they went.
+_Avoid_: Simulation, forecast, preview
+
 **Coverage**:
 The days and hours in which an SLA's times count, such as Monday to Friday from 9 to 18, less its
 closed days; an SLA can count a priority at all hours instead.

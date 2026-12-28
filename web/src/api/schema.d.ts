@@ -2684,7 +2684,9 @@ export interface paths {
         /**
          * How the deadlines that an SLA that is not retired gave went in the last 90 days, beside how they
          *     would have gone had it said what is given: for who edits it to see before saving. Nothing is
-         *     kept. Refused as the edit would be.
+         *     kept. Refused as the edit would be. The core counts few at once, each for a while at most: one whose
+         *     turn does not come in time is refused with the `code` `too_many_what_ifs`, and one that takes too long
+         *     with `what_if_too_long`.
          */
         post: operations["sla_what_if"];
         delete?: never;
@@ -5406,7 +5408,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports" | "too_many_what_ifs" | "what_if_too_long";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -5973,13 +5975,19 @@ export interface components {
          *     every deadline that ended in those days counts, also one that ended then as neither, and every one
          *     that has not ended, by the same rules: how many there are may differ, as with less time one that a
          *     change of priority ended was missed already, and with none there is no deadline. A time given to a
-         *     priority that had none counts nothing: there was no deadline to follow.
+         *     priority that had none counts nothing: there was no deadline to follow. One that has not ended and,
+         *     followed again, would have before those days is of then, and is left out.
+         *
+         *     The shares can differ also when the draft says what the SLA says: a deadline keeps the due instant it
+         *     was given, by the version of the SLA (`by_earlier_versions`) and in the country and time zone of the
+         *     installation of then, while it is followed again in those of now.
          */
         SlaWhatIf: {
             /**
              * Format: int64
              * @description How many of the deadlines counted as they were had been given by the SLA as it read before its
-             *     latest version: for those the two shares can differ also when the draft changes nothing.
+             *     latest version: for those the two shares can differ also when the draft changes nothing, as they
+             *     can after a change of the installation's country or time zone, which is not counted here.
              */
             by_earlier_versions: number;
             /**
@@ -14011,6 +14019,15 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Others are being counted and the turn of this one did not come in time, or it took too long to count */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
