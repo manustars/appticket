@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ use crate::portal::SignedInRequester;
 use crate::sentences::PerLanguage;
 use crate::tickets::{Direction, Opener, Opening, Priority, TicketState};
 use crate::topics::TicketTopic;
+use crate::waiting::{WaitingReason, agreed_date_as_written};
 
 /// The most tickets the list gives, the last changed first, as the agents' list.
 const LIST_LIMIT: i64 = 200;
@@ -39,6 +40,13 @@ pub struct PortalTicket {
     pub number: i64,
     pub title: String,
     pub state: TicketState,
+    /// What a waiting ticket waits for; none in any other state.
+    pub waiting_reason: Option<WaitingReason>,
+    /// The day the intervention the ticket waits for is agreed for, as year, month and day; none
+    /// with any other reason.
+    #[serde(serialize_with = "agreed_date_as_written")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub agreed_date: Option<Date>,
     /// Whose ticket it is: always the requester's own in a list that is not a key requester's.
     pub requester: PortalTicketRequester,
     /// What the ticket is about: its topic's path from the top of the list, in each language of
@@ -71,6 +79,12 @@ pub struct PortalTicketDetail {
     pub number: i64,
     pub title: String,
     pub state: TicketState,
+    /// As in the list.
+    pub waiting_reason: Option<WaitingReason>,
+    /// As in the list.
+    #[serde(serialize_with = "agreed_date_as_written")]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub agreed_date: Option<Date>,
     /// As in the list.
     pub topic: Option<PerLanguage>,
     #[serde(with = "time::serde::rfc3339")]
@@ -114,6 +128,8 @@ struct Seen {
     requester_id: Option<Uuid>,
     title: String,
     state: TicketState,
+    waiting_reason: Option<WaitingReason>,
+    agreed_date: Option<Date>,
     topic_id: Option<Uuid>,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
@@ -164,8 +180,8 @@ impl Whose {
 macro_rules! seen_query {
     ($by:literal, $rest:literal) => {
         concat!(
-            "SELECT t.id, t.number, t.customer_id, t.requester_id, t.title, t.state, t.topic_id,
-                    t.created_at, t.updated_at
+            "SELECT t.id, t.number, t.customer_id, t.requester_id, t.title, t.state,
+                    t.waiting_reason, t.agreed_date, t.topic_id, t.created_at, t.updated_at
              FROM tickets t
              WHERE ",
             $by,
@@ -264,6 +280,8 @@ pub async fn list(
             number: t.number,
             title: t.title,
             state: t.state,
+            waiting_reason: t.waiting_reason,
+            agreed_date: t.agreed_date,
             requester: match t.requester_id {
                 None => PortalTicketRequester::NoRequester,
                 Some(id) if id == requester.id => PortalTicketRequester::You,
@@ -356,6 +374,8 @@ pub async fn detail(
         number: ticket.number,
         title: ticket.title,
         state: ticket.state,
+        waiting_reason: ticket.waiting_reason,
+        agreed_date: ticket.agreed_date,
         topic,
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,

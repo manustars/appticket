@@ -427,18 +427,23 @@ pub(crate) async fn insert_note(
 
 /// The agent `agent` moves the ticket to `state` or, on a waiting ticket put in Waiting again,
 /// changes what it waits for. An intervention is not agreed for a day that is past by the
-/// installation's time zone; today is not past.
+/// installation's time zone; today is not past. With `only_if_waiting` a ticket that waits no longer
+/// stays as it is: a message that reopened it meanwhile is not put back in Waiting with it.
 pub async fn set_state(
     db: &PgPool,
     clock: &Clock,
     number: i64,
     state: NewState,
+    only_if_waiting: bool,
     agent: Uuid,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     let access = crate::agents::lock_signed_in(&mut tx, agent).await?;
     let (ticket_id, current) = lock_within(&mut tx, number, &access).await?;
     not_closed(current)?;
+    if only_if_waiting && current != TicketState::Waiting {
+        return Err(WaitingRefused::NotWaiting.into());
+    }
     if let NewState::Waiting(Waiting::AgreedIntervention(date)) = state
         && date < crate::slas::today(&mut *tx, clock.now()).await?
     {
@@ -1867,10 +1872,10 @@ mod tests {
         let by = |agent: Uuid, name: &str| serde_json::json!({"kind": "agent", "agent": {"id": agent, "name": name}});
 
         let waiting = NewState::Waiting(Waiting::Customer);
-        set_state(&db, &Clock::system(), n, waiting, marco)
+        set_state(&db, &Clock::system(), n, waiting, false, marco)
             .await
             .unwrap();
-        set_state(&db, &Clock::system(), n, waiting, lena)
+        set_state(&db, &Clock::system(), n, waiting, false, lena)
             .await
             .unwrap();
         reply(
@@ -1901,7 +1906,7 @@ mod tests {
         )
         .await
         .unwrap();
-        set_state(&db, &Clock::system(), n, NewState::Closed, marco)
+        set_state(&db, &Clock::system(), n, NewState::Closed, false, marco)
             .await
             .unwrap();
 

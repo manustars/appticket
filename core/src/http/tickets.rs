@@ -765,6 +765,10 @@ pub struct StateChange {
     #[serde(default)]
     #[schema(format = Date)]
     agreed_date: Option<String>,
+    /// Change the ticket only if it is still waiting, as when only what it waits for is to change:
+    /// a message can have reopened it since it was read.
+    #[serde(default)]
+    only_if_waiting: bool,
 }
 
 /// Moves the ticket to another state. A closed ticket never changes.
@@ -772,8 +776,9 @@ pub struct StateChange {
 /// A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its
 /// date: without them the change is refused with the `code` `waiting_reason_missing` or
 /// `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
-/// again, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket
-/// that leaves `waiting` has no reason.
+/// again, a waiting ticket changes its reason, or the date, and waits since when it did; with
+/// `only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with
+/// `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
 #[utoipa::path(put, path = "/api/tickets/{number}/state", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = StateChange,
@@ -792,7 +797,15 @@ async fn set_state(
         change.waiting_reason,
         change.agreed_date.as_deref(),
     )?;
-    tickets::set_state(&state.db, &state.clock, number, to, agent.id).await?;
+    tickets::set_state(
+        &state.db,
+        &state.clock,
+        number,
+        to,
+        change.only_if_waiting,
+        agent.id,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

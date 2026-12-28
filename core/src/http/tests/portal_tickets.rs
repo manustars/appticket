@@ -231,8 +231,8 @@ async fn a_parent_ticket_is_never_shown_not_even_to_its_requester(db: PgPool) {
     assert_eq!(read(&desk.sara, desk.sara_s_own).await, missing);
 }
 
-/// The list gives each ticket's number, title, state, whose it is, topic and last change, and
-/// nothing else; a requester who is not a key requester's list names no customer, and every
+/// The list gives each ticket's number, title, state, what it waits for, whose it is, topic and
+/// last change, and nothing else; a requester who is not a key requester's list names no customer, and every
 /// ticket in it is their own.
 #[sqlx::test]
 async fn the_list_gives_number_title_state_whose_topic_and_last_change(db: PgPool) {
@@ -248,6 +248,8 @@ async fn the_list_gives_number_title_state_whose_topic_and_last_change(db: PgPoo
                 "number": desk.ada_closed,
                 "title": "Old badge",
                 "state": "closed",
+                "waiting_reason": null,
+                "agreed_date": null,
                 "requester": {"kind": "you"},
                 "topic": null,
                 "updated_at": updated_at,
@@ -467,6 +469,8 @@ async fn the_conversation_is_the_messages_received_and_the_replies_sent(db: PgPo
             "number": number,
             "title": "Printer jams",
             "state": "waiting",
+            "waiting_reason": "customer",
+            "agreed_date": null,
             "topic": null,
             "created_at": ticket["created_at"],
             "updated_at": ticket["updated_at"],

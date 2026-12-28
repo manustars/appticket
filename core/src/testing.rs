@@ -285,7 +285,7 @@ pub async fn set_state(
     use crate::waiting::{NewState, WaitingReason};
     let waiting = state == crate::tickets::TicketState::Waiting;
     let to = NewState::asked(state, waiting.then_some(WaitingReason::Customer), None)?;
-    crate::tickets::set_state(db, &Clock::system(), number, to, desk(db).await).await
+    crate::tickets::set_state(db, &Clock::system(), number, to, false, desk(db).await).await
 }
 
 /// Lets a test change a ticket's state, priority or customer in the database itself, past the core

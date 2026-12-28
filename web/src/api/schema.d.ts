@@ -3252,8 +3252,9 @@ export interface paths {
          * @description A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its
          *     date: without them the change is refused with the `code` `waiting_reason_missing` or
          *     `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
-         *     again, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket
-         *     that leaves `waiting` has no reason.
+         *     again, a waiting ticket changes its reason, or the date, and waits since when it did; with
+         *     `only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with
+         *     `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
          */
         put: operations["set_state"];
         post?: never;
@@ -5326,6 +5327,12 @@ export interface components {
         };
         /** @description A ticket as the requester's list shows it. */
         PortalTicket: {
+            /**
+             * Format: date
+             * @description The day the intervention the ticket waits for is agreed for, as year, month and day; none
+             *     with any other reason.
+             */
+            agreed_date?: string | null;
             /** Format: int64 */
             number: number;
             /** @description Whose ticket it is: always the requester's own in a list that is not a key requester's. */
@@ -5338,9 +5345,15 @@ export interface components {
              * @description When the ticket last changed.
              */
             updated_at: string;
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /** @description A ticket the requester sees, with its conversation. */
         PortalTicketDetail: {
+            /**
+             * Format: date
+             * @description As in the list.
+             */
+            agreed_date?: string | null;
             /**
              * @description The messages the help desk received on the ticket and the replies it sent to the requester,
              *     at one of their addresses, oldest first; to a key requester, the replies sent to anyone of
@@ -5362,6 +5375,7 @@ export interface components {
              * @description When the ticket last changed.
              */
             updated_at: string;
+            waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };
         /** @description The tickets a requester sees, as their list shows them. */
         PortalTicketList: {
@@ -5408,7 +5422,7 @@ export interface components {
          * @description A refusal that whoever asked, the UI or a script, can tell apart, whatever the wording of `error`.
          * @enum {string}
          */
-        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports" | "too_many_what_ifs" | "what_if_too_long";
+        ProblemCode: "address_outside_domains" | "waiting_reason_missing" | "agreed_date_missing" | "agreed_date_past" | "ticket_not_waiting" | "sla_name_missing" | "sla_name_too_long" | "sla_name_not_on_one_line" | "sla_name_taken" | "retired_sla_changed" | "day_hours_not_written" | "day_closes_before_it_opens" | "day_with_two_intervals" | "closed_day_not_a_day" | "too_many_closed_days" | "sla_time_under_one" | "sla_time_without_coverage" | "sla_time_too_far" | "installation_time_zone_unknown" | "retired_sla_as_default" | "sla_already_retired" | "retiring_default_sla" | "unknown_time_zone" | "share_to_respect_out_of_range" | "at_risk_out_of_range" | "not_from_own_pages" | "local_sign_in_off" | "sign_in_links_unavailable" | "sign_in_links_off" | "too_many_exports" | "too_many_what_ifs" | "what_if_too_long";
         /** @description The number of assets with a problem. */
         ProblemCount: {
             /** @description The active assets within the agent's customer access whose asset state is `problem`. */
@@ -6023,6 +6037,11 @@ export interface components {
              *     time zone.
              */
             agreed_date?: string | null;
+            /**
+             * @description Change the ticket only if it is still waiting, as when only what it waits for is to change:
+             *     a message can have reopened it since it was read.
+             */
+            only_if_waiting?: boolean;
             state: components["schemas"]["TicketState"];
             waiting_reason?: components["schemas"]["WaitingReason"] | null;
         };

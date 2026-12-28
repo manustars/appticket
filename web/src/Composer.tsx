@@ -7,6 +7,7 @@ import type { SaveState } from './drafts'
 import { useI18n } from './i18n/context'
 import { ReplyDrafts } from './Proposals'
 import { Segmented } from './Segmented'
+import { waitingWords } from './waitingWords'
 
 const strong = (inner: ReactNode) => <strong>{inner}</strong>
 // Closed is left out on purpose: closing is final and goes through the state control and its
@@ -54,7 +55,7 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
   onChanged: () => Promise<void>
   onSignedOut: () => void
 }) {
-  const { t, rich, errorText } = useI18n()
+  const { t, rich, locale, errorText } = useI18n()
   const requester = ticket.requester
   const [then, setThen] = useState<TicketState>('waiting')
   // The address the agent picked, on a ticket the requester has not written on.
@@ -80,6 +81,10 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
   const toKeys = !requester && keyContacts.length > 0
   // The requester has not written on the ticket and has several addresses: the agent picks one.
   const pickAddress = mode === 'reply' && !!requester && !requester.reply_to && requester.addresses.length > 1
+
+  // Another reason the ticket waits for, which a reply that leaves it waiting replaces: an agreed date
+  // is lost with it, and the ticket would not return to Open by itself on that day.
+  const replaced = mode === 'reply' && then === 'waiting' && ticket.waiting_reason !== 'customer' ? waitingWords(ticket, { t, locale }) : null
 
   const form = useRef<HTMLFormElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -197,6 +202,9 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
       {/* Always in the page, so that screen readers hear its words when they come. */}
       <p className="nothing-to-send" role="status">{nothingToSend && !body.trim() ? t('composer.nothingToSend') : ''}</p>
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
+      {replaced !== null && (
+        <p className="hint" id={`${id}-replaced`}>{t('composer.thenForCustomer', { reason: replaced })}</p>
+      )}
       <div className="composer-foot">
         {saveState?.kind === 'failed' ? (
           <span className="draft-status error" role="alert">
@@ -210,7 +218,7 @@ export function Composer({ ticket, mayWrite, body, chosen: picked, draftFrom, ca
         {mode === 'reply' && (
           <label>
             {t('composer.then')}{' '}
-            <select value={then} onChange={(e) => setThen(e.target.value as TicketState)}>
+            <select value={then} aria-describedby={replaced === null ? undefined : `${id}-replaced`} onChange={(e) => setThen(e.target.value as TicketState)}>
               {thenStates.map((s) => <option key={s} value={s}>{t(`state.${s}`)}</option>)}
             </select>
           </label>

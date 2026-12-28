@@ -12,6 +12,7 @@ export interface Messages {
   "error.unreachable": { plural: false; placeholders: never; tags: never }
   "error.addressOutsideDomains": { plural: false; placeholders: never; tags: never }
   "error.agreedDatePast": { plural: false; placeholders: never; tags: never }
+  "error.ticketNotWaiting": { plural: false; placeholders: never; tags: never }
   "error.slaNameMissing": { plural: false; placeholders: never; tags: never }
   "error.slaNameTooLong": { plural: false; placeholders: never; tags: never }
   "error.slaNameNotOnOneLine": { plural: false; placeholders: never; tags: never }
@@ -168,6 +169,7 @@ export interface Messages {
   "portal.ticket.backToCustomer": { plural: false; placeholders: "customer"; tags: never }
   "portal.ticket.changed": { plural: false; placeholders: "time"; tags: never }
   "portal.ticket.state": { plural: false; placeholders: never; tags: never }
+  "portal.waiting.customer": { plural: false; placeholders: never; tags: never }
   "portal.ticket.topic": { plural: false; placeholders: never; tags: never }
   "portal.ticket.opened": { plural: false; placeholders: never; tags: never }
   "portal.ticket.lastChange": { plural: false; placeholders: never; tags: never }
@@ -230,6 +232,7 @@ export interface Messages {
   "waitingReason.customer": { plural: false; placeholders: never; tags: never }
   "waitingReason.third_party": { plural: false; placeholders: never; tags: never }
   "waitingReason.agreed_intervention": { plural: false; placeholders: never; tags: never }
+  "waitingReason.agreed": { plural: false; placeholders: "date"; tags: never }
   "priority.low": { plural: false; placeholders: never; tags: never }
   "priority.normal": { plural: false; placeholders: never; tags: never }
   "priority.high": { plural: false; placeholders: never; tags: never }
@@ -349,10 +352,12 @@ export interface Messages {
   "toast.withButton": { plural: false; placeholders: "action"; tags: never }
   "undo.label": { plural: false; placeholders: never; tags: never }
   "undo.state": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.reason": { plural: false; placeholders: "number" | "reason"; tags: never }
   "undo.closed": { plural: false; placeholders: "number"; tags: never }
   "undo.assigned": { plural: false; placeholders: "name" | "number"; tags: never }
   "undo.unassigned": { plural: false; placeholders: "number"; tags: never }
   "undo.stateBack": { plural: false; placeholders: "number" | "state"; tags: never }
+  "undo.reasonBack": { plural: false; placeholders: "number" | "reason"; tags: never }
   "undo.assignedBack": { plural: false; placeholders: "name" | "number"; tags: never }
   "undo.unassignedBack": { plural: false; placeholders: "number"; tags: never }
   "undo.changedSince": { plural: false; placeholders: "number"; tags: never }
@@ -414,6 +419,7 @@ export interface Messages {
   "ticket.waiting.reason": { plural: false; placeholders: never; tags: never }
   "ticket.waiting.date": { plural: false; placeholders: never; tags: never }
   "ticket.waiting.put": { plural: false; placeholders: never; tags: never }
+  "ticket.waiting.change": { plural: false; placeholders: never; tags: never }
   "ticket.priority": { plural: false; placeholders: never; tags: never }
   "ticket.topic": { plural: false; placeholders: never; tags: never }
   "ticket.noTopic": { plural: false; placeholders: never; tags: never }
@@ -494,6 +500,7 @@ export interface Messages {
   "composer.replyKeyRequestersPlaceholder": { plural: false; placeholders: never; tags: never }
   "composer.notePlaceholder": { plural: false; placeholders: never; tags: never }
   "composer.then": { plural: false; placeholders: never; tags: never }
+  "composer.thenForCustomer": { plural: false; placeholders: "reason"; tags: never }
   "composer.to": { plural: false; placeholders: never; tags: never }
   "composer.chooseAddress": { plural: false; placeholders: never; tags: never }
   "composer.sendToKeyRequesters": { plural: true; placeholders: "count"; tags: never }

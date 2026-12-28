@@ -12,12 +12,17 @@ import { useI18n } from './i18n/context'
 /**
  * A ticket's state: a filled dot for Open, a ring for Waiting, a filled square for Resolved, a
  * hollow square for Closed, then the state's word. `shapeOnly` draws the shape alone, hidden from
- * screen readers, beside words that already say the state, as on the open ticket's band.
+ * screen readers, beside words that already say the state, as on the open ticket's band. `words` says
+ * more than the state's word, in its place: the portal's, what a waiting ticket waits for.
  */
-export function TicketStateMark({ state, shapeOnly = false }: { state: TicketState; shapeOnly?: boolean }) {
+export function TicketStateMark({ state, shapeOnly = false, words }: {
+  state: TicketState
+  shapeOnly?: boolean
+  words?: string | null
+}) {
   const { t } = useI18n()
   if (shapeOnly) return <span className={`state ${state}`} aria-hidden="true" />
-  return <span className={`state ${state}`}>{t(`state.${state}`)}</span>
+  return <span className={`state ${state}`}>{words ?? t(`state.${state}`)}</span>
 }
 
 /**

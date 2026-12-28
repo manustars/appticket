@@ -615,6 +615,7 @@ impl IntoResponse for ApiError {
                     WaitingRefused::NoReason => ProblemCode::WaitingReasonMissing,
                     WaitingRefused::NoDate => ProblemCode::AgreedDateMissing,
                     WaitingRefused::PastDate => ProblemCode::AgreedDatePast,
+                    WaitingRefused::NotWaiting => ProblemCode::TicketNotWaiting,
                 });
                 (StatusCode::CONFLICT, why.to_string())
             }
@@ -828,6 +829,8 @@ pub enum ProblemCode {
     /// A ticket waiting for an agreed intervention on a day before today, by the installation's
     /// time zone.
     AgreedDatePast,
+    /// A change asked for only if the ticket is still waiting, on one that waits no longer.
+    TicketNotWaiting,
     /// An SLA with no name.
     SlaNameMissing,
     /// A name of an SLA over 100 characters.

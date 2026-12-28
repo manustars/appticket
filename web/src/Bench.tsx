@@ -35,6 +35,7 @@ import { usePoll } from './usePoll'
 import { useQueue } from './useQueue'
 import { keysAreFree, useShortcuts } from './useShortcuts'
 import { lastEnded, type Made, type Undoing } from './useUndo'
+import { waitingWords } from './waitingWords'
 
 interface Props {
   /** What the queue is narrowed to. */
@@ -405,8 +406,8 @@ function QueueGroup({ group, filters, open, withAssignee, now, readingOn, onMore
 /**
  * A row of the queue, a link to its ticket: who waits (the requester, or the add-on that opened a
  * ticket without one), for how long, the title, the number and the customer, then only what asks
- * for attention: a High or Urgent priority, an asset with a problem, its nearest deadline, nobody
- * assigned. With `withAssignee`, as where the queue is of everyone's tickets, a row also names its
+ * for attention: a High or Urgent priority, an asset with a problem, its nearest deadline, what a
+ * waiting ticket waits for, nobody assigned. With `withAssignee`, as where the queue is of everyone's tickets, a row also names its
  * assignee.
  */
 function QueueRow({ row, open, withAssignee, now }: {
@@ -416,6 +417,7 @@ function QueueRow({ row, open, withAssignee, now }: {
   now: number
 }) {
   const { t, locale, formatTime } = useI18n()
+  const waitsFor = waitingWords(row, { t, locale })
   const who = row.requester_name?.trim() || row.requester_email
     || (row.opened_by_addon ? addonName(row.opened_by_addon, row.opened_by_addon_display_name) : null)
   // Open or waiting: there is work left on the ticket.
@@ -442,6 +444,7 @@ function QueueRow({ row, open, withAssignee, now }: {
         {(row.priority === 'high' || row.priority === 'urgent') && <PriorityTag priority={row.priority} />}
         {row.asset_problem && <Tag tone="danger">{t('bench.row.assetProblem')}</Tag>}
         <DeadlineTag row={row} now={now} />
+        {waitsFor !== null && <StandingTag standing="stopped">{waitsFor}</StandingTag>}
         {/* Nobody assigned asks for attention while there is work left on the ticket. */}
         {waits && !row.assignee_name && <Tag>{t('bench.row.unassigned')}</Tag>}
         {withAssignee && row.assignee_name && (

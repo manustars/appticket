@@ -14,6 +14,9 @@ export type Change = { state: StateChange } | { assignee: Assignee }
 export const send = (number: number, change: Change): Promise<void> =>
   ('state' in change ? setState(number, change.state) : setAssignee(number, change.assignee?.id ?? null))
 
+/** Whether the change is only of what a waiting ticket waits for, which goes on waiting. */
+export const isOfReason = (change: { state: StateChange }): boolean => change.state.only_if_waiting === true
+
 /** What a ticket has of what these changes change. */
 export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'turn_since' | 'assignee'>
 
@@ -45,7 +48,10 @@ export function undoOf(change: Change, before: Standing, session: Parameters<typ
   if ('state' in change) {
     if (change.state.state === 'closed') return null
     const { state, waiting_reason = null, agreed_date = null } = before
-    return { state: { state, waiting_reason, agreed_date } }
+    const back = { state, waiting_reason, agreed_date }
+    // From one reason to another the ticket waits all along: a message that reopens it meanwhile is
+    // not to be undone with it.
+    return { state: state === 'waiting' && change.state.state === state ? { ...back, only_if_waiting: true } : back }
   }
   const to = before.assignee ?? null
   return mayAssign(to?.id ?? null, change.assignee?.id ?? null, session) ? { assignee: to } : null

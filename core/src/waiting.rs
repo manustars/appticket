@@ -125,8 +125,8 @@ impl NewState {
     }
 }
 
-/// Why a ticket is not put in Waiting as asked: each has a code of its own in the API, for whoever
-/// asks to ask again with what is missing.
+/// Why a ticket is not put in Waiting, or what it waits for not changed, as asked: each has a code
+/// of its own in the API, for whoever asks to know what to do about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitingRefused {
     /// No waiting reason was given.
@@ -135,6 +135,8 @@ pub enum WaitingRefused {
     NoDate,
     /// The date is before today, by the installation's time zone.
     PastDate,
+    /// The change was asked for only if the ticket still waits, and it waits no longer.
+    NotWaiting,
 }
 
 impl fmt::Display for WaitingRefused {
@@ -148,6 +150,9 @@ impl fmt::Display for WaitingRefused {
             WaitingRefused::NoDate => "an intervention agreed for a date needs the date",
             WaitingRefused::PastDate => {
                 "the date of the agreed intervention is past: choose today or a later day"
+            }
+            WaitingRefused::NotWaiting => {
+                "the ticket is no longer waiting, so it was left as it is"
             }
         })
     }

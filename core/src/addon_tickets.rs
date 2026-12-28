@@ -906,9 +906,16 @@ mod tests {
         resolve(&db, &Clock::system(), watchtower, reopened)
             .await
             .unwrap();
-        crate::tickets::set_state(&db, &Clock::system(), reopened, NewState::Open, marco)
-            .await
-            .unwrap();
+        crate::tickets::set_state(
+            &db,
+            &Clock::system(),
+            reopened,
+            NewState::Open,
+            false,
+            marco,
+        )
+        .await
+        .unwrap();
         assert!(worked_on(reopened).await, "reopened by hand, with no note");
 
         let urgent = opened("RAID degraded").await;

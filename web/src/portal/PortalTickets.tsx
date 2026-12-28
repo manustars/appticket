@@ -30,6 +30,7 @@ import { scrollToShow } from '../sections'
 import { useToast } from '../toastContext'
 import { useLoad, type Loaded } from '../useAction'
 import { usePoll } from '../usePoll'
+import { portalWaitingWords, type WaitsFor } from '../waitingWords'
 import { portalHomeHref, portalNewTicketHref, portalTicketHref, ticketInAddress, ticketNumber } from './route'
 import type { Writings } from './writings'
 
@@ -52,6 +53,11 @@ const filterLabels = {
 function PortalTopicPath({ path }: { path: Record<string, string> }) {
   const { locale } = useI18n()
   return inLocale(path, locale)
+}
+
+/** A ticket's state; a waiting one says what it waits for, which tells the requester whose turn it is. */
+function PortalState({ ticket }: { ticket: WaitsFor & { state: TicketState } }) {
+  return <TicketStateMark state={ticket.state} words={portalWaitingWords(ticket, useI18n())} />
 }
 
 /** Whose a ticket in the list is: the requester's own, a colleague's in a key requester's list, or nobody's. */
@@ -242,7 +248,7 @@ function TicketList({ list, heading, open, filter, onFilter, ofCustomer }: {
                     )}
                     <Whose requester={ticket.requester} />
                   </span>
-                  <TicketStateMark state={ticket.state} />
+                  <PortalState ticket={ticket} />
                 </a>
                 <p className="changed">
                   {rich('portal.ticket.changed', { time: <ShortInstant at={ticket.updated_at} /> })}
@@ -391,7 +397,7 @@ function Ticket({ number, numberInAddress, ofCustomer, listSettled, writings, on
           <dl className="label-values">
             <div>
               <dt>{t('portal.ticket.state')}</dt>
-              <dd><TicketStateMark state={ticket.state} /></dd>
+              <dd><PortalState ticket={ticket} /></dd>
             </div>
             {ticket.topic && (
               <div>
