@@ -13,7 +13,7 @@ import {
 import { rowDeadline } from './deadlineWords'
 import { DepartedMarker } from './DepartedMarker'
 import { useI18n } from './i18n/context'
-import { inboxLimitLines } from './inboxLimitWords'
+import { inboxLimitLines, inboxStanding } from './inboxLimitWords'
 import { useNarrow } from './narrow'
 import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
@@ -45,7 +45,7 @@ interface Props {
   number: number | null
   /** The address of the list with these filters: the way back from the ticket in a narrow window. */
   listHref: string
-  /** How many messages wait in the inbox, as the bar says it; null while not known. */
+  /** How many messages wait in the inbox, near its time limit and past it, as the bar says it; null while not known. */
   inbox: InboxCount | null
   /** What the panel of a new ticket starts from, on its address; null while it is closed. */
   newTicket: { asset: string; customer: string } | null
@@ -314,7 +314,7 @@ function BenchTop({ mine, inbox }: { mine: number | null; inbox: InboxCount | nu
         <CountBox label={t('bench.box.mine')} {...box(mine)} />
         {can('inbox.triage') && (
           <CountBox label={t('bench.box.inbox')} {...box(inbox?.waiting ?? null)} href={inboxHref}
-            tone={limitLines[0]?.standing === 'past' ? 'danger' : 'warn'}
+            tone={inbox && inboxStanding(inbox) === 'past' ? 'danger' : 'warn'}
             line={limitLines.length > 0 && limitLines.map(({ standing, words }) => (
               <span key={standing} className="standing"><StandingIcon standing={standing} />{words}</span>
             ))} />

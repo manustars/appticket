@@ -7,9 +7,10 @@ import { Avatar } from './Avatar'
 import { Find, type FindOpen } from './Find'
 import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
+import type { I18n } from './i18n/translate'
 import { LanguageSwitcher } from './i18n/LanguageSwitcher'
-import { inboxLimitLines } from './inboxLimitWords'
-import { accountHref } from './route'
+import { inboxLimitLines, inboxStanding } from './inboxLimitWords'
+import { accountHref, inboxHref } from './route'
 import { allowedSections, moreToShow, outOfViewAt, scrollToShow, type Section } from './sections'
 import { roleLabel, useSession } from './session'
 import { StandingIcon } from './StandingTag'
@@ -27,7 +28,7 @@ interface Props {
   listHref: string
   /** How many tickets that list has; null while not known. */
   tickets: number | null
-  /** How many messages wait in the inbox; null while not known. */
+  /** How many messages wait in the inbox, near its time limit and past it; null while not known. */
   inbox: InboxCount | null
   /** Whether the panel that finds things, or the list of the shortcuts, is open. */
   find: FindOpen
@@ -44,7 +45,7 @@ interface Props {
 
 export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, onFind, onAction, onOpen, onLeave, onSignedOut }: Props) {
   const { t, formatNumber } = useI18n()
-  const stands = inbox ? inboxLimitLines(inbox, t)[0]?.standing : undefined
+  const stands = inbox && inboxStanding(inbox)
   const sections = allowedSections(useSession(), listHref)
   const current = (s: Section) => (section === s ? 'page' : undefined)
   // The count of the tickets is of the list as filtered, as the list itself shows it.
@@ -52,7 +53,7 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, o
     tickets: tickets !== null && <span className="section-count">{formatNumber(tickets)}</span>,
     inbox: inbox && <WaitingCount inbox={inbox} />,
   }
-  const { box, more, standingOut } = useSectionsInView(section, sections.length)
+  const { box, more, iconHiddenAt } = useSectionsInView(section, sections.length)
 
   return (
     <header className="bar">
@@ -72,9 +73,13 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, o
             </a>
           )))}
         </nav>
-        {/* Drawn only: the section it is about is in the bar for a screen reader, in view or not. */}
-        {stands && standingOut && (
-          <span className={`inbox-mark ${stands}`} data-at={standingOut} aria-hidden="true"><StandingIcon standing={stands} /></span>
+        {/* The keyboard goes to the section itself, as this goes away once that is in view. */}
+        {inbox && stands && iconHiddenAt && (
+          <a className={`inbox-mark ${stands}`} data-at={iconHiddenAt} href={inboxHref} title={limitWords(inbox, t)}
+            aria-label={t('desk.inboxNamed', { standing: limitWords(inbox, t) })}
+            onClick={() => box.current?.querySelector<HTMLElement>(`[href="${inboxHref}"]`)?.focus()}>
+            <StandingIcon standing={stands} />
+          </a>
         )}
       </div>
       <Find open={find} setOpen={onFind} sections={sections} onAction={onAction} onOpen={onOpen} onSignedOut={onSignedOut} />
@@ -90,28 +95,39 @@ export function Bar({ section, accountCurrent, listHref, tickets, inbox, find, o
  */
 const roomAround = 24
 
+/** Where `part`, a section or something in one, is along the content of the sections' box. */
+function partOf(sections: HTMLElement, part: Element) {
+  const { left, width } = part.getBoundingClientRect()
+  return { start: left - sections.getBoundingClientRect().left + sections.scrollLeft - sections.clientLeft, size: width }
+}
+
 /** Scrolls the sections' box, sideways only, by the least that shows `section` whole. */
 function bringIntoView(sections: HTMLElement, section: Element) {
-  const start = section.getBoundingClientRect().left - sections.getBoundingClientRect().left
-    + sections.scrollLeft - sections.clientLeft
   sections.scrollLeft = scrollToShow(
-    { scrolled: sections.scrollLeft, shown: sections.clientWidth },
-    { start, size: section.getBoundingClientRect().width },
+    seenOf(sections),
+    partOf(sections, section),
     roomAround,
   )
 }
 
-/** How far from an end of the sections' box an icon has to be to show, in px: clear of what the mark there covers (--gone-start in index.css). */
-const clearOfTheMark = 16
+/** How far from an end of the sections' box the icon has to be to show, in px: clear of what the mark there covers (.inbox-mark in index.css). */
+const clearOfTheMark = 18
 
 /** At which end of the sections' box the icon beside the inbox's count is out of view, if there is one. */
-function endTheStandingIsPast(sections: HTMLElement) {
+function endHidingTheIcon(sections: HTMLElement) {
   const icon = sections.querySelector('.section-count.standing svg')
-  if (!icon) return ''
-  const { left, width } = icon.getBoundingClientRect()
-  const start = left - sections.getBoundingClientRect().left + sections.scrollLeft
-  return outOfViewAt({ scrolled: sections.scrollLeft, shown: sections.clientWidth }, { start, size: width }, clearOfTheMark)
+  return icon ? outOfViewAt(seenOf(sections), partOf(sections, icon), clearOfTheMark) : ''
 }
+
+/** Marks the sections cut by the start of their box, for the stylesheet to leave them out beside the mark. */
+function markCutSections(sections: HTMLElement) {
+  for (const each of sections.children) {
+    each.toggleAttribute('data-cut', partOf(sections, each).start < sections.scrollLeft)
+  }
+}
+
+/** The part of its content that the sections' box shows. */
+const seenOf = (sections: HTMLElement) => ({ scrolled: sections.scrollLeft, shown: sections.clientWidth })
 
 /** At which ends of the sections' box sections are out of view. */
 const endsWithMore = (sections: HTMLElement) => moreToShow({
@@ -121,8 +137,8 @@ const endsWithMore = (sections: HTMLElement) => moreToShow({
 /**
  * The sections' box in a window too narrow for all the sections, where it scrolls sideways. Gives
  * the ref of the box and `more`, at which of its ends sections are out of view, for the stylesheet
- * to fade those ends, and `standingOut`, the end past which the inbox's icon is, if it has one and it
- * is out of view, for the bar to show it there.
+ * to fade those ends, and `iconHiddenAt`, the end beyond which the inbox's icon is, if it has one
+ * and it is out of view, for the bar to show it there.
  *
  * The current section is brought into view when the page changes, also while the focus is on
  * another section: a section pressed keeps the focus, and the browser's back then shows a page of
@@ -133,10 +149,11 @@ const endsWithMore = (sections: HTMLElement) => moreToShow({
 function useSectionsInView(section: Section | null, howMany: number) {
   const box = useRef<HTMLElement>(null)
   const [more, setMore] = useState<ReturnType<typeof moreToShow>>('')
-  const [standingOut, setStandingOut] = useState<ReturnType<typeof outOfViewAt>>('')
+  const [iconHiddenAt, setIconHiddenAt] = useState<ReturnType<typeof outOfViewAt>>('')
   const measure = useCallback((sections: HTMLElement) => {
     setMore(endsWithMore(sections))
-    setStandingOut(endTheStandingIsPast(sections))
+    setIconHiddenAt(endHidingTheIcon(sections))
+    markCutSections(sections)
   }, [])
 
   useEffect(() => {
@@ -176,8 +193,11 @@ function useSectionsInView(section: Section | null, howMany: number) {
     return () => sizes.disconnect()
   }, [section, howMany, measure])
 
-  return { box, more, standingOut }
+  return { box, more, iconHiddenAt }
 }
+
+/** How many messages are past the inbox time limit and how many near it, on one line. */
+const limitWords = (inbox: InboxCount, t: I18n['t']) => inboxLimitLines(inbox, t).map(({ words }) => words).join(', ')
 
 /**
  * How many messages wait in the inbox. When one is near the inbox time limit or past it the number
@@ -186,11 +206,10 @@ function useSectionsInView(section: Section | null, howMany: number) {
  */
 function WaitingCount({ inbox }: { inbox: InboxCount }) {
   const { t, formatNumber } = useI18n()
-  const lines = inboxLimitLines(inbox, t)
+  const standing = inboxStanding(inbox)
   const count = formatNumber(inbox.waiting)
-  if (lines.length === 0) return <span className="section-count">{count}</span>
-  const [{ standing }] = lines
-  const words = lines.map((line) => line.words).join(', ')
+  if (!standing) return <span className="section-count">{count}</span>
+  const words = limitWords(inbox, t)
   return (
     <span className={`section-count standing ${standing}`} title={words}>
       <StandingIcon standing={standing} />{count}<span className="visually-hidden">, {words}</span>

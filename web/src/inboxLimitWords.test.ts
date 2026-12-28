@@ -5,7 +5,7 @@ import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
 import { createI18n } from './i18n/translate'
-import { inboxLimitLines, timeLimitWords } from './inboxLimitWords'
+import { inboxLimitLines, inboxStanding, timeLimitWords } from './inboxLimitWords'
 
 const english = createI18n({ locale: 'en', catalog: en as Catalog }, () => {})
 const inItalian = createI18n({ locale: 'it', catalog: italian as Catalog }, () => {})
@@ -42,6 +42,7 @@ describe('how many messages of the inbox are past the limit or near it', () => {
     ]],
   ])('%s', (_, near, past, expected) => {
     const lines = (t: typeof english.t) => inboxLimitLines({ waiting: 7, near, past }, t)
+    expect(inboxStanding({ waiting: 7, near, past })).toBe(expected[0]?.[0] ?? null)
     expect(lines(english.t)).toEqual(expected.map(([standing, words]) => ({ standing, words })))
     expect(lines(inItalian.t)).toEqual(expected.map(([standing, , words]) => ({ standing, words })))
   })

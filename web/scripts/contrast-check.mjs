@@ -60,7 +60,8 @@ export const pairs = [
   ['surface', ['suggest', 'suggest-hover'], TEXT],
   // What is as it should be, on every surface.
   ['good', surfaces, TEXT],
-  // An asset's warning on the chosen line of the panel that finds things, in the accent's tint.
+  // On the accent's tint: an asset's warning on the chosen line of the panel that finds things, and
+  // the count of the inbox with a message near its time limit while the Inbox is the current section.
   ['warn', ['accent-soft'], TEXT],
   // The shape of an add-on's warning on the band of an asset with a problem.
   ['warn', ['danger-bg'], GRAPHIC],

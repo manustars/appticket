@@ -60,6 +60,7 @@ export interface Messages {
   "desk.sections": { plural: false; placeholders: never; tags: never }
   "desk.tickets": { plural: false; placeholders: never; tags: never }
   "desk.inbox": { plural: false; placeholders: never; tags: never }
+  "desk.inboxNamed": { plural: false; placeholders: "standing"; tags: never }
   "desk.assets": { plural: false; placeholders: never; tags: never }
   "desk.problems": { plural: true; placeholders: "count"; tags: never }
   "desk.customers": { plural: false; placeholders: never; tags: never }

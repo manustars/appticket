@@ -166,15 +166,30 @@ impl Counted {
         let (state, left) = if now > due_at {
             (State::Past, -self.by.between(due_at, now).ok()?)
         } else {
-            let left = self.by.between(now, due_at).ok()?;
-            let given = self.working_time.whole_seconds();
-            let near = is_at_risk(left, given, self.near_below_percent);
-            (if near { State::Near } else { State::InTime }, left)
+            self.not_past(due_at, now)?
         };
         Some(Standing {
             due_at,
             state,
             seconds_left: left.whole_seconds(),
         })
+    }
+
+    /// The state alone of `standing`, for who counts messages: by how much one is past the limit is
+    /// not worked out, which takes the longer the more days have gone by since.
+    pub fn state(&self, arrived_at: OffsetDateTime, now: OffsetDateTime) -> Option<State> {
+        let due_at = self.due_at(arrived_at)?;
+        if now > due_at {
+            return Some(State::Past);
+        }
+        self.not_past(due_at, now).map(|(state, _)| state)
+    }
+
+    /// Whether a message due at `due_at`, not before `now`, is near the limit, and what is left of it.
+    fn not_past(&self, due_at: OffsetDateTime, now: OffsetDateTime) -> Option<(State, Duration)> {
+        let left = self.by.between(now, due_at).ok()?;
+        let given = self.working_time.whole_seconds();
+        let near = is_at_risk(left, given, self.near_below_percent);
+        Some((if near { State::Near } else { State::InTime }, left))
     }
 }
