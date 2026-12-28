@@ -15,7 +15,8 @@ ALTER TABLE messages
                    AND sent_at IS NULL AND send_attempts = 0))
         NOT VALID;
 
--- What waits to be sent.
+-- What waits to be sent. Building it does read every message once, with the table locked: about a
+-- second for half a million of them.
 DROP INDEX messages_outbox;
 CREATE INDEX messages_outbox ON messages (created_at)
     WHERE direction = 'outbound' AND sent_at IS NULL AND sent_with IS NULL;

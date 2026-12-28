@@ -297,9 +297,10 @@ async fn changed_since_resolved(
     .await
 }
 
-/// Ends the deadlines of the ticket that have not ended, as it is closed at `at` or as others take
-/// their place then: missed after their due instant, else neither met nor missed.
-async fn end_all(
+/// Ends the deadlines of the ticket that have not ended, as it is closed at `at`, as it is resolved
+/// with nobody to reply to, or as others take their place then: missed after their due instant, else
+/// neither met nor missed.
+pub(crate) async fn end_all(
     tx: &mut Transaction<'_, Postgres>,
     ticket: Uuid,
     at: OffsetDateTime,

@@ -3362,7 +3362,7 @@ async fn announcements_are_sent_and_listed_through_the_api(db: PgPool) {
     let seen = bot.get(&format!("/api/addon/tickets/{outage}")).await;
     assert!(!seen.to_string().contains("ada@brightfield.test"), "{seen}");
 
-    replier.moves_as_before(outage, "closed").await;
+    Client::new(&db).await.moves(outage, "closed").await;
     let (status, json) = replier.call("POST", &uri, body).await;
     assert_eq!(status, StatusCode::CONFLICT, "from a closed parent: {json}");
 }

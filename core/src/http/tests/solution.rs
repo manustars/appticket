@@ -39,6 +39,22 @@ async fn desk(db: PgPool) -> Desk {
     desk
 }
 
+/// Ada departs, and her address passes to a new requester of another customer: the tickets she had
+/// keep a requester nobody can reply to.
+async fn ada_leaves(desk: &Desk) {
+    let ada: Uuid =
+        sqlx::query_scalar("SELECT requester_id FROM requester_addresses WHERE address = $1")
+            .bind(ADA)
+            .fetch_one(&desk.db)
+            .await
+            .unwrap();
+    let depart = format!("/api/requesters/{ada}/depart");
+    let (status, answer) = desk.admin.call("POST", &depart, None).await;
+    assert!(status.is_success(), "{answer}");
+    let harbor = testing::customer(&desk.db, "Harbor Lane").await;
+    opened(desk, harbor, Some(ADA)).await;
+}
+
 fn uri(number: i64, what: &str) -> String {
     format!("/api/tickets/{number}/{what}")
 }
@@ -230,12 +246,7 @@ async fn a_reply_to_the_key_requesters_that_resolves_is_kept_as_a_note_too(db: P
 async fn a_ticket_whose_requester_has_no_address_left_is_resolved_with_a_note(db: PgPool) {
     let desk = desk(db).await;
     let number = desk.ada_writes().await;
-    let ada = whole(&desk.admin, number).await.0["requester"]["id"].clone();
-    let depart = format!("/api/requesters/{}/depart", ada.as_str().unwrap());
-    let (status, answer) = desk.admin.call("POST", &depart, None).await;
-    assert!(status.is_success(), "{answer}");
-    let harbor = testing::customer(&desk.db, "Harbor Lane").await;
-    opened(&desk, harbor, Some(ADA)).await;
+    ada_leaves(&desk).await;
 
     let missing = refused(MISSING_NOTE, "solution_missing");
     assert_eq!(asks(&desk.admin, number, "resolved").await, missing);
@@ -277,20 +288,46 @@ async fn only_a_resolved_ticket_is_closed(db: PgPool) {
     assert_eq!(state(admin, number).await, "closed");
 }
 
-/// Tickets resolved or closed before the solution was asked for stay as they were, and a resolved one
-/// can be closed.
+/// A ticket resolved with nothing written, before a solution was asked for, is closed, or reopened and
+/// then resolved with its solution, as any other.
 #[sqlx::test]
-async fn tickets_of_before_the_upgrade_stay_as_they_are(db: PgPool) {
+async fn a_ticket_resolved_before_a_solution_was_asked_for_goes_on(db: PgPool) {
     let desk = desk(db).await;
-    let closed = desk.ada_writes().await;
-    let resolved = opened(&desk, desk.brightfield, None).await;
-    use crate::tickets::TicketState::{Closed, Resolved};
-    testing::set_state(&desk.db, closed, Closed).await.unwrap();
-    testing::set_state(&desk.db, resolved, Resolved)
-        .await
-        .unwrap();
-    assert_eq!(state(&desk.admin, closed).await, "closed");
-    assert_eq!(asks(&desk.admin, resolved, "closed").await.0, DONE);
+    let [closed, reopened] = [desk.ada_writes().await, desk.ada_writes().await];
+    for number in [closed, reopened] {
+        desk.admin.moves_as_before(number, "resolved").await;
+    }
+    assert_eq!(asks(&desk.admin, closed, "closed").await.0, DONE);
+    assert_eq!(asks(&desk.admin, reopened, "open").await.0, DONE);
+    assert_eq!(
+        asks(&desk.admin, reopened, "resolved").await,
+        refused(MISSING_REPLY, "solution_missing")
+    );
+}
+
+/// An empty text is nothing written, whatever it was sent as: the refusal says how the ticket's own
+/// solution is written, or, on a ticket resolved already, that the text is missing.
+#[sqlx::test]
+async fn an_empty_text_is_refused_for_what_the_ticket_needs(db: PgPool) {
+    let desk = desk(db).await;
+    let admin = &desk.admin;
+    let unreachable = desk.ada_writes().await;
+    let resolved = desk.ada_writes().await;
+    admin.moves(resolved, "resolved").await;
+    let empty = |why: &str| (REFUSED, json!({"error": why}));
+    assert_eq!(
+        notes(admin, resolved, "").await,
+        empty("A note cannot be empty.")
+    );
+    assert_eq!(
+        replies(admin, resolved, " ", "resolved").await,
+        empty("A reply cannot be empty.")
+    );
+    ada_leaves(&desk).await;
+    let missing = refused(MISSING_NOTE, "solution_missing");
+    assert_eq!(asks(admin, unreachable, "resolved").await, missing);
+    assert_eq!(replies(admin, unreachable, " ", "resolved").await, missing);
+    assert_eq!(notes(admin, unreachable, " ").await, missing);
 }
 
 #[sqlx::test]
@@ -518,7 +555,10 @@ async fn resolving_the_children_gives_each_its_solution(db: PgPool) {
             .clone()
     };
     assert_eq!(last(first).await["sent_on_ticket"], Value::Null);
-    assert_eq!(last(second).await["sent_on_ticket"], first);
+    let sent_on = json!({"number": first, "title": "Printer jams"});
+    assert_eq!(last(second).await["sent_on_ticket"], sent_on);
+    let subject = format!("Re: Printer jams [#{second}]");
+    assert_eq!(last(second).await["subject"], subject, "its own");
     assert_eq!(last(second).await["to_address"], ADA);
     let mail = desk.admin.get("/api/admin/mail").await;
     assert_eq!(mail["outbox"]["waiting"], 2, "Ada's and Ivo's: {mail}");
@@ -539,6 +579,91 @@ async fn resolving_the_children_gives_each_its_solution(db: PgPool) {
     assert!(last(second).await["sent_at"].is_string());
 
     assert_eq!(asks(&desk.admin, second, "closed").await.0, DONE);
+
+    // The other ticket is read as those that follow one another are: by its number only, when its
+    // customer is outside the agent's access.
+    let away = json!({"customer_id": harbor, "requester": "remove"});
+    let moved = uri(first, "customer");
+    desk.admin.does("PUT", &moved, away, StatusCode::OK).await;
+    let access = CustomerAccess::Only(vec![desk.brightfield]);
+    let lena = agent_with(db, "lena@northgate.test", &Permission::ALL, &access).await;
+    let seen = lena.get(&format!("/api/tickets/{second}")).await;
+    let told = seen["timeline"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        told["sent_on_ticket"],
+        json!({"number": first, "title": null})
+    );
+}
+
+/// An address removed while the children are resolved, once the message to it is queued on one child
+/// and before the other child keeps it, is a change to reload for: nothing is written.
+#[sqlx::test]
+async fn an_address_removed_while_the_children_are_resolved_is_told(db: PgPool) {
+    let desk = desk(db).await;
+    let db = &desk.db;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let own = testing::help_desk(db).await;
+    let parent = opened(&desk, own, None).await;
+    let children = [desk.ada_writes().await, desk.ada_writes().await];
+    for child in children {
+        testing::attach(db, child, parent).await.unwrap();
+    }
+    let ada: Uuid =
+        serde_json::from_value(whole(&desk.admin, children[0]).await.0["requester"]["id"].clone())
+            .unwrap();
+    crate::requesters::add_address(db, ada, "ada@home.test", &CustomerAccess::All)
+        .await
+        .unwrap();
+    // The second child is settled after the message on the first is queued.
+    let mut holder = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM ticket_deadlines WHERE ticket_id = $1 FOR UPDATE")
+        .bind(ticket_id(db, children[1]).await)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let resolving = async {
+        let resolve = uri(parent, "resolve-children");
+        let body = json!({"body": "Mail works again."});
+        desk.admin.call("POST", &resolve, Some(body)).await
+    };
+    let removing = async {
+        assert!(testing::some_statement_waits_for_a_lock(db).await);
+        crate::requesters::remove_address(db, ada, ADA, None)
+            .await
+            .unwrap();
+        holder.commit().await.unwrap();
+    };
+    let ((status, answer), ()) = tokio::join!(resolving, removing);
+    assert_eq!(status, REFUSED, "{answer}");
+    let error = answer["error"].as_str().unwrap();
+    assert!(error.ends_with("reload and try again."), "{error}");
+    for child in children {
+        assert_eq!(state(&desk.admin, child).await, "open");
+    }
+}
+
+/// With nobody left to reply to, a solution written as a note ends a first response still owed as
+/// closing the ticket does: missed once past, else neither met nor missed.
+#[sqlx::test]
+async fn a_solution_in_a_note_ends_a_first_response_nobody_can_give(db: PgPool) {
+    let desk = desk(db).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let [in_time, late] = [desk.ada_writes().await, desk.ada_writes().await];
+    ada_leaves(&desk).await;
+    desk.at("2026-03-02T13:00:00Z");
+    assert_eq!(
+        notes(&desk.admin, in_time, "Restarted it.").await.0,
+        CREATED
+    );
+    desk.at("2026-03-02T13:00:01Z");
+    assert_eq!(notes(&desk.admin, late, "Restarted it.").await.0, CREATED);
+    desk.at("2026-06-01T09:00:00Z");
+    let solved = "solution by 2026-03-05T09:00:00Z met";
+    assert_eq!(desk.stands(in_time).await, format!("Standard 1: {solved}"));
+    assert_eq!(
+        desk.stands(late).await,
+        format!("Standard 1: first_response by 2026-03-02T13:00:00Z missed, {solved}")
+    );
 }
 
 /// A solution sent as a reply is the first response of a ticket that had none, met or missed by its
@@ -639,12 +764,13 @@ async fn the_first_response_ends_with_the_solution(db: PgPool) {
     }
 }
 
-/// A help desk that cannot send mail resolves the tickets with nobody to reply to.
+/// Where no mail is sent a ticket with a requester is not resolved, and the refusal says what to set;
+/// one with nobody to reply to is, with a note.
 #[sqlx::test]
 async fn without_a_sender_a_ticket_with_a_requester_says_that_mail_is_missing(db: PgPool) {
     let desk = desk(db).await;
     let number = desk.ada_writes().await;
-    let state = AppState {
+    let no_sender = AppState {
         sender: None,
         ..desk.state.clone()
     };
@@ -655,11 +781,16 @@ async fn without_a_sender_a_ticket_with_a_requester_says_that_mail_is_missing(db
         &CustomerAccess::All,
     )
     .await
-    .in_state(state);
+    .in_state(no_sender);
     let (status, answer) = replies(&mute, number, "Restart it.", "resolved").await;
     assert_eq!(status, REFUSED);
     assert_eq!(
         answer["error"],
-        "Sending mail is not configured on this help desk."
+        "Sending mail is not configured on this help desk: whoever installs it sets HD_MAIL_FROM \
+         and HD_SMTP_URL."
     );
+    assert_eq!(state(&desk.admin, number).await, "open");
+    let nobodys = opened(&desk, desk.brightfield, None).await;
+    assert_eq!(notes(&mute, nobodys, "Replaced it.").await.0, CREATED);
+    assert_eq!(state(&desk.admin, nobodys).await, "resolved");
 }

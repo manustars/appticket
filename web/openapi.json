@@ -14191,7 +14191,7 @@
       },
       "FollowedTicket": {
         "type": "object",
-        "description": "The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket\nthat follows a closed one. An agent without access to its customer, such as when it was moved\nsince or is another customer's, sees its number only, and cannot open it.",
+        "description": "The closed ticket a ticket follows, or that a message waiting in the inbox answers, or a ticket\nthat follows a closed one, or the one a reply was sent on. An agent without access to its customer,\nsuch as when it was moved since or is another customer's, sees its number only, and cannot open it.",
         "required": [
           "number"
         ],
@@ -15071,12 +15071,15 @@
             "description": "When an outbound message left; empty while it waits in the outbox."
           },
           "sent_on_ticket": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The number of the other ticket it was sent on, for the solution given to several children of\none parent whose requester is the same person, who got it once."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowedTicket",
+                "description": "The other ticket it was sent on, for the solution given to several children of one parent\nwhose requester is the same person, who got it once."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "subject": {
             "type": "string"

@@ -140,8 +140,9 @@ function Entry({ entry, requester }: {
           <span>
             {entry.sent_on_ticket
               ? rich('entry.replySentOn', {
-                address: entry.to_address ?? '—', number: String(entry.sent_on_ticket),
-                link: (inner) => <a href={ticketHref(entry.sent_on_ticket!)}>{inner}</a>,
+                address: entry.to_address ?? '—', number: String(entry.sent_on_ticket.number),
+                // By its number only where the agent cannot open it.
+                link: (inner) => (entry.sent_on_ticket?.title ? <a href={ticketHref(entry.sent_on_ticket.number)}>{inner}</a> : inner),
               })
               : t('entry.reply', { address: entry.to_address ?? '—' })}
           </span>{' '}
