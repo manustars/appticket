@@ -111,6 +111,7 @@ export function TicketServices({ ticket, onChanged, onSignedOut }: Props) {
 
   return (
     <Card title={t('links.services')} ref={card}>
+      {ticket.services.length === 0 && <p className="empty">{t('links.noServices')}</p>}
       {ticket.services.length > 0 && (
         <ul className="items wraps">
           {ticket.services.map((s) => (

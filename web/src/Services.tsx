@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import {
   createService,
   getService,
@@ -167,7 +167,6 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
   const action = useAction(onSignedOut)
   // What is typed while editing; null when not editing.
   const [draft, setDraft] = useState<{ name: string; description: string } | null>(null)
-  const id = useId()
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -181,9 +180,9 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
 
   const head = (
     <PageHead back={{ href: servicesHref, label: t('service.back') }} title={s.name}
-      line={s.retired_at ? <span className="marker retired">{t('marker.retired')}</span> : null}
+      line={s.retired_at ? <Tag tone="ended">{t('marker.retired')}</Tag> : null}
       actions={!readOnly && draft === null && (
-        <button type="button" className="link" onClick={() => setDraft({ name: s.name, description: s.description })}>
+        <button type="button" onClick={() => setDraft({ name: s.name, description: s.description })}>
           {t('action.edit')}
         </button>
       )} />
@@ -199,8 +198,7 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
   return (
     <>
       {head}
-      <section className="panel" aria-labelledby={`${id}-title`}>
-        <h2 id={`${id}-title`}>{t('service.editTitle', { name: s.name })}</h2>
+      <Card title={t('service.editTitle', { name: s.name })}>
         <form className="inline-form service-edit" onSubmit={submit}>
           <label className="wide">
             {t('services.name')}
@@ -216,7 +214,7 @@ function ServiceHeading({ service: s, readOnly, onChanged, onSignedOut }: PartPr
           </button>
         </form>
         <Problem error={action.error} />
-      </section>
+      </Card>
     </>
   )
 }
@@ -231,7 +229,7 @@ function Retire({ service: s, onChanged, onSignedOut }: Omit<PartProps, 'readOnl
   }
 
   return (
-    <section className="panel danger-zone">
+    <Card className="danger-zone">
       <div className="danger-row">
         <p className="hint">{t('service.retireHint')}</p>
         <button type="button" className="danger" disabled={action.busy} onClick={retire}>
@@ -239,7 +237,7 @@ function Retire({ service: s, onChanged, onSignedOut }: Omit<PartProps, 'readOnl
         </button>
       </div>
       <Problem error={action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -248,7 +246,6 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
   const customers = useLoad(loadCustomers, onSignedOut)
   const action = useAction(onSignedOut)
   const [customerId, setCustomerId] = useState('')
-  const id = useId()
   const candidates = customers.data?.filter((c) => !s.used_by.some((u) => u.id === c.id)) ?? []
 
   function add(event: FormEvent) {
@@ -266,13 +263,17 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('service.usedBy')}</h2>
+    <Card title={t('service.usedBy')}>
+      {s.used_by.length === 0 && (
+        <p className="empty">
+          {readOnly ? t('service.usedByEmpty') : t('service.usedByEmptyAdd', { action: t('service.addCustomer') })}
+        </p>
+      )}
       <ul className="items">
         {s.used_by.map((c) => (
           <li key={c.id}>
             <a href={customerHref(c.id, 'services')}>{c.name}</a>
-            {c.is_help_desk && <> <span className="marker">{t('marker.helpDesk')}</span></>}
+            {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
             {/* The help desk's own organization uses every service, always. */}
             {!readOnly && !c.is_help_desk && (
               <button type="button" className="link danger" disabled={action.busy}
@@ -300,7 +301,7 @@ function UsedBy({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
         </form>
       )}
       <Problem error={customers.error ?? action.error} />
-    </section>
+    </Card>
   )
 }
 
@@ -310,7 +311,6 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
   const action = useAction(onSignedOut)
   const [customerId, setCustomerId] = useState('')
   const [assetId, setAssetId] = useState('')
-  const id = useId()
   const loadAssets = useCallback(
     (): Promise<Asset[]> => (customerId ? listCustomerAssets(customerId) : Promise.resolve([])),
     [customerId])
@@ -335,11 +335,12 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
   }
 
   return (
-    <section className="panel" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t('service.runsOn')}</h2>
+    <Card title={t('service.runsOn')}>
       <p className="hint">{t('service.runsOnHint')}</p>
       {s.runs_on.length === 0 ? (
-        <p className="empty">{t('service.runsOnEmpty')}</p>
+        <p className="empty">
+          {readOnly ? t('service.runsOnEmpty') : t('service.runsOnEmptyLink', { action: t('service.linkAsset') })}
+        </p>
       ) : (
         <table className="data">
           <thead>
@@ -355,7 +356,7 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
                 <td>
                   {a.name}
                   {a.retired_at && (
-                    <> <span className="marker retired">{t('assets.retired', { date: formatTime(a.retired_at) })}</span></>
+                    <> <Tag tone="ended">{t('assets.retired', { date: formatTime(a.retired_at) })}</Tag></>
                   )}
                 </td>
                 <td><a href={customerHref(a.customer_id)}>{a.customer_name}</a></td>
@@ -399,6 +400,6 @@ function RunsOn({ service: s, readOnly, onChanged, onSignedOut }: PartProps) {
         </form>
       )}
       <Problem error={customers.error ?? assets.error ?? action.error} />
-    </section>
+    </Card>
   )
 }

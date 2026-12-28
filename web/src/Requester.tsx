@@ -93,7 +93,8 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
         </div>
       </div>
       <Card title={t('requester.heldAssets')}>
-        <HeldAssets assets={r.held_assets} />
+        <HeldAssets assets={r.held_assets}
+          settable={can('catalog.manage') && !r.departed_at && !r.customer.offboarded} />
       </Card>
       {/* Side by side as they come, since which of them there are depends on the agent and the requester. */}
       <div className="card-columns">
@@ -107,7 +108,9 @@ export function RequesterPage({ id, onChanged, onSignedOut }: PageProps) {
       {/* Last: there can be many, and they come after the rest, which they would push down. */}
       <Card title={t('requester.tickets')}>
         <Problem error={tickets.error} />
-        {tickets.data?.length === 0 && <p className="empty">{t('requester.noTickets')}</p>}
+        {tickets.data?.length === 0 && <p className="empty">
+          {t(r.departed_at || r.customer.offboarded ? 'requester.noTickets' : 'requester.noTicketsYet')}
+        </p>}
         {/* Every ticket here is theirs: no line under each title repeats who. */}
         {tickets.data && tickets.data.length > 0 && <TicketTable tickets={tickets.data} />}
       </Card>

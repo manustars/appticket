@@ -6,6 +6,7 @@ import { acceptProposal, discardProposal, type Permission, type Proposal, type T
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { useSession } from './session'
+import { Tag } from './Tag'
 import { TopicPath } from './TopicPicker'
 import { useAction } from './useAction'
 
@@ -23,9 +24,9 @@ function needs(proposal: Proposal, onMessage: boolean, accepting: boolean): Perm
 function SuggestionTag({ by }: { by: Pick<Proposal, 'addon' | 'addon_display_name'> }) {
   const { t } = useI18n()
   return (
-    <span className="suggestion-tag">
+    <Tag tone="suggest">
       {t('proposals.suggestedBy', { addon: addonName(by.addon, by.addon_display_name) })}
-    </span>
+    </Tag>
   )
 }
 

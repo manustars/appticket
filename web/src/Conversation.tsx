@@ -15,15 +15,19 @@ import { assetHref } from './route'
 import { useSession } from './session'
 import { Tag } from './Tag'
 
-export function Conversation({ ticket, history }: {
+export function Conversation({ ticket, writable, history }: {
   ticket: TicketDetail
+  /** The agent can write on the ticket, in the composer under the conversation. */
+  writable: boolean
   /** The ticket's history, newest first, as far as it could be read. */
   history: readonly TicketChange[]
 }) {
   const { t } = useI18n()
   return (
     <Card className="conversation-card">
-      {ticket.timeline.length === 0 && <p className="empty">{t('ticket.emptyTimeline')}</p>}
+      {ticket.timeline.length === 0 && <p className="empty">
+        {t(writable ? 'ticket.emptyTimelineWrite' : 'ticket.emptyTimeline')}
+      </p>}
       {/* Its marks are taken away by the style, and the role with them in some browsers. */}
       <ol role="list">
         {conversationOf(ticket.timeline, history).map((item, i) => item.kind === 'change'
@@ -165,8 +169,8 @@ function Entry({ entry, requester }: {
 /** Where an outgoing message stands: sent, still in the outbox, or given up on. */
 function SendStatus({ sentAt, gaveUp }: { sentAt?: string | null, gaveUp: boolean }) {
   const { t, formatTime } = useI18n()
-  if (sentAt) return <span className="status sent">{t('entry.sent', { time: formatTime(sentAt) })}</span>
+  if (sentAt) return <Tag>{t('entry.sent', { time: formatTime(sentAt) })}</Tag>
   return gaveUp
-    ? <span className="status failed">{t('entry.notSent')}</span>
-    : <span className="status queued">{t('entry.queued')}</span>
+    ? <Tag tone="danger">{t('entry.notSent')}</Tag>
+    : <Tag>{t('entry.queued')}</Tag>
 }

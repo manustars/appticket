@@ -4,6 +4,7 @@ import { CustomerOptions, TopicOptions } from './FilterOptions'
 import { useI18n } from './i18n/context'
 import { ShortInstant } from './Instant'
 import { Pill, Pills } from './Pills'
+import { PriorityTag } from './PriorityTag'
 import { TicketStateMark } from './StateMark'
 import { TopicPath } from './TopicPicker'
 import {
@@ -50,7 +51,7 @@ export function TicketTable({ tickets }: { tickets: TicketSummary[] }) {
             <td>{ticket.sites.length > 0 ? ticket.sites.map((s) => s.name).join(', ') : '—'}</td>
             <td>{ticket.assignee_name ?? '—'}</td>
             <td><TicketStateMark state={ticket.state} /></td>
-            <td><span className={`priority ${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span></td>
+            <td><PriorityTag priority={ticket.priority} done={ticket.state === 'resolved' || ticket.state === 'closed'} /></td>
             <td className="when"><ShortInstant at={ticket.updated_at} /></td>
           </tr>
         ))}

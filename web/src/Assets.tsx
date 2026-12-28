@@ -20,6 +20,7 @@ import type { I18n } from './i18n/translate'
 import { Problem } from './Problem'
 import { adminHref, assetHref } from './route'
 import { canInstallationWide, useSession } from './session'
+import { Tag } from './Tag'
 import { useAction, useLoad } from './useAction'
 
 const none = <span className="muted">—</span>
@@ -65,17 +66,17 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
       {a.source_addon && (
         <>
           {' '}
-          <span className="marker source" title={a.reference ?? undefined}>
+          <Tag title={a.reference ?? undefined}>
             {t('assets.fromAddon', { addon: addonName(a.source_addon, a.source_addon_display_name) })}
-          </span>
+          </Tag>
         </>
       )}
       {a.linked_addons.map((l) => (
         <span key={l.addon}>
           {' '}
-          <span className="marker linked" title={l.reference}>
+          <Tag title={l.reference}>
             {t('assets.linkedAddon', { addon: addonName(l.addon, l.addon_display_name ?? null) })}
-          </span>
+          </Tag>
         </span>
       ))}
     </>
@@ -83,9 +84,13 @@ export function AssetSource({ asset: a }: { asset: Asset }) {
 }
 
 /** The assets a requester holds, as their page lists them. */
-export function HeldAssets({ assets }: { assets: Asset[] }) {
+export function HeldAssets({ assets, settable }: {
+  assets: Asset[]
+  /** The agent can make the requester the holder of an asset. */
+  settable: boolean
+}) {
   const { t } = useI18n()
-  if (assets.length === 0) return <p className="empty">{t('assets.noneHeld')}</p>
+  if (assets.length === 0) return <p className="empty">{t(settable ? 'assets.noneHeldSet' : 'assets.noneHeld')}</p>
   return (
     <table className="data">
       <thead>

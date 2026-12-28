@@ -58,7 +58,8 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, formatNumber } = useI18n()
   const customers = useLoad(loadAll, onSignedOut)
   // Adding, importing, offboarding and bringing back customers belong to the whole installation.
-  const canAdd = canInstallationWide(useSession(), 'customers.manage')
+  const session = useSession()
+  const canAdd = canInstallationWide(session, 'customers.manage')
   // The form that adds a customer opens from the page's action, above the list, and closing it
   // gives the keyboard back to the action.
   const [adding, setAdding] = useState(false)
@@ -84,35 +85,42 @@ export function Customers({ onSignedOut }: { onSignedOut: () => void }) {
       {canAdd && adding && <AddCustomer onCancel={closeForm} onSignedOut={onSignedOut} />}
       {customers.data && (
         <Card>
-          <table className="data opening">
-            <thead>
-              <tr>
-                <th>{t('customers.name')}</th><th>{t('customers.domains')}</th>
-                <th>{t('customers.sla')}</th>
-                <th className="figure">{t('customers.requesters')}</th>
-                <th className="figure">{t('customers.activeTickets')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customers.data.map((c) => (
-                // The name is the link; the rest of the row is a larger target for the mouse.
-                <tr key={c.id} className={c.offboarded_at ? 'offboarded' : ''} onClick={() => go(customerHref(c.id))}>
-                  <td>
-                    <a href={customerHref(c.id)}>{c.name}</a>
-                    {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
-                    {c.offboarded_at && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
-                  </td>
-                  <td className="wrap">{c.domains.length ? c.domains.join(', ') : <span className="muted">—</span>}</td>
-                  <td className="wrap">
-                    <span className={c.sla.name === null ? 'muted' : undefined}>{customerSlaWords(c.sla, t)}</span>
-                    {c.sla.retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}
-                  </td>
-                  <td className="figure">{formatNumber(c.requesters)}</td>
-                  <td className="figure">{formatNumber(c.active_tickets)}</td>
+          {customers.data.length === 0 ? (
+            <p className="empty">
+              {canAdd ? t('customers.emptyAdd', { add: t('customers.add'), import: t('customers.import') })
+                : t(session.allCustomers ? 'customers.empty' : 'customers.emptyLimited')}
+            </p>
+          ) : (
+            <table className="data opening">
+              <thead>
+                <tr>
+                  <th>{t('customers.name')}</th><th>{t('customers.domains')}</th>
+                  <th>{t('customers.sla')}</th>
+                  <th className="figure">{t('customers.requesters')}</th>
+                  <th className="figure">{t('customers.activeTickets')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {customers.data.map((c) => (
+                  // The name is the link; the rest of the row is a larger target for the mouse.
+                  <tr key={c.id} className={c.offboarded_at ? 'offboarded' : ''} onClick={() => go(customerHref(c.id))}>
+                    <td>
+                      <a href={customerHref(c.id)}>{c.name}</a>
+                      {c.is_help_desk && <> <Tag>{t('marker.helpDesk')}</Tag></>}
+                      {c.offboarded_at && <> <Tag tone="ended">{t('marker.offboarded')}</Tag></>}
+                    </td>
+                    <td className="wrap">{c.domains.length ? c.domains.join(', ') : <span className="muted">—</span>}</td>
+                    <td className="wrap">
+                      <span className={c.sla.name === null ? 'muted' : undefined}>{customerSlaWords(c.sla, t)}</span>
+                      {c.sla.retired && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}
+                    </td>
+                    <td className="figure">{formatNumber(c.requesters)}</td>
+                    <td className="figure">{formatNumber(c.active_tickets)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
       )}
     </div>
@@ -440,7 +448,11 @@ function Domains({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
     <Card title={t('customer.domains')}>
       <p className="hint">{t('customer.domainsHint')}</p>
       {c.domains.length === 0 ? (
-        <p className="empty">{t('customer.noDomains')}</p>
+        <p className="empty">
+          {!readOnly && allCustomers
+            ? t('customer.noDomainsAdd', { action: t('customer.addDomain') })
+            : t('customer.noDomains')}
+        </p>
       ) : (
         // Each domain a pill; its cross, named for screen readers and under the pointer, removes it.
         <ul className="chips cross-pills">
@@ -584,7 +596,11 @@ function ExternalReferences({ customer: c, readOnly, onChanged, onSignedOut }: P
         {t('externalReferences.hintUse')}
       </p>
       {c.external_references.length === 0 ? (
-        <p className="empty">{t('externalReferences.empty')}</p>
+        <p className="empty">
+          {readOnly
+            ? t('externalReferences.empty')
+            : t('externalReferences.emptyAdd', { action: t('externalReferences.add') })}
+        </p>
       ) : (
         <table className="data">
           <thead>
@@ -736,7 +752,7 @@ function Sites({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
     <Card title={t('sites.title')}>
       <p className="hint">{t('sites.hint')}</p>
       {c.sites.length === 0 ? (
-        <p className="empty">{t('sites.empty')}</p>
+        <p className="empty">{readOnly ? t('sites.empty') : t('sites.emptyAdd', { action: t('sites.add') })}</p>
       ) : (
         // The row being edited submits the form below by its id, so that the table sits in no form.
         <table className="data">
@@ -770,7 +786,7 @@ function Sites({ customer: c, readOnly, onChanged, onSignedOut }: PartProps) {
                 <td>
                   {s.name}
                   {s.retired_at && (
-                    <> <span className="marker retired">{t('sites.retired', { date: formatTime(s.retired_at) })}</span></>
+                    <> <Tag tone="ended">{t('sites.retired', { date: formatTime(s.retired_at) })}</Tag></>
                   )}
                 </td>
                 <td>{s.address}</td>
@@ -848,7 +864,11 @@ function Requesters({ customer: c, readOnly, onChanged, onSignedOut }: PartProps
   return (
     <Card title={t('customer.requesters')}>
       {c.requester_list.length === 0 ? (
-        <p className="empty">{t('customer.noRequesters')}</p>
+        <p className="empty">
+          {readOnly
+            ? t('customer.noRequesters')
+            : t('customer.noRequestersAdd', { action: t('customer.addRequester') })}
+        </p>
       ) : (
         // Each requester's page has their addresses and details, and changes them.
         <>
@@ -948,13 +968,18 @@ function CustomerServices({ customer: c, readOnly, onSignedOut }: Omit<PartProps
     <Card title={t('customerServices.title')}>
       {c.is_help_desk && <p className="hint">{t('customerServices.helpDeskUsesAll')}</p>}
       <Problem error={used.error ?? all.error} />
-      {used.data?.length === 0 && <p className="empty">{t('customerServices.empty')}</p>}
+      {used.data?.length === 0 && (
+        <p className="empty">
+          {readOnly || candidates.length === 0 ? t('customerServices.empty')
+            : t('customerServices.emptyStart', { action: t('customerServices.start') })}
+        </p>
+      )}
       {used.data && used.data.length > 0 && (
         <ul className="items">
           {used.data.map((s) => (
             <li key={s.id}>
               <a href={serviceHref(s.id)}>{s.name}</a>
-              {s.retired_at && <> <span className="marker retired">{t('marker.retired')}</span></>}
+              {s.retired_at && <> <Tag tone="ended">{t('marker.retired')}</Tag></>}
               {!readOnly && !c.is_help_desk && (
                 <button type="button" className="link danger" disabled={action.busy}
                   aria-label={t('customerServices.stopNamed', { name: s.name })} onClick={() => stop(s.id)}>

@@ -220,7 +220,11 @@ function TicketList({ list, heading, open, filter, onFilter, ofCustomer }: {
       </div>
       {list.error !== null && <p className="error" role="alert">{errorText(list.error)}</p>}
       {tickets !== null && tickets.length === 0 && (
-        <p className="empty">{filter === 'all' ? t('portal.tickets.none') : t('portal.tickets.noneHere')}</p>
+        <p className="empty">
+          {filter === 'all' && t('portal.tickets.none', { action: t('portal.tickets.new') })}
+          {filter === 'notClosed' && t('portal.tickets.noneOpen', { action: t('portal.tickets.new'), all: t('portal.filter.all') })}
+          {filter === 'closed' && t('portal.tickets.noneHere', { all: t('portal.filter.all') })}
+        </p>
       )}
       {tickets !== null && tickets.length > 0 && (
         <ul>
@@ -407,7 +411,9 @@ function Ticket({ number, numberInAddress, ofCustomer, listSettled, writings, on
           <section className="portal-conversation" aria-labelledby={conversation}>
             <h3 id={conversation}>{t('portal.ticket.conversation')}</h3>
             {ticket.conversation.length === 0
-              ? <p className="empty">{t('portal.ticket.noMessages')}</p>
+              ? <p className="empty">
+                {t(ticket.state === 'closed' ? 'portal.ticket.noMessages' : 'portal.ticket.noMessagesWrite')}
+              </p>
               : <ol>{ticket.conversation.map((message) => <Message key={message.id} message={message} />)}</ol>}
           </section>
           <WriteMessage number={ticket.number} closed={ticket.state === 'closed'} ofCustomer={ofCustomer} writings={writings}

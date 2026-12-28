@@ -35,9 +35,8 @@ const tints = ['accent-soft', 'warn-bg', 'note-bg', 'danger-bg', 'suggest-bg']
 // [foreground, backgrounds, minimum]: the foreground on each of the backgrounds.
 export const pairs = [
   // Text and secondary text on every surface and soft tint; the text also on a menu's entry and on
-  // a quiet button under the pointer (--line). Muted text is also the ticket list's dimmed resolved
-  // and closed rows, on the surface, on a hovered row (--bg) and on their priority badge
-  // (--warn-bg), and what a field asks for while it is empty, on the field's fill (--surface).
+  // a quiet button under the pointer (--line). Muted text is also a requester's dimmed resolved
+  // and closed tickets, on the surface and on a hovered row (--bg), and what a field asks for while it is empty, on the field's fill (--surface).
   ['text', [...surfaces, ...tints, 'line'], TEXT],
   ['muted', [...surfaces, ...tints], TEXT],
   // The accent as text, on every surface and soft tint: links, the current choice (a pressed
@@ -48,15 +47,14 @@ export const pairs = [
   ['on-accent', ['accent', 'accent-hover'], TEXT],
   // Errors and what is wrong, on every surface and soft tint.
   ['danger', [...surfaces, ...tints], TEXT],
-  ['on-danger', ['danger'], TEXT],
-  // What asks for attention soon, on every surface and in its own tint: a warning's words, the
-  // priority badge and the open ticket's High and Urgent priority control (also Urgent's outline,
+  // What asks for attention soon, on every surface and in its own tint: a warning's words, a
+  // High priority's tag and the open ticket's High and Urgent priority control (also Urgent's outline,
   // a graphic, on both).
   ['warn', [...surfaces, 'warn-bg'], TEXT],
   // Notes and add-ons' suggestions: their words on their tint and on the surface.
   ['note-ink', ['note-bg', 'surface'], TEXT],
   // A note's button, at rest and under the pointer.
-  ['note-button-text', ['note-button', 'note-button-hover'], TEXT],
+  ['surface', ['note-ink', 'note-hover'], TEXT],
   ['suggest', ['suggest-bg', 'surface'], TEXT],
   // A proposal's Accept button, filled with the suggestions' colour, at rest and under the pointer.
   ['surface', ['suggest', 'suggest-hover'], TEXT],

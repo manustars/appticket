@@ -88,7 +88,8 @@ export function AssetsOnTicket({ ticket, onChanged, onAttempted, onSignedOut }: 
 
   return (
     <section className="context-part" aria-label={t('ticketAssets.label')} ref={section} tabIndex={-1}>
-      {linked && <h2>{t('links.assets')}</h2>}
+      <h2>{t('links.assets')}</h2>
+      {!linked && <p className="empty">{t('ticketAssets.none')}</p>}
       {linked && (
         <LinkedAssets ticket={ticket} unlinking={action.busy} onUnlink={locked ? null : unlink}
           onAttempted={onAttempted} onSignedOut={onSignedOut} />

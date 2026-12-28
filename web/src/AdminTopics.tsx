@@ -349,7 +349,7 @@ export function AdminTopics({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       <Problem error={action.error} />
       <Problem error={topics.error} />
-      {tree && shown(tree).length === 0 && <p className="empty">{t('topics.empty')}</p>}
+      {tree && shown(tree).length === 0 && <p className="empty">{t('topics.empty', { action: t('topics.add') })}</p>}
       {tree && shown(tree).length > 0 && branch(tree)}
       {retired.length > 0 && (
         <>
