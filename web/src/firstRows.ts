@@ -9,17 +9,20 @@ export const FIRST = 10
 export const firstRows = <Row>(rows: Row[], { open, onPaper }: { open: boolean; onPaper: boolean }): Row[] =>
   (open && !onPaper ? rows : rows.slice(0, FIRST))
 
-/** Where the tickets are, for a list of them: in the CSV export of the page, or in the CSV file of a report for a customer. */
-export type TicketsIn = 'page' | 'report'
-
 /**
  * The line under a list on paper: how many rows it `shown`, `of` how many there are, or null where it has
- * them all. Under a list of `tickets` also where they are. The file has those opened in the period, while the list
- * can have older ones, so the line says which.
+ * them all. Under a list `ofTickets` also where they are: in the CSV export of the page, or `inReport`, a report
+ * for a customer, in its own CSV file. The file has those opened in the period, while the list can have older
+ * ones, so the line says which.
  */
-export function cutWords({ shown, of, tickets }: { shown: number; of: number; tickets?: TicketsIn }, { t, formatNumber }: Pick<I18n, 't' | 'formatNumber'>): string | null {
+export function cutWords({ shown, of, ofTickets, inReport }: {
+  shown: number
+  of: number
+  ofTickets: boolean
+  inReport: boolean
+}, { t, formatNumber }: Pick<I18n, 't' | 'formatNumber'>): string | null {
   if (of <= shown) return null
   const counts = { shown: formatNumber(shown), of: formatNumber(of) }
-  if (!tickets) return t('statistics.paper.cut', counts)
-  return t(tickets === 'report' ? 'statistics.paper.cutTicketsInReport' : 'statistics.paper.cutTickets', counts)
+  if (!ofTickets) return t('statistics.paper.cut', counts)
+  return t(inReport ? 'statistics.paper.cutTicketsInReport' : 'statistics.paper.cutTickets', counts)
 }

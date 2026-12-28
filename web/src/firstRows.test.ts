@@ -38,29 +38,32 @@ describe('the rows of a list that show', () => {
 })
 
 describe('the line under a list on paper', () => {
-  it('says how many of how many, of every one there is and not of those the core listed', () => {
-    expect(cutWords({ shown: 10, of: 100 }, english)).toBe('10 of 100')
-    expect(cutWords({ shown: 10, of: 12_345 }, english)).toBe('10 of 12,345')
-    expect(cutWords({ shown: 10, of: 100 }, inItalian)).toBe('10 su 100')
-    expect(cutWords({ shown: 10, of: 12_345 }, inItalian)).toBe('10 su 12.345')
+  const list = { shown: 10, of: 214, ofTickets: false, inReport: false }
+
+  it('says how many rows are printed and how many there are', () => {
+    expect(cutWords(list, english)).toBe('10 of 214')
+    expect(cutWords({ ...list, of: 12_345 }, english)).toBe('10 of 12,345')
+    expect(cutWords(list, inItalian)).toBe('10 su 214')
+    expect(cutWords({ ...list, of: 12_345 }, inItalian)).toBe('10 su 12.345')
   })
 
   it('is not there where nothing is left out', () => {
-    expect(cutWords({ shown: 10, of: 10, tickets: 'page' }, english)).toBeNull()
-    expect(cutWords({ shown: 0, of: 0 }, english)).toBeNull()
+    expect(cutWords({ ...list, of: 10, ofTickets: true }, english)).toBeNull()
+    expect(cutWords({ ...list, shown: 0, of: 0 }, english)).toBeNull()
   })
 
   it('says which tickets are in the CSV export under a list of tickets', () => {
-    expect(cutWords({ shown: 10, of: 214, tickets: 'page' }, english))
+    expect(cutWords({ ...list, ofTickets: true }, english))
       .toBe('10 of 214. The tickets opened in the period are all in the CSV export.')
-    expect(cutWords({ shown: 10, of: 214, tickets: 'page' }, inItalian))
-      .toBe('10 su 214. I ticket aperti nel periodo sono tutti nell\'esportazione CSV.')
+    expect(cutWords({ ...list, ofTickets: true }, inItalian))
+      .toBe('10 su 214. I nuovi ticket del periodo sono tutti nel file CSV.')
   })
 
-  it('names the file of the report in a report for a customer, who has no export', () => {
-    expect(cutWords({ shown: 10, of: 11, tickets: 'report' }, english))
-      .toBe('10 of 11. The tickets opened in the period are all in the CSV file of this report.')
-    expect(cutWords({ shown: 10, of: 11, tickets: 'report' }, inItalian))
-      .toBe('10 su 11. I ticket aperti nel periodo sono tutti nel file CSV di questo resoconto.')
+  it('names the CSV file of the report in a report for a customer, under a list of tickets alone', () => {
+    expect(cutWords({ ...list, ofTickets: true, inReport: true }, english))
+      .toBe('10 of 214. The tickets opened in the period are all in the CSV file of this report.')
+    expect(cutWords({ ...list, ofTickets: true, inReport: true }, inItalian))
+      .toBe('10 su 214. I nuovi ticket del periodo sono tutti nel file CSV di questo resoconto.')
+    expect(cutWords({ ...list, inReport: true }, english)).toBe('10 of 214')
   })
 })

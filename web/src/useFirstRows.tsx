@@ -9,26 +9,29 @@ import { useOnPaper } from './paper'
 /**
  * `all`: what the button that shows every row says, and `first` the one that goes back to the first. `of`:
  * how many there are, where the core gives only the first of them as `rows`. `ofTickets`: whether each row
- * is of a ticket. `more`: what stands under the rows, nothing where they all show at first.
+ * is of a ticket. `chart`: whether a chart draws them, whose table has every row on paper. `more`: what
+ * stands under the rows, nothing where they all show at first.
  */
 export function useFirstRows<Row>(
   rows: Row[],
   all: 'statistics.sla.allCustomers' | 'statistics.sla.allNow' | 'statistics.sla.allMissed' | 'statistics.times.allTopics'
     | 'statistics.customers.allRequesters' | 'statistics.customers.allAssets' | 'statistics.team.allAgents',
-  { first = 'statistics.firstRows', of = rows.length, ofTickets = false }: {
+  { first = 'statistics.firstRows', of = rows.length, ofTickets = false, chart = false }: {
     first?: 'statistics.firstRows' | 'statistics.firstRowsFeminine'
     of?: number
     ofTickets?: boolean
+    chart?: boolean
   } = {},
 ): { shown: Row[]; more: ReactNode } {
   const i18n = useI18n()
   const { t } = i18n
   const [open, setOpen] = useState(false)
   const onPaper = useOnPaper()
-  const report = useCustomerReport()
+  const inReport = useCustomerReport() !== null
+  if (onPaper && chart) return { shown: rows, more: null }
   const shown = firstRows(rows, { open, onPaper })
   if (onPaper) {
-    const cut = cutWords({ shown: shown.length, of, tickets: ofTickets ? (report ? 'report' : 'page') : undefined }, i18n)
+    const cut = cutWords({ shown: shown.length, of, ofTickets, inReport }, i18n)
     return { shown, more: cut && <p className="hint">{cut}</p> }
   }
   if (rows.length <= FIRST) return { shown, more: null }

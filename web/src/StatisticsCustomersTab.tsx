@@ -146,11 +146,10 @@ function CountCell({ count, most }: { count: number; most: number }) {
   )
 }
 
-/** The tickets opened by the topic they have now, retired topics too. On paper every one, as the table there is the chart's. */
+/** The tickets opened by the topic they have now, retired topics too. */
 function Topics({ rows }: { rows: StatisticsCustomers['by_topic'] }) {
   const { t, locale } = useI18n()
-  const onPaper = useOnPaper()
-  const { shown, more } = useFirstRows(rows, 'statistics.times.allTopics')
+  const { shown, more } = useFirstRows(rows, 'statistics.times.allTopics', { chart: true })
   const name = (topic: (typeof rows)[number]['topic']) => {
     if (!topic) return t('statistics.times.noTopic')
     const path = inLocale(topic.path, locale)
@@ -159,8 +158,8 @@ function Topics({ rows }: { rows: StatisticsCustomers['by_topic'] }) {
   return (
     <BarCard title={t('statistics.customers.byTopic')} line={t('statistics.customers.byTopicLine')}
       none={rows.length > 0 ? undefined : t('statistics.noneOpened')}
-      slotHeading={t('filters.topic')} counted={t('statistics.times.tickets')} more={onPaper ? undefined : more}
-      rows={(onPaper ? rows : shown).map(({ topic, tickets }) => ({ name: name(topic), value: tickets }))} />
+      slotHeading={t('filters.topic')} counted={t('statistics.times.tickets')} more={more}
+      rows={shown.map(({ topic, tickets }) => ({ name: name(topic), value: tickets }))} />
   )
 }
 
