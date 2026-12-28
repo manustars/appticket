@@ -136,9 +136,21 @@ export const partWords = ({ seconds, percent }: StatisticsPartOfTime, words: Wor
 /** Which hours the times count, and what a day is worth in them. */
 export function countedHoursWords({ counted, default_sla: sla, day_seconds: day }: StatisticsHours, words: Words): string {
   const { t } = words
-  const worth = day ? hoursWords(day, words) : null
-  if (!sla) return t('statistics.hours.noSla', { day: worth ?? '–' })
-  if (counted === 'clock') return t('statistics.hours.clockLine', { day: worth ?? '–' })
+  if (!sla) return t('statistics.hours.noSla', { day: day ? hoursWords(day, words) : '–' })
+  if (counted === 'clock') return `${clockWords(day, words)} ${t('statistics.hours.clockDeadlines')}`
   const said = { name: sla.name, hours: coverageWords(sla.content, words), closed: closedDaysWords(sla.content, words) }
-  return worth ? t('statistics.hours.slaLine', { ...said, day: worth }) : t('statistics.hours.slaNoDay', said)
+  return slaHoursWords(t('statistics.hours.slaDefault', said), day, words)
+}
+
+type Day = StatisticsHours['day_seconds']
+
+/** That the times count by the clock. */
+export const clockWords = (day: Day, words: Words): string =>
+  words.t('statistics.hours.clockLine', { day: day ? hoursWords(day, words) : '–' })
+
+/** That the times count in the hours of the SLAs; `usual`: what is told of the default one's, if anything. */
+export function slaHoursWords(usual: string | null, day: Day, words: Words): string {
+  const { t } = words
+  const worth = day ? t('statistics.hours.slaDay', { day: hoursWords(day, words) }) : t('statistics.hours.slaNoDay')
+  return [t('statistics.hours.slaLine'), usual, worth].filter(Boolean).join(' ')
 }

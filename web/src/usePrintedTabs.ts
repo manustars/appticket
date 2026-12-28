@@ -1,6 +1,6 @@
 // Printing the statistics, by the page's button or by the browser's own command: what is read for it, when
 // its paper is in the document (PrintedTabs.tsx), and why nothing was printed.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { getCustomer, listAllCustomers, listSlas, listTopics, statisticsAgents } from './api/client'
 import { reportTabs, slaOf } from './customerReport'
@@ -11,7 +11,7 @@ import type { I18n } from './i18n/translate'
 import type { Printed } from './PrintedTabs'
 import { statisticsQuery, type StatisticsFilters } from './route'
 import { statisticsTabs } from './statisticsTabs'
-import { useExport } from './useExport'
+import { useExport, useStillAsked } from './useExport'
 
 /** What is being printed: nothing to read when the page has no figures. */
 interface Sheet { printed: Printed | null }
@@ -30,33 +30,28 @@ export function usePrintedTabs({ asked, filters, onPage, onSignedOut }: {
 }): { busy: boolean; failure: string | null; printAll: () => void; printReport: () => void; sheet: Sheet | null } {
   const i18n = useI18n()
   const { busy, error, run } = useExport(asked, onSignedOut)
-  const askedNow = useRef<string | null>(asked)
-  useEffect(() => {
-    askedNow.current = asked
-    return () => { askedNow.current = null }
-  }, [asked])
+  // What the page asks for when all has come is what it asked for at the start, or there is nothing to print.
+  const wanted = useStillAsked(asked)
   const [sheet, setSheet] = useState<Sheet | null>(null)
-  const printAll = () => void run(async () => {
-    // What the page asks for when all has come is what it asked for at the start, or there is nothing to print.
-    const wanted = () => askedNow.current === asked
+  const print = (read: () => Promise<Pick<Printed, 'sections' | 'lists' | 'report'>>) => void run(async () => {
     const readFrom = Date.now()
+    const printed = { ...await read(), filters, readFrom }
+    flushSync(() => setSheet({ printed }))
+    window.print()
+  })
+  const printAll = () => print(async () => {
     const lists = await readFilterLists(filters, readLists, wanted)
     const sections = await readEveryTab(statisticsTabs, statisticsQuery(filters), wanted)
     if (agentsTurnedOnSince(lists)) throw new ChangedWhileRead()
-    flushSync(() => setSheet({ printed: { sections, filters, lists, readFrom } }))
-    window.print()
+    return { sections, lists }
   })
   // The report for the customer the page is filtered on, whose name and SLA are read with the figures.
-  const printReport = () => void run(async () => {
-    const wanted = () => askedNow.current === asked
-    const readFrom = Date.now()
+  const printReport = () => print(async () => {
     const lists = await readFilterLists({ ...filters, customer: '' }, readLists, wanted)
     const customer = await whileWanted(wanted, () => getCustomer(filters.customer))
     const slas = await whileWanted(wanted, () => listSlas())
     const sections = await readEveryTab(reportTabs(statisticsTabs), statisticsQuery(filters), wanted)
-    const report = { customer: customer.name, sla: slaOf(customer, slas) }
-    flushSync(() => setSheet({ printed: { sections, filters, lists, readFrom, report } }))
-    window.print()
+    return { sections, lists, report: { customer: customer.name, sla: slaOf(customer, slas) } }
   })
   useEffect(() => {
     const before = () => { if (!sheet) flushSync(() => setSheet({ printed: onPage })) }

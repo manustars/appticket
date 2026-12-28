@@ -399,6 +399,16 @@ async fn a_ticket_that_moved_keeps_the_sla_it_had_to_itself(db: PgPool) {
         let due = due.to_offset(zone).format(format).unwrap();
         assert_eq!(told[at], format!("{due} {outcome}"));
     }
+    // The report for the customer has no due instant that the other customer's SLA gave, beside how the
+    // deadline ended, nor one still to come.
+    let reported = async |customer: Uuid| {
+        let query = format!("{MARCH}&customer={customer}&for_customer=true");
+        let cells = ["solution_sla_hours", "solution_due_at", "solution_outcome"];
+        File::of(&lena, &query).await.rows(&cells)
+    };
+    assert_eq!(reported(oakmont).await, ["  ", "  missed", "  met"]);
+    let of_harbor = [&format!("11.0000 {}", told[3]), "11.0000  ", "  met"];
+    assert_eq!(reported(harbor).await, of_harbor);
 }
 
 /// Of several deadlines of a kind the file tells the last one that did not end as neither met nor
@@ -443,6 +453,16 @@ async fn a_ticket_is_told_with_the_last_of_its_deadlines(db: PgPool) {
             "24.0000 2026-03-10T10:30:00+01:00 ",
         ]
     );
+    // In the report for the customer the deadline still to come, of the last one, has no instant.
+    let report = desk
+        .export(&format!(
+            "{MARCH}&customer={}&for_customer=true",
+            desk.brightfield
+        ))
+        .await;
+    let mut told = file.rows(&cells);
+    *told.last_mut().unwrap() = "24.0000  ".into();
+    assert_eq!(report.rows(&cells), told);
     // The first response of a ticket opened by hand is not awaited, replied to or not.
     let of_ada =
         json!({"customer_id": desk.brightfield, "title": "VPN down", "requester_email": ADA});

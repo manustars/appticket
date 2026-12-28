@@ -409,9 +409,11 @@ one, as a PDF and as a CSV file. It has that customer's volumes, times, shares a
 SLA in words, and leaves out the Team tab, every agent's name, the inbox, the tickets at risk, the names of
 requesters and the names of the SLAs, whatever is turned on. It is not made while the page is filtered on an
 agent. The titles of the customer's tickets are in it as agents wrote them, except those of parent tickets,
-so a title is no place for what the customer should not read. With its headers and footers on, the browser's
-print dialog also adds the address of the page, which is the help desk's: switch them off there. The CSV file is the one above without the
-assignee, and its name ends in `for-the-customer`; it also tells when the deadlines still to come are due.
+so a title is no place for what the customer should not read. With its headers and footers on, the
+browser's print dialog also adds the address of the page, which is the help desk's: switch them off there.
+The CSV file is the one above without the assignee, and is named after the customer, as in
+`tickets_2026-03-01_2026-03-31_for-Brightfield.csv`. It does not tell when a deadline is due that is still
+to come, or that was set by the SLA of a customer the ticket was moved from.
 
 Controlling assets remotely (`assets.remote_control`) opens the desktop, terminal or files of an
 asset, beside its live details, through an add-on that offers remote access

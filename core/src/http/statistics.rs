@@ -368,8 +368,9 @@ pub struct StatisticsExport {
     #[param(inline, value_type = Option<Language>)]
     language: Option<String>,
     /// `true` for the file of the report that goes to the customer filtered on: it has no `assignee`,
-    /// whatever is turned on and whoever asks, and the title of a parent ticket is left empty. It
-    /// needs a filter on a customer, and takes none on an agent.
+    /// whatever is turned on and whoever asks, and leaves empty the title of a parent ticket and the due
+    /// instant of a deadline that has no outcome yet, or that another customer's SLA gave. It needs a
+    /// filter on a customer, and takes none on an agent.
     #[param(value_type = Option<bool>)]
     for_customer: Option<String>,
 }
@@ -408,15 +409,19 @@ impl StatisticsExport {
 /// deadlines are of the last of each kind that did not end as neither met nor missed, or else the last;
 /// of one from before the ticket moved to another customer the time the SLA gave is left out.
 /// Only while figures per agent are on, and for an agent who may see those of others, a last column,
-/// `assignee`, names who each ticket is assigned to; never in the file of a report for the customer. In a cell of text an apostrophe stands before each
-/// sign that a spreadsheet would start a formula at. Only tickets of customers within the agent's customer access are in it: a filter on another
-/// customer finds none, as one on a customer that does not exist.
+/// `assignee`, names who each ticket is assigned to; never in the file of a report for the customer,
+/// which also leaves out the due instant of a deadline with no outcome yet, or that another customer's
+/// SLA gave, and the title of a parent ticket.
+/// In a cell of text an apostrophe stands before each sign that a spreadsheet would start a formula at.
+/// Only tickets of customers within the agent's customer access are in it: a filter on another customer
+/// finds none, as one on a customer that does not exist.
 #[utoipa::path(get, path = "/api/statistics/export", tag = "statistics",
     params(StatisticsFilter, StatisticsExport),
     responses((status = OK, body = String, content_type = "text/csv",
             description = "The file",
             headers(("content-disposition" = String,
-                description = "`attachment`, with the name of the file, which says the period"))),
+                description = "`attachment`, with the name of the file, which says the period and, of a \
+                               report for the customer, the customer"))),
         (status = SERVICE_UNAVAILABLE, body = Problem,
             description = "Other exports are being made, or read, and the turn of this one did not \
                            come in time",

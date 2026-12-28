@@ -1,7 +1,7 @@
 // The report for a customer: what it leaves out of the statistics, and what its head says.
 import { describe, expect, it } from 'vitest'
 import type { CustomerSla, Sla, SlaContent } from './api/client'
-import { reportHoursWords, reportScope, reportTabs, slaOf } from './customerReport'
+import { inReport, isTold, reportHoursWords, reportScope, reportTabs, slaOf } from './customerReport'
 import type { Catalog } from './i18n/catalog'
 import en from './i18n/locales/en.json'
 import italian from './i18n/locales/it.json'
@@ -22,6 +22,23 @@ describe('the tabs of a report', () => {
     const tabs = reportTabs(statisticsTabs)
     expect(tabs.map(({ id }) => id)).toEqual(['overview', 'sla', 'times', 'customers'])
     expect(tabs.map(({ label }) => english.t(label))).toEqual(['Overview', 'SLA', 'Times', 'Topics and assets'])
+  })
+})
+
+describe('the figures of a report', () => {
+  it('are all but those that are the help desk\'s own, which the page has', () => {
+    const own = Object.entries(inReport).flatMap(([tab, figures]) => (
+      Object.entries(figures).filter(([, told]) => !told).map(([figure]) => `${tab}: ${figure}`)))
+    expect(own).toEqual([
+      'overview: at_risk_now',
+      'sla: default_sla', 'sla: inbox_sorted', 'sla: now', 'sla: by_customer',
+      'customers: customers_with_ticket', 'customers: by_customer', 'customers: solutions_left_out', 'customers: hours',
+      'customers: requesters',
+    ])
+    const report = { customer: 'Brightfield', sla: null }
+    expect(isTold(report, 'sla', 'inbox_sorted')).toBe(false)
+    expect(isTold(report, 'sla', 'missed_deadlines')).toBe(true)
+    expect(isTold(null, 'sla', 'inbox_sorted')).toBe(true)
   })
 })
 
@@ -62,13 +79,14 @@ describe('the hours of a report', () => {
 
   it('are never said by the default SLA\'s name, nor by its hours to a customer with an SLA', () => {
     const words = reportHoursWords(hours, { ...content, coverage: [] }, english)
-    expect(words).toMatch(/^Times count in the hours of each ticket's SLA.* worth 9 h 30;/)
-    expect(words).not.toMatch(/Standard|default|08:30/)
+    // Whose day it is, as one of the customer's own SLA can be of other hours.
+    expect(words).toMatch(/^Times count in the hours of each ticket's SLA.* worth 9 h 30, the longest of the default SLA;/)
+    expect(words).not.toMatch(/Standard|08:30/)
   })
 
   it('are told to a customer without an SLA, whose tickets count in them', () => {
     const words = reportHoursWords(hours, null, inItalian)
-    expect(words).toContain('Le ore abituali: lunedì dalle 08:30 alle 18:00. Giorni di chiusura: festività nazionali.')
+    expect(words).toContain('Le ore dello SLA predefinito: lunedì dalle 08:30 alle 18:00. Giorni di chiusura: festività nazionali.')
     expect(words).not.toContain('Standard')
   })
 

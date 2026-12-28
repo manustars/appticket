@@ -392,7 +392,16 @@ async fn the_file_for_a_customer_names_no_agent_whatever_is_on(db: PgPool) {
         team.turned(on).await;
         for (name, of_oakmont) in [("marco", 3), ("dora", 3), ("lena", 0), ("nina", 3)] {
             let agent = team.agent(name).await;
-            for (customer, tickets) in [(brightfield, 5), (oakmont, of_oakmont)] {
+            // The file says whose it is, unless the customer is outside the agent's access.
+            let called = if name == "lena" {
+                "for-the-customer"
+            } else {
+                "for-Oakmont"
+            };
+            for (customer, tickets, called) in [
+                (brightfield, 5, "for-Brightfield"),
+                (oakmont, of_oakmont, called),
+            ] {
                 let query = format!("{DAY}&customer={customer}");
                 let page = File::of(&agent, &query).await;
                 let report = File::of(&agent, &format!("{query}&for_customer=true")).await;
@@ -405,9 +414,10 @@ async fn the_file_for_a_customer_names_no_agent_whatever_is_on(db: PgPool) {
                 assert_eq!(report.columns(), without_assignee, "{name}");
                 assert_eq!(report.column("number"), page.column("number"), "{name}");
                 assert_eq!(page.columns() != without_assignee, on && name != "nina");
+                let file_name = format!("tickets_2026-03-03_2026-03-03_{called}.csv");
                 assert_eq!(
                     report.headers["content-disposition"],
-                    "attachment; filename=\"tickets_2026-03-03_2026-03-03_for-the-customer.csv\""
+                    format!("attachment; filename=\"{file_name}\"")
                 );
             }
         }

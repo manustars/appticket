@@ -9,7 +9,7 @@ import { Card } from './Card'
 import type { LineSeries, Series } from './chart'
 import { ChartCard } from './ChartCard'
 import { CountBox } from './CountBox'
-import { useCustomerReport } from './customerReport'
+import { useCustomerReport, useTold } from './customerReport'
 import { Change, FigureBox } from './FigureBox'
 import { useI18n } from './i18n/context'
 import { LineChart } from './LineChart'
@@ -29,6 +29,7 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
   const i18n = useI18n()
   const { t, formatNumber } = i18n
   const report = useCustomerReport()
+  const told = useTold('sla')
   const { default_sla: defaultSla, first_response: first, solution } = answer
   const { bucket_size: size, buckets } = answer.over_time
   const title = t('statistics.sla.overTime')
@@ -37,7 +38,7 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
     <>
       <ChangedBox label={t('statistics.sla.priorityChanged')} figure={answer.priority_changed} />
       <ChangedBox label={t('statistics.sla.reopened')} figure={answer.reopened} />
-      {!report && <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />}
+      {told('inbox_sorted') && <InboxBox figure={answer.inbox_sorted} byTicket={onlyOfTickets(query)} />}
     </>
   )
   if (!defaultSla) {
@@ -76,12 +77,11 @@ export function StatisticsSlaTab({ answer, query }: { answer: StatisticsSla; que
         slotHeading={t(`statistics.bucket.${size}`)} slots={slots} series={series}
         chart={<LineChart key={periodKey(answer.period)} name={title} series={series} slots={slots}
           against={{ percent: answer.to_respect_percent, words: toRespect }} />} />
-      {/* The portal shows no deadline still to come either. */}
-      {!report && <OpenByDeadline now={answer.now} />}
+      {told('now') && <OpenByDeadline now={answer.now} />}
       {!none && (
         <div className="share-cards">
           <ByPriority answer={answer} defaultSla={defaultSla} />
-          {!report && <ByCustomer customers={answer.by_customer} />}
+          {told('by_customer') && <ByCustomer customers={answer.by_customer} />}
         </div>
       )}
       <MissedDeadlines missed={answer.missed_deadlines} of={answer.missed.value} />
@@ -195,7 +195,7 @@ function ByPriority({ answer, defaultSla }: { answer: StatisticsSla; defaultSla:
   )
 }
 
-/** The time the default SLA gives a priority: "in 4 hours". */
+/** The time an SLA gives a priority: "in 4 hours". */
 function GivenTime({ time, atAllHours = false }: { time: SlaPriorityTimes['solution']; atAllHours?: boolean }) {
   const i18n = useI18n()
   const { t } = i18n
