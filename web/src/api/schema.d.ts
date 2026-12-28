@@ -1673,7 +1673,7 @@ export interface paths {
         };
         /**
          * How many messages the inbox lists to the agent, and how many of them are near or past the inbox
-         *     time limit, without the messages: every page of the UI asks for it.
+         *     time limit, without the messages.
          */
         get: operations["count_inbox"];
         put?: never;

@@ -21,10 +21,13 @@ export function timeLimitWords({ state, seconds_left: left }: InboxMessageTimeLi
   return underMinute ? t('inbox.limit.leftUnderMinute') : t('inbox.limit.left', { time: hoursAndMinutes(ms, t) })
 }
 
-/**
- * How many messages of the inbox are past the limit, and how many near it: a line for each that has
- * any, those past the limit first, whose standing is so the one to show where there is room for one.
- */
+/** Where the inbox stands, shown where there is room for one: past the limit as soon as one message is. */
+export function inboxStanding({ near, past }: InboxCount): 'near' | 'past' | null {
+  if (past > 0) return 'past'
+  return near > 0 ? 'near' : null
+}
+
+/** How many messages are past the limit, then how many near it: a line for each that has any. */
 export function inboxLimitLines(
   { near, past }: InboxCount, t: I18n['t'],
 ): { standing: 'near' | 'past'; words: string }[] {

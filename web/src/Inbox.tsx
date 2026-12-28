@@ -4,6 +4,7 @@ import {
   discardInboxMessage,
   getInboxMessage,
   listCustomers,
+  listInbox,
   openTicketFromInbox,
   Unauthorized,
   type CustomerEntry,
@@ -20,10 +21,11 @@ import { InboxProposal, type TriageDone } from './Proposals'
 import { defaultFilters, ticketHref, ticketsHref } from './route'
 import { useSession } from './session'
 import { Tag } from './Tag'
+import { useLoad } from './useAction'
+import { usePoll } from './usePoll'
 
 interface Props {
-  messages: InboxMessage[] | null
-  /** Called after an action, so the lists follow it. */
+  /** Called after an action, so that what the bar counts follows it. */
   onChanged: () => void
   onSignedOut: () => void
 }
@@ -37,8 +39,17 @@ type Done =
 /** The core lists at most this many messages, the oldest: more may be waiting then. */
 const listLimit = 200
 
-export function Inbox({ messages, onChanged, onSignedOut }: Props) {
+export function Inbox({ onChanged: onChangedHere, onSignedOut }: Props) {
   const { t, rich, errorText } = useI18n()
+  // Read by the page itself, so that no change made on a page left before it touches what it shows.
+  const { data: messages, error: loadError, reload } = useLoad(listInbox, onSignedOut)
+  // Mail is read every few seconds, so the list follows it.
+  usePoll(reload)
+  const onChanged = () => {
+    void reload()
+    onChangedHere()
+  }
+  const failed = loadError !== null && <p className="error" role="alert">{t('error.loadFailed')}</p>
   const [customers, setCustomers] = useState<CustomerEntry[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const { can, allCustomers } = useSession()
@@ -70,10 +81,11 @@ export function Inbox({ messages, onChanged, onSignedOut }: Props) {
         ? t('inbox.count', { count: messages.length })
         : t('inbox.countOldest', { limit: listLimit }))} />
   )
-  if (messages === null) return head
+  if (messages === null) return <>{head}{failed}</>
   return (
     <div className="page inbox-page">
       {head}
+      {failed}
       {error !== null && <p className="error" role="alert">{errorText(error)}</p>}
       {done && (
         <p className="done" role="status">

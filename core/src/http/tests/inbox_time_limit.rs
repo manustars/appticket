@@ -485,8 +485,12 @@ async fn without_a_limit_that_counts_the_count_is_of_the_waiting_alone(db: PgPoo
 async fn the_count_stops_where_the_list_does(db: PgPool) {
     let desk = Desk::new(&db).await;
     desk.limit(1, "hours").await;
-    for n in 0..201 {
-        desk.receives(&format!("guest{n}@elsewhere.test")).await;
+    // The one that arrived last is written first: a count of any other 200 would have it, in time.
+    desk.at("2026-03-02T09:30:00Z");
+    desk.receives("last@elsewhere.test").await;
+    let before = Clock::test();
+    for n in 0..200 {
+        waits_in_the_inbox(&before, &db, &format!("guest{n}@elsewhere.test")).await;
     }
     desk.at("2026-03-02T10:00:01Z");
     assert_eq!(count(&desk.admin).await, [200, 0, 200]);

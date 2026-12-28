@@ -7,7 +7,6 @@ import {
   currentAgent,
   getTimeLeft,
   identityProviderSignIn,
-  listInbox,
   listTickets,
   notFromOwnPages,
   Refused,
@@ -269,9 +268,6 @@ function SignIn({ ended, onSignedIn }: { ended: EndReason | null; onSignedIn: (a
   )
 }
 
-/** In place of the inbox's messages where they do not show. */
-const noMessages = () => Promise.resolve(null)
-
 function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   agent: Agent
   /** The core answered with the agent again: their role may have changed meanwhile. */
@@ -368,16 +364,15 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   // The tickets the bar counts: those of the bench's filters, as the list gives them, at most 200.
   // The bench reads its queue by itself, in pages (useQueue.ts).
   const [tickets, setTickets] = useState<TicketSummary[] | null>(null)
-  // The bar and the bench count the inbox on every page; its messages are read only where they show.
+  // The count alone, for the bar and the bench: the Inbox page reads the messages by itself.
   const inbox = useLoad(countInbox, onSignedOut)
-  const messages = useLoad(route.view === 'inbox' ? listInbox : noMessages, onSignedOut)
   const { leave, refused: signOutRefused } = useSignOut(signOut, onLeft)
   // Only the latest list may be shown: an answer for filters changed since must not overwrite it.
   const latest = useRef(0)
 
   // On a timer it is one of the UI's own refreshes, no activity of the agent's; after a change, or
   // with other filters, it is.
-  const refresh = useCallback(async (ownRefresh: OwnRefresh = false) => {
+  const refreshTickets = useCallback(async (ownRefresh: OwnRefresh = false) => {
     const mine = ++latest.current
     void refreshAgent(ownRefresh).catch(() => {})
     await listTickets(ticketQuery(filters), ownRefresh).then((tickets) => {
@@ -391,11 +386,11 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   }, [filters, onSignedOut, refreshAgent])
 
   // The first load, when the desk opens, and the load with other filters are the agent's doing, and
-  // count as their activity. Nothing else loads here: `refresh` also changes when a poll finds the
+  // count as their activity. Nothing else loads here: `refreshTickets` also changes when a poll finds the
   // agent's role changed, which the agent did not cause, and asks nothing then.
-  const latestRefresh = useRef(refresh)
+  const latestRefresh = useRef(refreshTickets)
   useLayoutEffect(() => {
-    latestRefresh.current = refresh
+    latestRefresh.current = refreshTickets
   })
   useEffect(() => {
     const first = setTimeout(() => void latestRefresh.current(), 0)
@@ -404,16 +399,14 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
   // Each is shown when it answers: the ticket list may wait for an add-on that says nothing, and the
   // inbox must not wait with it.
   const { reload: reloadInbox } = inbox
-  const { reload: reloadMessages } = messages
-  const refreshAll = useCallback((ownRefresh: OwnRefresh = false) => {
-    void refresh(ownRefresh)
+  const refresh = useCallback((ownRefresh: OwnRefresh = false) => {
+    void refreshTickets(ownRefresh)
     void reloadInbox(ownRefresh)
-    void reloadMessages(ownRefresh)
-  }, [refresh, reloadInbox, reloadMessages])
+  }, [refreshTickets, reloadInbox])
   // Mail is read every few seconds, so the lists follow it.
-  usePoll(refreshAll)
+  usePoll(refresh)
 
-  const changed = useCallback(() => refreshAll(), [refreshAll])
+  const changed = useCallback(() => refresh(), [refresh])
   const undo = useUndo(session, changed, onSignedOut)
   // Held in state, not a ref: pages draw their head once the shell's element is on the page.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
@@ -434,9 +427,10 @@ function Desk({ agent, onAgent, onSignedOut, onLeft, onDeadlines }: {
             <div className="page-body">
               <SessionWarnings getTimeLeft={getTimeLeft} onDeadlines={onDeadlines} onSignedOut={onSignedOut} />
               {signOutRefused && <p className="error" role="alert">{t('error.notFromOwnPages')}</p>}
-              {(inbox.error !== null || messages.error !== null) && <p className="error" role="alert">{t('error.loadFailed')}</p>}
+              {/* The Inbox page says it of its own messages. */}
+              {inbox.error !== null && route.view !== 'inbox' && <p className="error" role="alert">{t('error.loadFailed')}</p>}
               {route.view === 'inbox' ? (
-                <Inbox messages={messages.data} onChanged={changed} onSignedOut={onSignedOut} />
+                <Inbox onChanged={changed} onSignedOut={onSignedOut} />
               ) : route.view === 'customers' ? (
                 <Customers onSignedOut={onSignedOut} />
               ) : route.view === 'import' ? (

@@ -1,6 +1,6 @@
 // The sections of the bar (Bar.tsx): which an agent sees, which one a page belongs to, and how far
-// their box scrolls to keep one in view in a window too narrow for them all, and at which ends they
-// go on out of view.
+// their box scrolls to keep one in view in a window too narrow for them all, at which ends they go
+// on out of view, and at which of them a part is.
 import { allowedAdminTabs } from './adminTabs'
 import type { Key } from './i18n/catalog'
 import {

@@ -13,7 +13,7 @@ use super::{ApiError, AppState, Problem};
 use crate::auth::SignedIn;
 use crate::customer_access::CustomerAccess;
 use crate::error::Error;
-use crate::inbox_time_limit::{self, Standing, State as Stands};
+use crate::inbox_time_limit::{self, Standing};
 use crate::roles::Permission;
 use crate::slas::Amount;
 use crate::tickets::FollowedTicket;
@@ -121,7 +121,7 @@ async fn list_inbox(
 }
 
 /// How many messages the inbox lists to the agent, and how many of them are near or past the inbox
-/// time limit, without the messages: every page of the UI asks for it.
+/// time limit, without the messages.
 #[utoipa::path(get, path = "/api/inbox/count", tag = "inbox",
     responses((status = OK, body = InboxCount), (status = UNAUTHORIZED, body = Problem)))]
 async fn count_inbox(
@@ -142,11 +142,11 @@ async fn count_inbox(
     };
     if let Some(limit) = inbox_time_limit::counted(&mut *db.acquire().await?).await? {
         let now = clock.now();
-        for standing in arrived.iter().filter_map(|at| limit.standing(*at, now)) {
-            match standing.state {
-                Stands::InTime => {}
-                Stands::Near => count.near += 1,
-                Stands::Past => count.past += 1,
+        for state in arrived.iter().filter_map(|at| limit.state(*at, now)) {
+            match state {
+                inbox_time_limit::State::InTime => {}
+                inbox_time_limit::State::Near => count.near += 1,
+                inbox_time_limit::State::Past => count.past += 1,
             }
         }
     }

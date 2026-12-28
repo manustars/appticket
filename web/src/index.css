@@ -326,8 +326,9 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 .sections[data-more~='end'] { --fade-end: transparent; }
 .sections:has(:focus-visible) { mask-image: none; }
 /* Around the box of the sections. Where the inbox's icon, of a message near its time limit or past
-   it, is out of view, one like it stands at the end it is past, partly in the gap beside the box, so
-   that it is seen from any page; what it covers of the sections is gone, not faded. Not while the
+   it, is out of view, one like it stands at that end and leads to the inbox, so that it is seen from
+   any page. Under it the sections are gone; at the start one cut by the box is left out, as the end
+   of a name reads as broken, and at the end the inbox's own name fades into it. Not while the
    keyboard is on a section, whose focus ring stays whole. */
 .sections-room { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
 .inbox-mark {
@@ -336,20 +337,21 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
   margin-block: auto;
   display: grid;
   place-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.1rem;
+  height: 1.1rem;
   border-radius: 999px;
-  pointer-events: none;
 }
-.inbox-mark[data-at='start'] { left: -0.3rem; }
-.inbox-mark[data-at='end'] { right: -0.3rem; }
-.sections-room:has(> .inbox-mark[data-at='start']) { --gone-start: 0.95rem; }
-.sections-room:has(> .inbox-mark[data-at='end']) { --gone-end: 0.95rem; }
+/* Room for a finger around it. */
+.inbox-mark::after { content: ''; position: absolute; inset: -0.5rem -0.3rem; }
+.inbox-mark[data-at='start'] { left: 0; }
+.inbox-mark[data-at='end'] { right: 0; }
+.sections-room:has(> .inbox-mark[data-at='start']) { --gone-start: 1.1rem; }
+.sections-room:has(> .inbox-mark[data-at='end']) { --gone-end: 1.1rem; }
 .inbox-mark.near { background: var(--warn-bg); color: var(--warn); }
 .inbox-mark.past { background: var(--danger-bg); color: var(--danger); }
 .sections:has(:focus-visible) + .inbox-mark { display: none; }
-/* The icon itself, half covered, would show beside the mark. */
-.sections:not(:has(:focus-visible)):has(+ .inbox-mark) .section-count.standing svg { visibility: hidden; }
+.sections:not(:has(:focus-visible)):has(+ .inbox-mark[data-at='start']) a[data-cut]:not([aria-current='page']) { opacity: 0; }
+.sections:has(+ .inbox-mark[data-at='end']) { --fade: 2rem; }
 .sections a {
   flex: none;
   display: flex;
@@ -406,6 +408,9 @@ select.language, select.theme { font-size: 0.8667rem; color: var(--muted); }
 /* On a phone what is around the sections stands closer, so that a long current section shows whole. */
 @media (width < 600px) {
   .bar:has(> .find-button) { gap: 0.35rem; padding-inline: 0.6rem; }
+  /* The inbox's count, longer with its icon, is clear of the fade while the Inbox is the current section. */
+  .sections a[aria-current='page']:has(.standing) { gap: 0.25rem; padding-inline: 0.45rem; }
+  .sections:has(> a[aria-current='page'] .standing) { --fade: 0.5rem; }
   .bar:has(> .find-button) > select.theme { padding-inline: 0.3rem 0; }
 }
 /* What opens over the whole page and holds the keyboard (Dialog.tsx), near the top of the window, so
