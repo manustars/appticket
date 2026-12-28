@@ -66,7 +66,9 @@ describe('undoing a change', () => {
 
   it('is offered for another reason, or date, of a ticket that waited already', () => {
     expect(undoOf({ state: { state: 'waiting', waiting_reason: 'customer', agreed_date: null } }, agreed, works))
-      .toEqual({ state: { state: 'waiting', waiting_reason: 'agreed_intervention', agreed_date: '2027-01-08' } })
+      .toEqual({ state: {
+        state: 'waiting', waiting_reason: 'agreed_intervention', agreed_date: '2027-01-08', only_if_waiting: true,
+      } })
   })
 })
 

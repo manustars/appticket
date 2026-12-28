@@ -304,8 +304,10 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   waiting for a supplier or another third party, an intervention agreed for a date. The last has
   its date, which is required and not in the past, by the installation's time zone: today is not
   past. The others have none. Agents change the reason, or the date, while the ticket waits, and it
-  waits since when it did; a reply that leaves it waiting makes it wait for the customer, whatever
-  it waited for before. A requester's message reopens a waiting ticket whatever the reason
+  waits since when it did. Such a change made on the bench never puts back in Waiting a ticket that
+  a message, or anyone else, took out of it meanwhile: it is refused. A reply that leaves it
+  waiting makes it wait for the customer, whatever it waited for before. A requester's message
+  reopens a waiting ticket whatever the reason
   ([ADR 0020](adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md)).
 - A ticket waiting for an intervention agreed for a date returns to Open by itself on that day,
   in the installation's time zone: at the start of that day's coverage of the ticket's SLA, of the
@@ -904,8 +906,8 @@ Decided in [ADR 0017](adr/0017-requesters-sign-in-to-the-portal-with-an-e-mail-l
   seen by requesters, and optionally an active asset they hold; no priority, and no ticket for
   someone else. It does not pass through the inbox, and no e-mail confirms it.
 - A requester reads the conversation of the tickets they see, with the state of each and, of a
-  waiting one, its waiting reason, never its deadlines, and writes
-  messages on them, as a key requester on their colleagues' tickets too; a message written in the
+  waiting one, its waiting reason, with the date of an agreed intervention, never its deadlines, and
+  writes messages on them, as a key requester on their colleagues' tickets too; a message written in the
   portal counts as one received by e-mail: it reopens a resolved ticket, and on a closed one opens
   a new ticket, the writer's own, with the closed one's title and no topic, whose replies go as on
   a ticket opened in the portal. For agents, that ticket follows the closed one (see Tickets);

@@ -100,6 +100,8 @@
   text-decoration: none;
 }
 .portal-ticket a > span.state { justify-self: start; }
+/* What a waiting ticket waits for can be longer than a phone is wide. */
+.portal-desk span.state.waiting { white-space: normal; }
 .portal-ticket .title { font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .portal-ticket :is(.about, .changed) { color: var(--muted); font-size: 0.8667rem; }
 .portal-ticket .about { display: flex; flex-wrap: wrap; gap: 0 1rem; overflow-wrap: anywhere; }

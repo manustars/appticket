@@ -10623,7 +10623,7 @@
           "tickets"
         ],
         "summary": "Moves the ticket to another state. A closed ticket never changes.",
-        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did. A ticket\nthat leaves `waiting` has no reason.",
+        "description": "A ticket is put in `waiting` only with a waiting reason, and an `agreed_intervention` needs its\ndate: without them the change is refused with the `code` `waiting_reason_missing` or\n`agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`\nagain, a waiting ticket changes its reason, or the date, and waits since when it did; with\n`only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with\n`ticket_not_waiting`. A ticket that leaves `waiting` has no reason.",
         "operationId": "set_state",
         "parameters": [
           {
@@ -15878,6 +15878,14 @@
           "updated_at"
         ],
         "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the intervention the ticket waits for is agreed for, as year, month and day; none\nwith any other reason."
+          },
           "number": {
             "type": "integer",
             "format": "int64"
@@ -15907,6 +15915,17 @@
             "type": "string",
             "format": "date-time",
             "description": "When the ticket last changed."
+          },
+          "waiting_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingReason",
+                "description": "What a waiting ticket waits for; none in any other state."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -15922,6 +15941,14 @@
           "conversation"
         ],
         "properties": {
+          "agreed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "As in the list."
+          },
           "conversation": {
             "type": "array",
             "items": {
@@ -15958,6 +15985,17 @@
             "type": "string",
             "format": "date-time",
             "description": "When the ticket last changed."
+          },
+          "waiting_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitingReason",
+                "description": "As in the list."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -16098,6 +16136,7 @@
           "waiting_reason_missing",
           "agreed_date_missing",
           "agreed_date_past",
+          "ticket_not_waiting",
           "sla_name_missing",
           "sla_name_too_long",
           "sla_name_not_on_one_line",
@@ -17564,6 +17603,10 @@
             ],
             "format": "date",
             "description": "The day the intervention is agreed for, as year, month and day: needed with the reason\n`agreed_intervention`, and refused with any other. Not before today, by the installation's\ntime zone."
+          },
+          "only_if_waiting": {
+            "type": "boolean",
+            "description": "Change the ticket only if it is still waiting, as when only what it waits for is to change:\na message can have reopened it since it was read."
           },
           "state": {
             "$ref": "#/components/schemas/TicketState"

@@ -301,9 +301,10 @@ the help desk's time zone. The bench asks for it when an agent chooses Waiting; 
 the ticket waiting means waiting for the customer and asks nothing. The upgrade that brings the
 reasons makes every ticket then waiting wait for the customer. A script of yours that puts tickets in
 Waiting through the API (`PUT /api/tickets/{number}/state`) has to give a `waiting_reason` from then
-on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting. For now the
-bench does not show the reason: it is read, and changed on a ticket that waits already, through the
-API, and a reply that leaves the ticket waiting changes it too.
+on, or it is refused. Add-ons are not concerned: they never put a ticket in Waiting.
+The bench shows what a waiting ticket waits for, on its row and beside its state, where the reason and
+the date can be changed. Requesters read both in the portal, where the state of their waiting ticket
+says them, never the ticket's deadlines.
 
 A ticket waiting for an intervention agreed for a date returns to Open by itself on that day, so that
 it is among the tickets to act on when the day's work starts: as the coverage of its SLA starts, of

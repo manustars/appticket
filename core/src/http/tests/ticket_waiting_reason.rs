@@ -1,7 +1,8 @@
 //! What a ticket waits for (docs/domain-rules.md, "Tickets"; ADR 0020): a ticket is put in Waiting
 //! only with a reason, and with the date when it needs one, which are read on the ticket, on its
-//! row of the ticket list and in its history, by agents, and in what add-ons are told of a change to
-//! Waiting, and leave the ticket with Waiting.
+//! row of the ticket list and in its history, by agents, on the ticket and in the list of the
+//! portal, by who sees the ticket there, and in what add-ons are told of a change to Waiting, and
+//! leave the ticket with Waiting.
 //!
 //! The test clock starts on Monday 2 March 2026 at 10:00 in Rome, 09:00 in UTC.
 
@@ -124,7 +125,8 @@ fn reason((old, old_day): (&str, Value), (new, new_day): (&str, Value)) -> Value
 
 /// A ticket waits for the customer, for a supplier or another third party, or for an intervention
 /// agreed for a date, which the ticket, its row and its history say; one that leaves Waiting for
-/// any other state, by hand or as its requester writes, has no reason and no date any more.
+/// any other state, by hand or as its requester writes, in the portal or by e-mail, has no reason
+/// and no date any more.
 #[sqlx::test]
 async fn a_ticket_waits_for_one_of_three_reasons(db: PgPool) {
     let desk = Desk::new(db).await;
@@ -134,22 +136,36 @@ async fn a_ticket_waits_for_one_of_three_reasons(db: PgPool) {
         desk.stands().await,
         (json!("open"), Value::Null, Value::Null)
     );
+    let first: String = sqlx::query_scalar("SELECT rfc_message_id FROM messages")
+        .fetch_one(&desk.db)
+        .await
+        .unwrap();
     let mut expected = Vec::new();
     for (why, day) in [
         ("customer", Value::Null),
         ("third_party", Value::Null),
         (AGREED, json!("2026-12-14")),
     ] {
-        desk.asks(waiting(why, day.clone()), DONE).await;
-        assert_eq!(desk.stands().await, waits(why, day.clone()));
-        expected.insert(0, state("open", "waiting", json!(why), day.clone()));
+        for by_e_mail in [false, true] {
+            desk.asks(waiting(why, day.clone()), DONE).await;
+            assert_eq!(desk.stands().await, waits(why, day.clone()));
+            expected.insert(0, state("open", "waiting", json!(why), day.clone()));
 
-        ada.writes_in_the_portal(desk.number).await;
-        assert_eq!(
-            desk.stands().await,
-            (json!("open"), Value::Null, Value::Null)
-        );
-        expected.insert(0, state("waiting", "open", Value::Null, Value::Null));
+            if by_e_mail {
+                let (name, subject) = ("Ada Fenwright", "Re: Printer jams");
+                let answers = Some(&*first);
+                let joined = e_mail_by(&desk.clock, &desk.db, ADA, name, subject, answers).await;
+                assert_eq!(joined, desk.number);
+            } else {
+                ada.writes_in_the_portal(desk.number).await;
+            }
+            assert_eq!(
+                desk.stands().await,
+                (json!("open"), Value::Null, Value::Null),
+                "{why}, by e-mail: {by_e_mail}"
+            );
+            expected.insert(0, state("waiting", "open", Value::Null, Value::Null));
+        }
     }
     assert_eq!(desk.history().await, expected);
 
@@ -356,6 +372,50 @@ async fn what_a_waiting_ticket_waits_for_can_be_changed(db: PgPool) {
     );
 }
 
+/// A change of what a ticket waits for, asked for only if it still waits, does not put back in
+/// Waiting a ticket that its requester's message reopened meanwhile, nor one resolved: it is refused
+/// with a sentence and a code, and changes nothing. On a ticket that waits it is made as any other.
+#[sqlx::test]
+async fn a_reopened_ticket_is_not_put_back_in_waiting_by_a_change_of_reason(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let ada = Client::requester(&desk.db, ADA).await;
+    let ada = ada.in_state(desk.admin.state.clone());
+    let if_waiting = |reason: &str, day: Value| {
+        let mut change = waiting(reason, day);
+        change["only_if_waiting"] = json!(true);
+        change
+    };
+    desk.waits_for("third_party").await;
+    desk.asks(if_waiting(AGREED, json!("2026-12-14")), DONE)
+        .await;
+    assert_eq!(desk.stands().await, waits(AGREED, json!("2026-12-14")));
+
+    ada.writes_in_the_portal(desk.number).await;
+    for left in ["open", "resolved"] {
+        desk.asks(json!({"state": left}), DONE).await;
+        let told = testing::state_changes(&desk.db).await;
+        let (before, history) = (desk.ticket().await, desk.history().await);
+        assert_eq!(before["state"], left);
+        for change in [
+            if_waiting(AGREED, json!("2026-12-15")),
+            if_waiting("customer", Value::Null),
+        ] {
+            let answer = desk.asks(change, REFUSED).await;
+            assert_eq!(
+                answer["error"],
+                "The ticket is no longer waiting, so it was left as it is."
+            );
+            assert_eq!(answer["code"], "ticket_not_waiting");
+        }
+        assert_eq!(desk.ticket().await, before);
+        assert_eq!(desk.history().await, history);
+        assert_eq!(testing::state_changes(&desk.db).await, told);
+    }
+    // Said without that, it puts the ticket in Waiting, as ever.
+    desk.waits_for("customer").await;
+    assert_eq!(desk.stands().await, waits("customer", Value::Null));
+}
+
 /// A ticket is put in Waiting, and what it waits for changed, by an agent who works tickets, within
 /// their customer access: outside it the ticket is not found, whatever is asked.
 #[sqlx::test]
@@ -399,15 +459,83 @@ async fn the_reason_is_for_agents_who_work_the_ticket(db: PgPool) {
     assert_eq!(desk.stands().await, waits("third_party", Value::Null));
 }
 
-/// Add-ons are told what a ticket waits for with the change that puts it in Waiting, and with no
-/// other; they do not read it on the ticket, and requesters in the portal are not given it yet. An
-/// add-on resolves its ticket whatever it waits for.
+/// In the portal a requester reads what their ticket waits for and the date of an agreed
+/// intervention, in the list and on the ticket, and nothing of it once the ticket left Waiting.
+/// Nothing else comes with it: not the ticket's SLA or its deadlines, nor who works on it, nor a
+/// note. So a key requester reads a colleague's ticket, and to any other requester it answers as one
+/// that does not exist.
 #[sqlx::test]
-async fn add_ons_are_told_the_reason_and_requesters_are_not_given_it(db: PgPool) {
+async fn the_portal_says_what_a_ticket_waits_for(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let (db, number) = (&desk.db, desk.number);
+    let brightfield = desk.ticket().await["customer"]["id"].clone();
+    let brightfield = serde_json::from_value(brightfield).unwrap();
+    let kim = testing::requester(db, brightfield, "kim@brightfield.test").await;
+    testing::requester(db, brightfield, "lea@brightfield.test").await;
+    let key = format!("/api/requesters/{kim}/key");
+    desk.admin.does("PUT", &key, json!({}), DONE).await;
+    let uri = format!("/api/tickets/{number}/notes");
+    let note = json!({"body": "The supplier is late again."});
+    let written = StatusCode::CREATED;
+    desk.admin.does("POST", &uri, note, written).await;
+
+    let one = format!("/api/portal/tickets/{number}");
+    let list = "/api/portal/tickets";
+    let ada = Client::requester(db, ADA).await;
+    let kim = Client::requester(db, "kim@brightfield.test").await;
+    for (change, day) in [
+        (waiting("customer", Value::Null), Value::Null),
+        (waiting("third_party", Value::Null), Value::Null),
+        (waiting(AGREED, json!("2026-12-14")), json!("2026-12-14")),
+        (json!({"state": "open"}), Value::Null),
+    ] {
+        desk.asks(change.clone(), DONE).await;
+        for (who, whose) in [
+            (&ada, json!({"kind": "you"})),
+            (
+                &kim,
+                json!({"kind": "colleague", "name": "ada@brightfield.test"}),
+            ),
+        ] {
+            let ticket = who.get(&one).await;
+            let expected = json!({
+                "number": number, "title": "Printer jams", "state": change["state"],
+                "waiting_reason": change["waiting_reason"], "agreed_date": day, "topic": null,
+                "created_at": ticket["created_at"], "updated_at": ticket["updated_at"],
+                "conversation": [{
+                    "id": ticket["conversation"][0]["id"], "direction": "inbound",
+                    "author": "Ada Fenwright", "yours": whose["kind"] == "you",
+                    "automatic": false, "body": "Written by e-mail.\r\n",
+                    "created_at": ticket["conversation"][0]["created_at"],
+                }],
+            });
+            assert_eq!(ticket, expected);
+            let row = json!({
+                "number": number, "title": "Printer jams", "state": change["state"],
+                "waiting_reason": change["waiting_reason"], "agreed_date": day, "topic": null,
+                "requester": whose, "updated_at": ticket["updated_at"],
+            });
+            assert_eq!(who.get(list).await["tickets"], json!([row]));
+        }
+    }
+
+    desk.waits_until("2026-12-14").await;
+    let lea = Client::requester(db, "lea@brightfield.test").await;
+    assert_eq!(lea.get(list).await["tickets"], json!([]));
+    let none = format!("/api/portal/tickets/{}", number + 1000);
+    let missing = StatusCode::NOT_FOUND;
+    let not_hers = lea.does("GET", &one, Value::Null, missing).await;
+    let no_ticket = lea.does("GET", &none, Value::Null, missing).await;
+    assert_eq!(not_hers, no_ticket);
+}
+
+/// Add-ons are told what a ticket waits for with the change that puts it in Waiting, and with no
+/// other; they do not read it on the ticket. An add-on resolves its ticket whatever it waits for.
+#[sqlx::test]
+async fn add_ons_are_told_the_reason_with_the_change(db: PgPool) {
     let desk = Desk::new(db).await;
     let db = &desk.db;
     desk.waits_until("2026-12-14").await;
-    let ada = Client::requester(db, ADA).await;
     let watchtower = addon(
         db,
         &desk.admin,
@@ -416,24 +544,11 @@ async fn add_ons_are_told_the_reason_and_requesters_are_not_given_it(db: PgPool)
     )
     .await;
     let number = desk.number;
-    for (who, read) in [
-        (
-            "an add-on",
-            watchtower
-                .get(&format!("/api/addon/tickets/{number}"))
-                .await,
-        ),
-        ("the portal's list", ada.get("/api/portal/tickets").await),
-        (
-            "the portal's ticket",
-            ada.get(&format!("/api/portal/tickets/{number}")).await,
-        ),
-    ] {
-        let read = read.to_string();
-        assert!(read.contains("waiting"), "{who}: {read}");
-        for withheld in ["waiting_reason", "agreed", "2026-12-14"] {
-            assert!(!read.contains(withheld), "{who}, {withheld}: {read}");
-        }
+    let uri = format!("/api/addon/tickets/{number}");
+    let read = watchtower.get(&uri).await.to_string();
+    assert!(read.contains("waiting"), "{read}");
+    for withheld in ["waiting_reason", "agreed", "2026-12-14"] {
+        assert!(!read.contains(withheld), "{withheld}: {read}");
     }
 
     desk.replies(json!("open")).await;
@@ -471,9 +586,9 @@ async fn add_ons_are_told_the_reason_and_requesters_are_not_given_it(db: PgPool)
     assert_eq!(ticket["agreed_date"], Value::Null);
 }
 
-/// The API description gives the reason and the date on the ticket as agents read it and on its
-/// row of the list, and in the event of a change of state, and on nothing else add-ons or requesters
-/// read; it lists the reasons and the codes of the refusals.
+/// The API description gives the reason and the date on the ticket as agents and requesters read it
+/// and on its row of their lists, and in the event of a change of state, and on nothing else add-ons
+/// or requesters read; it lists the reasons and the codes of the refusals.
 #[test]
 fn the_specification_describes_the_waiting_reason() {
     let spec = serde_json::to_value(crate::http::openapi()).unwrap();
@@ -485,6 +600,7 @@ fn the_specification_describes_the_waiting_reason() {
         "waiting_reason_missing",
         "agreed_date_missing",
         "agreed_date_past",
+        "ticket_not_waiting",
     ] {
         assert!(codes.contains(code), "{code}: {codes}");
     }
@@ -492,12 +608,16 @@ fn the_specification_describes_the_waiting_reason() {
         &schemas["AgentTicket"]["allOf"][1],
         &schemas["TicketSummary"],
         &schemas["TicketStateChanged"],
+        &schemas["PortalTicket"],
+        &schemas["PortalTicketDetail"],
     ] {
         assert!(schema["properties"]["waiting_reason"].is_object());
         assert_eq!(schema["properties"]["agreed_date"]["format"], "date");
     }
     let withheld = |name: &str| {
-        name.starts_with("Portal") || name.starts_with("Addon") || name == "TicketDetail"
+        (name.starts_with("Portal") && !["PortalTicket", "PortalTicketDetail"].contains(&name))
+            || name.starts_with("Addon")
+            || name == "TicketDetail"
     };
     for (name, schema) in schemas.iter().filter(|(name, _)| withheld(name)) {
         let schema = schema.to_string();

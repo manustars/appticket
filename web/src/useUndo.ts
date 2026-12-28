@@ -3,11 +3,12 @@
 // judges it anew; it acts on the ticket the toast names, whatever is open by then. Held by the desk
 // (App.tsx), as the toast outlives the ticket's page and the bench's.
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { getTicket, Unauthorized } from './api/client'
+import { getTicket, Unauthorized, type StateChange } from './api/client'
 import { useI18n } from './i18n/context'
 import type { Session } from './session'
-import { leftBy, send, stillAsLeft, undoOf, type Change, type Left, type Standing } from './ticketChanges'
+import { isOfReason, leftBy, send, stillAsLeft, undoOf, type Change, type Left, type Standing } from './ticketChanges'
 import { useToast } from './toastContext'
+import { waitingWords } from './waitingWords'
 
 /**
  * A change made: what the ticket had `before` it, and `after` as its page last read it, which is not
@@ -35,11 +36,17 @@ export interface Undoing {
 export const lastEnded = (undoings: readonly Undoing[]) => Math.max(0, ...undoings.map(({ endedAs }) => endedAs ?? 0))
 
 export function useUndo(session: Session, onChanged: () => void, onSignedOut: () => void) {
-  const { t, errorText } = useI18n()
+  const { t, locale, errorText } = useI18n()
   const toast = useToast()
   const [undoings, setUndoings] = useState<readonly Undoing[]>([])
   const lastId = useRef(0)
   const ended = useRef(0)
+
+  /** The words for a change that is only of what the ticket waits for; null for any other of its state. */
+  const reasonWords = useCallback((key: 'undo.reason' | 'undo.reasonBack', number: number, state: StateChange) => {
+    const reason = isOfReason({ state }) ? waitingWords(state, { t, locale }) : null
+    return reason === null ? null : t(key, { number, reason })
+  }, [t, locale])
 
   async function undo(number: number, back: Change, left: Left) {
     const id = ++lastId.current
@@ -50,7 +57,7 @@ export function useUndo(session: Session, onChanged: () => void, onSignedOut: ()
       if (stillAsLeft(left, await getTicket(number))) {
         await send(number, back)
         undone = true
-        message = 'state' in back ? t('undo.stateBack', { number, state: t(`state.${back.state.state}`) })
+        message = 'state' in back ? reasonWords('undo.reasonBack', number, back.state) ?? t('undo.stateBack', { number, state: t(`state.${back.state.state}`) })
           : back.assignee ? t('undo.assignedBack', { number, name: back.assignee.name })
             : t('undo.unassignedBack', { number })
       } else {
@@ -81,12 +88,12 @@ export function useUndo(session: Session, onChanged: () => void, onSignedOut: ()
     const message = 'assignee' in change
       ? change.assignee ? t('undo.assigned', { number, name: change.assignee.name }) : t('undo.unassigned', { number })
       : change.state.state === 'closed' ? t('undo.closed', { number })
-        : t('undo.state', { number, state: t(`state.${change.state.state}`) })
+        : reasonWords('undo.reason', number, change.state) ?? t('undo.state', { number, state: t(`state.${change.state.state}`) })
     toast({
       message,
       action: back ? { label: t('undo.label'), run: () => void latestUndo.current(number, back, left) } : undefined,
     })
-  }, [session, t, toast])
+  }, [session, t, toast, reasonWords])
 
   return { undoings, changed }
 }
