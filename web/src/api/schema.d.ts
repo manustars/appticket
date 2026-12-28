@@ -3253,8 +3253,8 @@ export interface paths {
          *     date: without them the change is refused with the `code` `waiting_reason_missing` or
          *     `agreed_date_missing`, and with `agreed_date_past` for a day that is past. Put in `waiting`
          *     again, a waiting ticket changes its reason, or the date, and waits since when it did; with
-         *     `only_if_waiting` a ticket that waits no longer is left as it is, and the change refused with
-         *     `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
+         *     `only_if_waiting` a ticket that waits no longer, a closed one too, is left as it is, and the
+         *     change refused with `ticket_not_waiting`. A ticket that leaves `waiting` has no reason.
          */
         put: operations["set_state"];
         post?: never;

@@ -1,8 +1,9 @@
 // The two changes of a ticket that can be undone, its state and its assignee: who may make them,
 // what undoing one puts back, whether the ticket is still as the change left it, and how the core is
 // asked for one, by the ticket's page (TicketView.tsx) and by Undo (useUndo.ts) alike.
-import { setAssignee, setState, type StateChange, type TicketDetail } from './api/client'
+import { setAssignee, setState, type StateChange, type TicketDetail, type TicketState } from './api/client'
 import type { Session } from './session'
+import { sameReason } from './waitingWords'
 
 /** Whose a ticket is, by id and name; null for nobody. */
 export type Assignee = { id: string; name: string } | null
@@ -14,8 +15,8 @@ export type Change = { state: StateChange } | { assignee: Assignee }
 export const send = (number: number, change: Change): Promise<void> =>
   ('state' in change ? setState(number, change.state) : setAssignee(number, change.assignee?.id ?? null))
 
-/** Whether the change is only of what a waiting ticket waits for, which goes on waiting. */
-export const isOfReason = (change: { state: StateChange }): boolean => change.state.only_if_waiting === true
+/** Whether a ticket goes on waiting from one state to the other: only what it waits for can change. */
+export const goesOnWaiting = (from: TicketState, to: TicketState): boolean => from === 'waiting' && to === 'waiting'
 
 /** What a ticket has of what these changes change. */
 export type Standing = Pick<TicketDetail, 'state' | 'waiting_reason' | 'agreed_date' | 'turn_since' | 'assignee'>
@@ -32,9 +33,7 @@ export function mayAssign(to: string | null, now: string | null, { agent, can }:
 
 /** Whether the ticket has what `change` asks for. */
 const has = (ticket: Standing, change: Change): boolean => ('state' in change
-  ? ticket.state === change.state.state
-    && (ticket.waiting_reason ?? null) === (change.state.waiting_reason ?? null)
-    && (ticket.agreed_date ?? null) === (change.state.agreed_date ?? null)
+  ? ticket.state === change.state.state && sameReason(ticket, change.state)
   : (ticket.assignee?.id ?? null) === (change.assignee?.id ?? null))
 
 /**
@@ -51,7 +50,7 @@ export function undoOf(change: Change, before: Standing, session: Parameters<typ
     const back = { state, waiting_reason, agreed_date }
     // From one reason to another the ticket waits all along: a message that reopens it meanwhile is
     // not to be undone with it.
-    return { state: state === 'waiting' && change.state.state === state ? { ...back, only_if_waiting: true } : back }
+    return { state: goesOnWaiting(change.state.state, state) ? { ...back, only_if_waiting: true } : back }
   }
   const to = before.assignee ?? null
   return mayAssign(to?.id ?? null, change.assignee?.id ?? null, session) ? { assignee: to } : null

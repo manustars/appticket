@@ -232,7 +232,7 @@ export interface Messages {
   "waitingReason.customer": { plural: false; placeholders: never; tags: never }
   "waitingReason.third_party": { plural: false; placeholders: never; tags: never }
   "waitingReason.agreed_intervention": { plural: false; placeholders: never; tags: never }
-  "waitingReason.agreed": { plural: false; placeholders: "date"; tags: never }
+  "waiting.agreedFor": { plural: false; placeholders: "date"; tags: never }
   "priority.low": { plural: false; placeholders: never; tags: never }
   "priority.normal": { plural: false; placeholders: never; tags: never }
   "priority.high": { plural: false; placeholders: never; tags: never }
@@ -420,6 +420,7 @@ export interface Messages {
   "ticket.waiting.date": { plural: false; placeholders: never; tags: never }
   "ticket.waiting.put": { plural: false; placeholders: never; tags: never }
   "ticket.waiting.change": { plural: false; placeholders: never; tags: never }
+  "ticket.waiting.changedMeanwhile": { plural: false; placeholders: "reason"; tags: never }
   "ticket.priority": { plural: false; placeholders: never; tags: never }
   "ticket.topic": { plural: false; placeholders: never; tags: never }
   "ticket.noTopic": { plural: false; placeholders: never; tags: never }

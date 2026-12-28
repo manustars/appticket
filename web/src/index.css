@@ -1968,18 +1968,20 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .ticket-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
 /* What cannot be changed, on a closed ticket or by an agent whose role does not allow it, is still
    to be read: it loses the outline and the arrow of a control and keeps its colour. */
-.ticket-controls .compact-select:is(.fixed:not(button), :has(select:disabled)) { border-color: var(--line); opacity: 1; }
+.ticket-controls .compact-select:is(.fixed, :has(select:disabled)) { border-color: var(--line); opacity: 1; }
 .ticket-controls select:disabled { appearance: none; padding-inline-end: 0.7rem; opacity: 1; }
 .ticket-controls .compact-select:not(.attention) select:disabled { color: var(--text); }
-/* What a waiting ticket waits for, a button among the selects: it opens the question under them, with
-   an arrow as theirs, and wraps as its words can be longer than a phone is wide. */
+/* What a waiting ticket waits for: it wraps, as its words can be longer than a phone is wide, but its
+   label. Where it can be changed it is a button, which opens the question under the selects, with an
+   arrow as theirs. */
 .compact-select.reason { font-weight: 400; text-align: start; }
 .compact-select.reason > span { flex: none; }
-.compact-select.reason::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 0.15rem 0; border: solid var(--text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+button.compact-select.reason::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 0.15rem 0; border: solid var(--text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .compact-select.reason[aria-disabled='true'] { cursor: progress; }
 .compact-select.reason[aria-disabled='true'] strong { color: var(--muted); }
 /* What a ticket is to wait for, asked under the controls before it is put in Waiting, or to change it. */
 .waiting-question { display: grid; gap: 0.8rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--sunk); }
+.waiting-question .warning { margin: 0; }
 .waiting-question fieldset { display: grid; gap: 0.4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .waiting-question legend { margin-bottom: 0.4rem; padding: 0; font-weight: 700; }
 .waiting-question fieldset label { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; }
@@ -1987,8 +1989,9 @@ button.count-box[aria-pressed='true'] { border-color: var(--accent); box-shadow:
 .waiting-date { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
 .waiting-date input { width: auto; margin: 0; }
 .waiting-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
-.compact-select.fixed { padding: 0.3rem 0.7rem; white-space: normal; }
-.compact-select.fixed strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
+/* What holds words in place of a select. */
+.compact-select:is(.fixed, .reason) { padding: 0.3rem 0.7rem; white-space: normal; }
+.compact-select:is(.fixed, .reason) strong { color: var(--text); font-size: 0.8667rem; overflow-wrap: anywhere; }
 /* Whose tickets, the filters and the new ticket: side by side while there is room, the first two
    also in the queue's width beside a scrollbar. */
 .bench-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

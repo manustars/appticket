@@ -214,7 +214,7 @@ describe("the open ticket's deadline in a sentence", () => {
     [{ waiting_reason: 'third_party' }, 'Solution time stopped: waiting for a supplier or another third party.',
       'Tempo di soluzione fermo: in attesa di un fornitore o di un altro terzo.'],
     [{ waiting_reason: 'agreed_intervention', agreed_date: '2027-01-08' },
-      'Solution time stopped: intervention agreed for 8 Jan 2027.', 'Tempo di soluzione fermo: intervento concordato (8 gen 2027).'],
+      'Solution time stopped: intervention agreed for Fri, 8 Jan 2027.', 'Tempo di soluzione fermo: intervento concordato per ven 8 gen 2027.'],
     // One whose time could not be counted as its ticket was opened again stays stopped.
     [{ state: 'open' }, 'Solution time stopped.', 'Tempo di soluzione fermo.'],
   ])('says that the time is stopped and why: %o', (more, english, inItalian) => {

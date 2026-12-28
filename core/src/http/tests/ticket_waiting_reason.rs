@@ -37,16 +37,28 @@ struct Desk {
 
 impl Desk {
     async fn new(db: PgPool) -> Desk {
+        Desk::with_sla(db, None).await
+    }
+
+    /// With `sla` as the default SLA, which gives the ticket its deadlines.
+    async fn with_sla(db: PgPool, sla: Option<Value>) -> Desk {
         let clock = Clock::test();
         let state = AppState {
             clock: clock.clone(),
             ..AppState::for_tests(&db)
         };
+        let admin = Client::new(&db).await.in_state(state);
+        if let Some(content) = sla {
+            let body = json!({"name": "Standard", "content": content});
+            let id = opened_sla(&admin, body).await;
+            let uri = format!("/api/slas/{id}/default");
+            admin.does("POST", &uri, json!({}), DONE).await;
+        }
         let brightfield = testing::customer(&db, "Brightfield").await;
         testing::requester(&db, brightfield, ADA).await;
         let number = e_mail_by(&clock, &db, ADA, "Ada Fenwright", "Printer jams", None).await;
         Desk {
-            admin: Client::new(&db).await.in_state(state),
+            admin,
             number,
             clock,
             db,
@@ -99,6 +111,13 @@ impl Desk {
         let changes = read.as_array().unwrap().iter();
         changes.map(|change| change["change"].clone()).collect()
     }
+}
+
+/// Makes the SLA `body` says; its id.
+async fn opened_sla(admin: &Client, body: Value) -> String {
+    let created = StatusCode::CREATED;
+    let sla = admin.does("POST", "/api/slas", body, created).await;
+    sla["id"].as_str().unwrap().to_owned()
 }
 
 const AGREED: &str = "agreed_intervention";
@@ -373,8 +392,9 @@ async fn what_a_waiting_ticket_waits_for_can_be_changed(db: PgPool) {
 }
 
 /// A change of what a ticket waits for, asked for only if it still waits, does not put back in
-/// Waiting a ticket that its requester's message reopened meanwhile, nor one resolved: it is refused
-/// with a sentence and a code, and changes nothing. On a ticket that waits it is made as any other.
+/// Waiting a ticket that its requester's message reopened meanwhile, nor one resolved or closed: it
+/// is refused with the same sentence and code, and changes nothing. On a ticket that waits it is made
+/// as any other.
 #[sqlx::test]
 async fn a_reopened_ticket_is_not_put_back_in_waiting_by_a_change_of_reason(db: PgPool) {
     let desk = Desk::new(db).await;
@@ -390,9 +410,15 @@ async fn a_reopened_ticket_is_not_put_back_in_waiting_by_a_change_of_reason(db: 
         .await;
     assert_eq!(desk.stands().await, waits(AGREED, json!("2026-12-14")));
 
-    ada.writes_in_the_portal(desk.number).await;
-    for left in ["open", "resolved"] {
-        desk.asks(json!({"state": left}), DONE).await;
+    for left in ["open", "resolved", "closed"] {
+        if left == "open" {
+            ada.writes_in_the_portal(desk.number).await;
+        } else {
+            // Said without that, it puts the ticket in Waiting, as ever.
+            desk.waits_for("customer").await;
+            assert_eq!(desk.stands().await, waits("customer", Value::Null));
+            desk.asks(json!({"state": left}), DONE).await;
+        }
         let told = testing::state_changes(&desk.db).await;
         let (before, history) = (desk.ticket().await, desk.history().await);
         assert_eq!(before["state"], left);
@@ -411,9 +437,6 @@ async fn a_reopened_ticket_is_not_put_back_in_waiting_by_a_change_of_reason(db: 
         assert_eq!(desk.history().await, history);
         assert_eq!(testing::state_changes(&desk.db).await, told);
     }
-    // Said without that, it puts the ticket in Waiting, as ever.
-    desk.waits_for("customer").await;
-    assert_eq!(desk.stands().await, waits("customer", Value::Null));
 }
 
 /// A ticket is put in Waiting, and what it waits for changed, by an agent who works tickets, within
@@ -466,7 +489,12 @@ async fn the_reason_is_for_agents_who_work_the_ticket(db: PgPool) {
 /// that does not exist.
 #[sqlx::test]
 async fn the_portal_says_what_a_ticket_waits_for(db: PgPool) {
-    let desk = Desk::new(db).await;
+    let desk = Desk::with_sla(db, Some(super::slas::office_hours())).await;
+    let deadlines = desk.ticket().await["deadlines"].clone();
+    assert!(
+        !deadlines.as_array().unwrap().is_empty(),
+        "none to withhold"
+    );
     let (db, number) = (&desk.db, desk.number);
     let brightfield = desk.ticket().await["customer"]["id"].clone();
     let brightfield = serde_json::from_value(brightfield).unwrap();
