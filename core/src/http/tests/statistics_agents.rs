@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::statistics::Desk;
-use super::statistics_export::File;
+use super::statistics_export::{COLUMNS, File};
 use super::{ADA, Client, agent_with};
 use crate::customer_access::CustomerAccess;
 use crate::roles::Permission;
@@ -114,15 +114,16 @@ impl Team {
 
     /// The first ticket in `state` assigned to the agent of that name, or to nobody for none.
     async fn numbered(&self, assignee: &str, state: &str) -> i64 {
-        let file = File::of(&self.agent("dora").await, DAY).await;
-        let mut tickets = file.column("number").into_iter();
-        let of = file
-            .column("assignee")
-            .into_iter()
-            .zip(file.column("state"));
-        let is_it = of.map(|(of, is)| of == assignee && is == state);
-        let at = is_it.into_iter().position(|is_it| is_it).unwrap();
-        tickets.nth(at).unwrap().parse().unwrap()
+        let of = match assignee {
+            "" => "none".to_owned(),
+            "dora" => self.dora.to_string(),
+            "nina" => self.nina.to_string(),
+            "omar" => self.omar.to_string(),
+            _ => panic!("{assignee} has no ticket"),
+        };
+        let uri = format!("/api/tickets?assignee={of}&state={state}");
+        let list = self.desk.admin().await.get(&uri).await;
+        super::numbers(&list)[0]
     }
 
     async fn marco(&self) -> Uuid {
@@ -583,10 +584,11 @@ async fn a_deadline_alone_brings_no_customer_while_filtered_on_an_agent(db: PgPo
     assert_eq!(of_dora["by_customer"], json!([]));
 }
 
-/// The file of the page filtered on an agent has the columns it always has, with those of times and
-/// deadlines empty, and the instants of the first response and of the solution, which beside that of the
-/// opening tell how long they took. Its name says so, and names no hours that times are counted in. The
-/// rest, and the file without that filter, are as ever.
+/// The file of the page filtered on an agent has the columns of the one without that filter, with those of
+/// times and deadlines empty, and the instants of the first response and of the solution, which beside
+/// that of the opening tell how long they took. Its name says so, and names no hours that times are
+/// counted in. The other cells are the same in both, and it alone says the assignee, to who may see the
+/// figures of other agents.
 #[sqlx::test]
 async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
     let team = Team::new(db).await;
@@ -605,7 +607,6 @@ async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
         "replies",
         "reopened",
         "priority_changed",
-        "assignee",
     ];
     for name in ["marco", "dora", "lena", "nina"] {
         let agent = team.agent(name).await;
@@ -613,7 +614,12 @@ async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
             let all = File::of(&agent, &format!("{DAY}{hours}")).await;
             let query = format!("{DAY}{hours}&agent={}", team.nina);
             let of_nina = File::of(&agent, &query).await;
-            assert_eq!(of_nina.columns(), all.columns(), "{name}");
+            assert_eq!(all.columns(), COLUMNS, "{name}");
+            assert_eq!(of_nina.columns(), of_an_agent(name != "nina"), "{name}");
+            if name != "nina" {
+                let assignees = of_nina.column("assignee");
+                assert!(assignees.iter().all(|of| of == "nina"), "{name}");
+            }
             let numbers = of_nina.column("number");
             assert_eq!(numbers.len(), if name == "lena" { 3 } else { 4 });
             let all_numbers = all.column("number");
@@ -640,13 +646,30 @@ async fn the_file_filtered_on_an_agent_has_no_times(db: PgPool) {
     }
 }
 
-/// The file of the tickets says who each is assigned to only while figures per agent are on, and only to
-/// who may see those of others, on the customers of their customer access: else it has no such column,
-/// also for an agent who filters on themself, and names nobody. It takes the filter on an agent as every
-/// tab does, and refuses it in the same words.
+/// The columns of the file filtered on an agent, for one who may see the figures of others or not.
+fn of_an_agent(permitted: bool) -> String {
+    let assignee = if permitted { ";assignee" } else { "" };
+    format!("{COLUMNS}{assignee}")
+}
+
+/// No file has a ticket's assignee beside its times. Made without the filter on an agent it has the times
+/// and names no agent, whoever makes it, with whatever other filter and whether figures per agent are on
+/// or off. Filtered on one it has no times, and names the assignee to who may see the figures of others,
+/// not to an agent who filters on themself without that. It takes that filter as every tab does, and
+/// refuses it in the same words.
 #[sqlx::test]
-async fn the_file_names_the_assignees_only_to_who_may_see_them(db: PgPool) {
+async fn no_file_names_the_assignee_beside_the_times(db: PgPool) {
     let team = Team::new(db).await;
+    let brightfield = team.desk.brightfield;
+    let topic = json!({"parent_id": null, "names": {"en": "Account", "it": "Account"}});
+    let admin = team.desk.admin().await;
+    let topic = admin
+        .does("POST", "/api/topics", topic, StatusCode::CREATED)
+        .await;
+    let topic = topic["id"].as_str().unwrap();
+    let solved = team.numbered("nina", "resolved").await;
+    let uri = format!("/api/tickets/{solved}/topic");
+    team.desk.puts(&uri, json!({"topic_id": topic})).await;
     let agents = [
         ("marco", team.marco().await, true),
         ("dora", team.dora, true),
@@ -657,19 +680,20 @@ async fn the_file_names_the_assignees_only_to_who_may_see_them(db: PgPool) {
         team.turned(on).await;
         for (name, own, permitted) in agents {
             let agent = team.agent(name).await;
-            let file = File::of(&agent, DAY).await;
-            if on && permitted {
-                let mut assignees = file.column("assignee");
-                assignees.sort();
-                let all = ["", "", "dora", "nina", "nina", "nina", "nina", "omar"];
-                let within = ["", "dora", "nina", "nina", "nina"];
-                let expected = if name == "lena" { &within[..] } else { &all };
-                assert_eq!(assignees, expected, "{name}");
-                assert!(file.columns().ends_with(";assignee"));
-            } else {
-                assert!(!file.columns().contains("assignee"), "{name}");
+            let within = if name == "lena" { 5 } else { 8 };
+            for (more, tickets) in [
+                (String::new(), within),
+                ("&hours=clock".to_owned(), within),
+                (format!("&customer={brightfield}"), 5),
+                (format!("&topic={topic}"), 1),
+            ] {
+                let file = File::of(&agent, &format!("{DAY}{more}")).await;
+                assert_eq!(file.columns(), COLUMNS, "{name}{more}");
+                assert_eq!(file.column("number").len(), tickets, "{name}{more}");
+                let took = file.column("solution_hours");
+                assert!(took.iter().any(|time| !time.is_empty()), "{name}{more}");
                 for other in ["dora", "lena", "marco", "nina", "omar"] {
-                    assert!(!file.text.contains(other), "{other} for {name}");
+                    assert!(!file.text.contains(other), "{other} for {name}{more}");
                 }
             }
             for of in [own, team.nina, team.omar, Uuid::new_v4()] {
@@ -683,15 +707,15 @@ async fn the_file_names_the_assignees_only_to_who_may_see_them(db: PgPool) {
                 let file = File::of(&agent, &format!("{DAY}&agent={of}")).await;
                 let tickets = file.column("number").len();
                 assert_eq!(words["opened"]["value"], tickets, "{name}");
-                assert_eq!(file.columns().contains("assignee"), permitted, "{name}");
+                assert_eq!(file.columns(), of_an_agent(permitted), "{name}");
             }
         }
     }
 }
 
-/// The file of the report for a customer never says who a ticket is assigned to, also while figures per
-/// agent are on and for an agent who may see those of others: else it is the file of the page filtered on
-/// that customer, for each agent within their customer access. It is of one customer, and of no agent.
+/// The file of the report for a customer names no agent, also while figures per agent are on and for an
+/// agent who may see those of others: it has the tickets and the columns of the file of the page filtered
+/// on that customer, for each agent within their customer access. It is of one customer, and of no agent.
 #[sqlx::test]
 async fn the_file_for_a_customer_names_no_agent_whatever_is_on(db: PgPool) {
     let team = Team::new(db).await;
@@ -715,14 +739,11 @@ async fn the_file_for_a_customer_names_no_agent_whatever_is_on(db: PgPool) {
                 let page = File::of(&agent, &query).await;
                 let report = File::of(&agent, &format!("{query}&for_customer=true")).await;
                 assert_eq!(report.column("number").len(), tickets, "{name}");
-                assert!(!report.columns().contains("assignee"), "{name}");
+                assert_eq!(report.columns(), COLUMNS, "{name}");
                 for other in ["dora", "lena", "marco", "nina", "omar"] {
                     assert!(!report.text.contains(other), "{other} for {name}");
                 }
-                let without_assignee = page.columns().trim_end_matches(";assignee");
-                assert_eq!(report.columns(), without_assignee, "{name}");
                 assert_eq!(report.column("number"), page.column("number"), "{name}");
-                assert_eq!(page.columns() != without_assignee, on && name != "nina");
                 let file_name = format!("tickets_2026-03-03_2026-03-03_{called}.csv");
                 assert_eq!(
                     report.headers["content-disposition"],

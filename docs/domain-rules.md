@@ -846,7 +846,8 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
 - Figures that single out a requester, such as those with the most tickets, are no figures per
   agent and are shown as any other.
 - Figures per agent are the ones that single out an agent: a table by agent, a filter by agent,
-  the assignee in an export. They are off in a new installation and after an upgrade.
+  the assignee in an export filtered on an agent. They are off in a new installation and after an
+  upgrade.
 - An agent who manages roles and has access to all customers turns them on, with a step that says
   that laws on monitoring workers may apply (in Italy, article 4 of law 300/1970) and that the
   help desk must check its own obligations; the product keeps who turned them on and when. The
@@ -888,12 +889,14 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   fewer says nothing. The table that stands beside a chart has every row. The report for a customer goes
   by the same rule, and names its own CSV file.
 - An export is made by the core, one row per ticket, under the same rules as the page it comes
-  from: the customers of the agent's customer access, and the assignee only for an agent who may
-  see the figures of other agents while figures per agent are on.
-- An export filtered on an agent has the same columns, with those of times and deadlines empty, and so
-  the instants of the first response and of the solution, which beside that of the opening tell how long
+  from: the customers of the agent's customer access.
+- No export names a ticket's assignee beside its times and deadlines. Made without the filter by agent it
+  has no column for the assignee, whoever makes it and whether figures per agent are on or off.
+- An export filtered on an agent has the columns of one made without that filter, with those of times
+  and deadlines empty, and so the instants of the first response and of the solution, which beside that of the opening tell how long
   they took. The ticket's state says whether it is resolved, and the name of the file that it is without
-  times and deadlines.
+  times and deadlines. It alone has a last column with the assignee, for an agent who may see the figures
+  of other agents.
 - In an export a text that a spreadsheet would take for a formula is written so that it stays a text.
 - A report for the customer has only that customer's SLA, times and volumes, and no agent's name,
   whatever is turned on. It is made, on paper and as a file, from the page filtered on that customer,
