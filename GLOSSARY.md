@@ -287,6 +287,11 @@ Statistics that single out an agent, such as the tickets assigned to each one; t
 until the help desk turns them on.
 _Avoid_: Agent performance, productivity, ranking, leaderboard
 
+**Report for the customer**:
+The Statistics of one customer, on paper or as a file, made to be sent to it: without agents' names, nor
+what is the help desk's own, such as the inbox and the tickets at risk.
+_Avoid_: Customer statistics, customer export, service report, SLA report
+
 ## What tickets refer to
 
 **Asset**:

@@ -1,6 +1,16 @@
 // Something made of what a page asks for, as a file or a PDF, while the page goes on.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAction, type Action } from './useAction'
+
+/** Tells, of what was begun while the page asked for `asked`, whether the page is there and still asks for it. */
+export function useStillAsked(asked: string): () => boolean {
+  const now = useRef<string | null>(asked)
+  useEffect(() => {
+    now.current = asked
+    return () => { now.current = null }
+  }, [asked])
+  return () => now.current === asked
+}
 
 /**
  * `asked`: what the page asks for now. A failure is told whatever the page shows when it comes, and goes once

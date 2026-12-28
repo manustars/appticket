@@ -10,6 +10,7 @@ import { download } from './download'
 import { filterNames, type FilterLists } from './filterNames'
 import { AgentOptions, CustomerOptions, TopicOptions } from './FilterOptions'
 import { countedHoursWords } from './durationWords'
+import { GivenUp, whileWanted } from './everyTab'
 import { useI18n } from './i18n/context'
 import { PageHead } from './PageHead'
 import { PerAgentAsItIs, PerAgentOn } from './PerAgentNotice'
@@ -32,7 +33,7 @@ import { shownStatisticsTab, statisticsTabs, type TabAnswer } from './statistics
 import { beingTyped, dayWords, filterWords, periodProblem, periodWords } from './statisticsWords'
 import { Tabs } from './Tabs'
 import { useLoad } from './useAction'
-import { useExport } from './useExport'
+import { useExport, useStillAsked } from './useExport'
 import { usePrintedTabs } from './usePrintedTabs'
 import { WaitingButton } from './WaitingButton'
 
@@ -77,8 +78,11 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
   // The file is of the period and the filters of the address, as the figures will be once they are read.
   const asked = JSON.stringify(statisticsQuery(filters))
   const exporting = useExport(asked, onSignedOut)
+  const stillAsked = useStillAsked(asked)
   const exportFile = (forCustomer: boolean) => void exporting.run(async () => {
-    const file = await statisticsExport(statisticsQuery(filters), locale, forCustomer)
+    const read = () => statisticsExport(statisticsQuery(filters), locale, forCustomer)
+    // One to be sent is not saved once the page shows something else, such as another customer.
+    const file = await (forCustomer ? whileWanted(stillAsked, read) : read())
     download(file.name, file.content)
   })
   const shown = cannotAsk || answer.error !== null ? null : answer.data ?? last
@@ -120,7 +124,10 @@ export function Statistics({ tab: named, filters, onSignedOut }: {
       {/* Seen too: five tabs are a longer wait than one file. */}
       <p className={printing.busy ? 'muted' : 'visually-hidden'} role="status">{printing.busy ? t('statistics.printing') : ''}</p>
       {exporting.error !== null && (
-        <p className="error" role="alert">{t('statistics.exportFailed', { reason: errorText(exporting.error) })}</p>
+        <p className="error" role="alert">
+          {exporting.error instanceof GivenUp ? t('statistics.report.csvGivenUp')
+            : t('statistics.exportFailed', { reason: errorText(exporting.error) })}
+        </p>
       )}
       {printing.failure && <p className="error" role="alert">{printing.failure}</p>}
       <Tabs label={t('statistics.title')} tabs={statisticsTabs.map(({ id, label }) => (

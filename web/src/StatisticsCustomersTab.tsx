@@ -5,7 +5,7 @@ import { useId, type ReactNode } from 'react'
 import type { StatisticsCustomers, StatisticsPartOfOpenedFigure, StatisticsQuery } from './api/client'
 import { BarCard } from './BarCard'
 import { Card } from './Card'
-import { useCustomerReport } from './customerReport'
+import { useCustomerReport, useTold } from './customerReport'
 import { DepartedMarker } from './DepartedMarker'
 import { durationWords, solutionsLeftOutWords } from './durationWords'
 import { FigureBox } from './FigureBox'
@@ -30,19 +30,18 @@ export function StatisticsCustomersTab({ answer, query, filteredOn }: {
 }) {
   const i18n = useI18n()
   const { t } = i18n
-  // One customer is compared with none, and a list of its people by their tickets is not for a report.
-  const forCustomer = useCustomerReport() !== null
+  const told = useTold('customers')
   const leftOut = solutionsLeftOutWords(answer.solutions_left_out, i18n)
   return (
     <>
       <div className="count-boxes">
-        {!forCustomer && <FigureBox label={t('statistics.customers.withTicket')} figure={answer.customers_with_ticket} />}
+        {told('customers_with_ticket') && <FigureBox label={t('statistics.customers.withTicket')} figure={answer.customers_with_ticket} />}
         <OpenedBox label={t('statistics.customers.withAsset')} figure={answer.tickets_with_asset} />
         <OpenedBox label={t('statistics.customers.fromPortal')} figure={answer.tickets_from_portal} />
         <OpenedBox label={t('statistics.customers.fromAddons')} figure={answer.tickets_from_addons} />
       </div>
       <p className="muted">{t('statistics.customers.line')}</p>
-      {!forCustomer && (
+      {told('by_customer') && (
         <>
           {leftOut.length > 0 && <p className="notice">{leftOut.join(' ')}</p>}
           <Customers answer={answer} filtered={query.customer} filteredOn={filteredOn} />
@@ -50,7 +49,7 @@ export function StatisticsCustomersTab({ answer, query, filteredOn }: {
       )}
       <div className="share-cards">
         <Topics rows={answer.by_topic} />
-        {!forCustomer && <Requesters answer={answer.requesters} />}
+        {told('requesters') && <Requesters answer={answer.requesters} />}
       </div>
       <Assets answer={answer.assets} />
     </>

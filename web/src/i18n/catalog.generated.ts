@@ -1123,6 +1123,7 @@ export interface Messages {
   "statistics.report.notOfAgent": { plural: false; placeholders: never; tags: never }
   "statistics.report.pdf": { plural: false; placeholders: never; tags: never }
   "statistics.report.csv": { plural: false; placeholders: never; tags: never }
+  "statistics.report.csvGivenUp": { plural: false; placeholders: never; tags: never }
   "statistics.report.title": { plural: false; placeholders: "name"; tags: never }
   "statistics.report.topicsAndAssets": { plural: false; placeholders: never; tags: never }
   "statistics.report.nowLine": { plural: false; placeholders: never; tags: never }
@@ -1131,11 +1132,7 @@ export interface Messages {
   "statistics.report.byPriorityLine": { plural: false; placeholders: never; tags: never }
   "statistics.report.byPriorityNoSla": { plural: false; placeholders: never; tags: never }
   "statistics.report.noTitle": { plural: false; placeholders: never; tags: never }
-  "statistics.report.hoursSla": { plural: false; placeholders: never; tags: never }
-  "statistics.report.hoursUsual": { plural: false; placeholders: "closed" | "hours"; tags: never }
-  "statistics.report.hoursDay": { plural: false; placeholders: "day"; tags: never }
-  "statistics.report.hoursNoDay": { plural: false; placeholders: never; tags: never }
-  "statistics.report.hoursClock": { plural: false; placeholders: "day"; tags: never }
+  "statistics.report.hoursDefault": { plural: false; placeholders: "closed" | "hours"; tags: never }
   "statistics.scope": { plural: false; placeholders: "filters" | "period"; tags: never }
   "statistics.noFilters": { plural: false; placeholders: never; tags: never }
   "statistics.withCustomer": { plural: false; placeholders: "name"; tags: never }
@@ -1326,9 +1323,12 @@ export interface Messages {
   "statistics.hours": { plural: false; placeholders: never; tags: never }
   "statistics.hours.sla": { plural: false; placeholders: never; tags: never }
   "statistics.hours.clock": { plural: false; placeholders: never; tags: never }
-  "statistics.hours.slaLine": { plural: false; placeholders: "closed" | "day" | "hours" | "name"; tags: never }
-  "statistics.hours.slaNoDay": { plural: false; placeholders: "closed" | "hours" | "name"; tags: never }
+  "statistics.hours.slaLine": { plural: false; placeholders: never; tags: never }
+  "statistics.hours.slaDefault": { plural: false; placeholders: "closed" | "hours" | "name"; tags: never }
+  "statistics.hours.slaDay": { plural: false; placeholders: "day"; tags: never }
+  "statistics.hours.slaNoDay": { plural: false; placeholders: never; tags: never }
   "statistics.hours.clockLine": { plural: false; placeholders: "day"; tags: never }
+  "statistics.hours.clockDeadlines": { plural: false; placeholders: never; tags: never }
   "statistics.hours.noSla": { plural: false; placeholders: "day"; tags: never }
   "statistics.times": { plural: false; placeholders: never; tags: never }
   "statistics.times.days": { plural: false; placeholders: "days"; tags: never }

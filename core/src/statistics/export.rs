@@ -10,6 +10,8 @@ use sqlx::PgPool;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use tokio::task::coop::consume_budget;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -63,6 +65,9 @@ const COLUMNS: [&str; 22] = [
 /// The last column, where there is one: elsewhere it is left out rather than empty, which would read as
 /// no ticket being assigned.
 const ASSIGNEE: &str = "assignee";
+
+/// The most characters of a customer's name in the name of a file.
+const MAX_NAMED: usize = 60;
 
 /// A language of the agents' UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -178,7 +183,8 @@ pub struct Making {
     /// The language of who reads it.
     pub language: Language,
     /// Whether it goes to the customer it is filtered on: it then never says the assignee, and leaves empty
-    /// the title of a parent ticket, which requesters never see and can name other customers.
+    /// the title of a parent ticket, which requesters never see and can name other customers, and the due
+    /// instant of a deadline that has no outcome yet or that another customer's SLA gave.
     pub for_customer: bool,
     /// How long the database may take over the tickets before it gives the query up.
     pub for_the_database: std::time::Duration,
@@ -247,7 +253,10 @@ pub async fn tickets_file(
                     first.working_seconds AS first_response_given,
                     first.outcome AS first_response_outcome,
                     solved.id AS solution, solved.changed_at AS solved_at,
-                    due.working_seconds AS solution_given, due.due_at AS solution_due_at,
+                    due.working_seconds AS solution_given,
+                    -- Without its time, it is of another customer's SLA.
+                    CASE WHEN NOT $11 OR (due.outcome IS NOT NULL AND due.working_seconds IS NOT NULL)
+                         THEN due.due_at END AS solution_due_at,
                     due.outcome AS solution_outcome,
                     -- A reply to several key requesters is one, in a message each of the same instant.
                     (SELECT count(DISTINCT m.created_at) FROM messages m
@@ -320,6 +329,17 @@ pub async fn tickets_file(
     if let Some((last, changes)) = ticket {
         file.write(last, &changes)?;
     }
+    // A customer outside the access is not named, as one that does not exist.
+    let customer = filters.customer.filter(|_| making.for_customer);
+    let customer: Option<String> = match customer.filter(|id| reader.access.includes(*id)) {
+        Some(id) => {
+            sqlx::query_scalar("SELECT name FROM customers WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+        }
+        None => None,
+    };
     tx.commit().await?;
     let days = span.covered.period;
     // Two files of one period differ by the hours their times are counted in.
@@ -327,11 +347,11 @@ pub async fn tickets_file(
         Hours::Sla => "",
         Hours::Clock => "_clock-hours",
     };
-    // The one for a customer is told from the agents' own.
+    // The one for a customer says whose it is, and is told from the agents' own.
     let for_customer = if making.for_customer {
-        "_for-the-customer"
+        format!("_for-{}", in_a_file_name(customer.as_deref().unwrap_or("")))
     } else {
-        ""
+        String::new()
     };
     Ok(TicketsFile {
         name: format!(
@@ -340,6 +360,20 @@ pub async fn tickets_file(
         ),
         content: file.content()?,
     })
+}
+
+/// A customer's name as the name of a file has it, where every program takes it: its ASCII letters and
+/// digits, without accents, and a hyphen for what stands between them. `the-customer` for a name of none.
+fn in_a_file_name(name: &str) -> String {
+    let plain: String = name.nfd().filter(|c| !is_combining_mark(*c)).collect();
+    let words = plain.split(|c: char| !c.is_ascii_alphanumeric());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    let mut named = words.join("-");
+    named.truncate(MAX_NAMED);
+    match named.trim_end_matches('-') {
+        "" => "the-customer".into(),
+        named => named.into(),
+    }
 }
 
 /// The file as it is written.
@@ -489,5 +523,23 @@ mod tests {
             assert_eq!(Language::named(tag).unwrap().tag(), *tag);
         }
         assert_eq!(Language::named("xx"), None);
+    }
+
+    #[test]
+    fn a_customer_is_named_in_a_file_name_by_plain_letters_and_digits() {
+        for (name, named) in [
+            ("Brightfield", "Brightfield"),
+            ("  Città & Co. / Nord 2 ", "Citta-Co-Nord-2"),
+            ("..\\\"x\"; y=1\r\n", "x-y-1"),
+            ("Δέλτα", "the-customer"),
+            ("", "the-customer"),
+        ] {
+            assert_eq!(in_a_file_name(name), named, "{name:?}");
+        }
+        assert_eq!(in_a_file_name(&"a".repeat(200)).len(), MAX_NAMED);
+        assert_eq!(
+            in_a_file_name(&format!("{} b", "a".repeat(59))),
+            "a".repeat(59)
+        );
     }
 }

@@ -228,23 +228,23 @@ pub(super) async fn missed_in_period(
     drop(rows);
     keep_the_most_late(&mut late);
 
-    type Told = (
-        i64,
-        i64,
-        String,
-        bool,
-        String,
-        Priority,
-        Kind,
-        Option<OffsetDateTime>,
-        bool,
-    );
+    #[derive(sqlx::FromRow)]
+    struct Told {
+        id: i64,
+        ticket_number: i64,
+        title: String,
+        parent: bool,
+        customer_name: String,
+        priority: Priority,
+        kind: Kind,
+        ended_at: Option<OffsetDateTime>,
+        at_all_hours: bool,
+    }
     let ids: Vec<i64> = late.iter().map(|late| late.id).collect();
     let told: Vec<Told> = sqlx::query_as(concat!(
-        "SELECT d.id, t.number, t.title, ",
+        "SELECT d.id, t.number AS ticket_number, t.title, ",
         ticket_is_parent!(),
-        ", c.name, t.priority, d.kind, d.ended_at,
-                d.at_all_hours
+        " AS parent, c.name AS customer_name, t.priority, d.kind, d.ended_at, d.at_all_hours
          FROM ticket_deadlines d JOIN tickets t ON t.id = d.ticket_id
          JOIN customers c ON c.id = t.customer_id
          WHERE d.id = ANY($1)"
@@ -252,32 +252,22 @@ pub(super) async fn missed_in_period(
     .bind(ids)
     .fetch_all(db)
     .await?;
-    let mut told: HashMap<i64, Told> = told.into_iter().map(|row| (row.0, row)).collect();
+    let mut told: HashMap<i64, Told> = told.into_iter().map(|row| (row.id, row)).collect();
     Ok(late
         .into_iter()
         .filter_map(|late| {
-            let (
-                _,
-                ticket_number,
-                title,
-                parent,
-                customer_name,
-                priority,
-                kind,
-                ended_at,
-                at_all_hours,
-            ) = told.remove(&late.id)?;
+            let told = told.remove(&late.id)?;
             Some(MissedDeadline {
-                ticket_number,
-                title,
-                parent,
-                customer_name,
-                priority,
-                kind,
+                ticket_number: told.ticket_number,
+                title: told.title,
+                parent: told.parent,
+                customer_name: told.customer_name,
+                priority: told.priority,
+                kind: told.kind,
                 due_at: late.due_at,
-                ended_at,
+                ended_at: told.ended_at,
                 late_seconds: late.seconds,
-                at_all_hours,
+                at_all_hours: told.at_all_hours,
             })
         })
         .collect())
