@@ -1,6 +1,6 @@
 // When the composer sends and when it does not.
 import { describe, expect, it } from 'vitest'
-import { canSend, composerMode, draftOf, noteInReply, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve } from './composerRules'
+import { canSend, composerMode, draftOf, noteInReply, isSendKey, replyPossible, solutionMode, solutionNotice, thenOf, thenStates, whyNotResolve, writtenAs } from './composerRules'
 
 const ctrlEnter = { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
 
@@ -105,17 +105,38 @@ describe('the solution a ticket is resolved with', () => {
   })
 })
 
-describe('an internal note that becomes a reply', () => {
-  it('is said whichever way it became one, and until it is emptied or a note again', () => {
-    expect(noteInReply('reply', 'note', false, 'Their password is weak.')).toBe(true)
-    expect(noteInReply('reply', 'reply', true, 'Their password is weak!'), 'edited, or asked for again').toBe(true)
-    expect(noteInReply('reply', 'reply', false, 'Restart it.')).toBe(false)
-    expect(noteInReply('note', 'reply', true, 'Their password is weak.')).toBe(false)
-    expect(noteInReply('reply', 'note', true, ' \n')).toBe(false)
+describe('what the text in the composer is', () => {
+  const all = { reply: true, note: true }
+  const alone = { requester: null, key_requesters: [], state: 'open' } as unknown as Parameters<typeof composerMode>[0]
+  const withKeys = { ...alone, key_requesters: [{ contact_address: 'otto@example.com' }] } as unknown as typeof alone
+
+  it('is what it was begun as, or a note once anything of it is written in one', () => {
+    expect(writtenAs(null, 'reply', 'Restart it.')).toBe('reply')
+    expect(writtenAs('reply', 'reply', 'Restart it now.')).toBe('reply')
+    expect(writtenAs('note', 'reply', 'Their password is weak!')).toBe('note')
+    expect(writtenAs('reply', 'note', 'Restart it. They forgot again.')).toBe('note')
+    expect(writtenAs('note', 'reply', ' \n')).toBeNull()
   })
-  it('is kept as a note, so that who comes back does not find it in a reply unsaid', () => {
-    expect(draftOf('reply', true, 'Their password is weak.')).toEqual({ mode: 'note', body: 'Their password is weak.' })
-    expect(draftOf('reply', false, 'Restart it.').mode).toBe('reply')
-    expect(draftOf('note', false, 'Asked the supplier.').mode).toBe('note')
+  it('is said when a note is in a reply, and not of a reply that was in a note for a moment', () => {
+    expect(noteInReply('reply', 'note')).toBe(true)
+    expect(noteInReply('note', 'note')).toBe(false)
+    expect(noteInReply('reply', writtenAs(null, 'reply', 'Restart it.'))).toBe(false)
+    expect(noteInReply('reply', null)).toBe(false)
+  })
+  it('stays a note when a reply becomes possible while it is written, with no mode picked', () => {
+    const before = composerMode(alone, null, all)
+    const written = writtenAs(null, before, 'Their password is weak.')
+    const after = composerMode(withKeys, null, all, written)
+    expect(after).toBe('note')
+    expect(draftOf(after, writtenAs(written, after, 'Their password is weak!'), '').mode).toBe('note')
+    expect(composerMode(withKeys, null, all, null), 'nothing written').toBe('reply')
+    expect(composerMode(withKeys, 'reply', all, written), 'picked').toBe('reply')
+    expect(noteInReply(composerMode(withKeys, 'reply', all, written), written), 'and said').toBe(true)
+    expect(noteInReply(composerMode(withKeys, null, { reply: true, note: false }, written), written), 'no notes any more').toBe(true)
+  })
+  it('is kept as a note while one is in a reply, so that who comes back does not find it there unsaid', () => {
+    expect(draftOf('reply', 'note', 'Their password is weak.')).toEqual({ mode: 'note', body: 'Their password is weak.' })
+    expect(draftOf('reply', 'reply', 'Restart it.').mode).toBe('reply')
+    expect(draftOf('note', 'note', 'Asked the supplier.').mode).toBe('note')
   })
 })
