@@ -223,7 +223,7 @@ async fn the_agent_who_works_changes(db: PgPool, work: Work, narrowed: (StatusCo
         )
         .await;
         let number = tickets.last(work);
-        crate::tickets::assign(&db, number, Some(lena.agent))
+        testing::assign(&db, number, Some(lena.agent))
             .await
             .unwrap();
         let before = tickets.written(&db).await;
@@ -595,9 +595,7 @@ async fn work_on_a_ticket_and_the_deactivation_of_its_assignee_are_both_done(db:
         let tickets = Tickets::for_work(&admin, work, (own, customer), n).await;
         let ivo = testing::agent(&db, &format!("ivo{n}@northgate.test")).await;
         let number = tickets.last(work);
-        crate::tickets::assign(&db, number, Some(ivo))
-            .await
-            .unwrap();
+        testing::assign(&db, number, Some(ivo)).await.unwrap();
         let before = tickets.written(&db).await;
 
         let deactivate = format!("/api/admin/agents/{ivo}/deactivate");
@@ -635,7 +633,7 @@ async fn a_first_draft_waits_for_no_change_of_its_agent_while_it_holds_the_ticke
     let child = testing::ticket(&db, brightfield, None, "<one@brightfield.test>").await;
     let work = [Permission::WorkTickets];
     let lena = agent_with(&db, "lena@northgate.test", &work, &CustomerAccess::All).await;
-    crate::tickets::assign(&db, parent, Some(lena.agent))
+    testing::assign(&db, parent, Some(lena.agent))
         .await
         .unwrap();
     // Held as by another draft being written on it, which lets hers refer to it.
@@ -966,9 +964,7 @@ async fn merging_a_requester_and_deactivating_the_assignee_of_their_tickets_are_
     let second = testing::ticket(&db, brightfield, Some(twin), "<two@brightfield.test>").await;
     let ivo = testing::agent(&db, "ivo@northgate.test").await;
     for number in [first, second] {
-        crate::tickets::assign(&db, number, Some(ivo))
-            .await
-            .unwrap();
+        testing::assign(&db, number, Some(ivo)).await.unwrap();
     }
     // Given a topic, which the database keeps an index of, the first ticket is the last one it
     // comes across.

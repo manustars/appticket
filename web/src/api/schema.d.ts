@@ -3101,7 +3101,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Sets or clears the ticket's assignee. */
+        /**
+         * Sets or clears the ticket's assignee, which is in its history. Giving the one it has changes
+         *     nothing; a ticket that got another one while this was asked is refused, to be read again first.
+         */
         put: operations["set_assignee"];
         post?: never;
         delete?: never;
@@ -3156,8 +3159,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The ticket's history: every change of its state, of what it waits for, of its priority and of
-         *     its customer, newest first, with who or what made it. A customer outside the agent's customer
+         * The ticket's history: every change of its state, of what it waits for, of its priority, of its
+         *     customer and of its assignee, newest first, with who or what made it. A customer outside the agent's customer
          *     access that the ticket moved from or to is null. Changes made before the help desk ran the
          *     release that brought the history are there only where it had recorded them, which it did for
          *     those of state.
@@ -7088,6 +7091,12 @@ export interface components {
             kind: "customer";
             new?: components["schemas"]["ChangedCustomer"] | null;
             old?: components["schemas"]["ChangedCustomer"] | null;
+        } | {
+            because?: components["schemas"]["UnassignedBecause"] | null;
+            /** @enum {string} */
+            kind: "assignee";
+            new?: components["schemas"]["Party"] | null;
+            old?: components["schemas"]["Party"] | null;
         };
         /** @description Who or what made a change of a ticket, by the name they have now. */
         TicketChangedBy: {
@@ -7104,6 +7113,9 @@ export interface components {
             display_name?: string | null;
             /** @enum {string} */
             kind: "addon";
+        } | {
+            /** @enum {string} */
+            kind: "nobody";
         };
         TicketCustomer: {
             /** Format: uuid */
@@ -7485,6 +7497,11 @@ export interface components {
             /** @enum {string} */
             action: "discard";
         };
+        /**
+         * @description The change that took the assignee off a ticket, which nobody asked for itself.
+         * @enum {string}
+         */
+        UnassignedBecause: "agent_deactivated" | "customer_access_changed" | "ticket_moved";
         /** @description A name of a name list that no external reference covers. */
         UncoveredName: {
             /**

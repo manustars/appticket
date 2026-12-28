@@ -928,8 +928,8 @@ async fn get_ticket(
     ))
 }
 
-/// The ticket's history: every change of its state, of what it waits for, of its priority and of
-/// its customer, newest first, with who or what made it. A customer outside the agent's customer
+/// The ticket's history: every change of its state, of what it waits for, of its priority, of its
+/// customer and of its assignee, newest first, with who or what made it. A customer outside the agent's customer
 /// access that the ticket moved from or to is null. Changes made before the help desk ran the
 /// release that brought the history are there only where it had recorded them, which it did for
 /// those of state.
@@ -1141,7 +1141,8 @@ pub struct AssigneeChange {
     agent_id: Option<Uuid>,
 }
 
-/// Sets or clears the ticket's assignee.
+/// Sets or clears the ticket's assignee, which is in its history. Giving the one it has changes
+/// nothing; a ticket that got another one while this was asked is refused, to be read again first.
 #[utoipa::path(put, path = "/api/tickets/{number}/assignee", tag = "tickets",
     params(("number" = i64, Path, description = "The ticket's number")),
     request_body = AssigneeChange,
@@ -1171,7 +1172,12 @@ async fn set_assignee(
     } else {
         Permission::AssignTickets
     })?;
-    tickets::assign(&state.db, number, change.agent_id).await?;
+    let assigning = tickets::Assigning {
+        from: current,
+        to: change.agent_id,
+        by: agent.id,
+    };
+    tickets::assign(&state.db, &state.clock, number, assigning).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

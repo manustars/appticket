@@ -216,7 +216,8 @@ async fn set_customer_access(
 ) -> Result<Json<CustomerAccessSet>, ApiError> {
     agent.customer_access.require_all("manage agents")?;
     let unassigned =
-        agents::set_customer_access(&state.db, &agent.grant, agent.id, id, &access).await?;
+        agents::set_customer_access(&state.db, &state.clock, &agent.grant, agent.id, id, &access)
+            .await?;
     Ok(Json(CustomerAccessSet { unassigned }))
 }
 
@@ -297,7 +298,8 @@ async fn deactivate(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Deactivated>, ApiError> {
     agent.customer_access.require_all("manage agents")?;
-    let unassigned = agents::deactivate(&state.db, &agent.grant, id).await?;
+    let unassigned =
+        agents::deactivate(&state.db, &state.clock, &agent.grant, Some(agent.id), id).await?;
     Ok(Json(Deactivated { unassigned }))
 }
 

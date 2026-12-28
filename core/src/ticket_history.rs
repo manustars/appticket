@@ -1,6 +1,6 @@
 //! The history of each ticket (docs/domain-rules.md, "Tickets"): every change of its state, its
-//! waiting reason, its priority and its customer, with its instant and who or what made it. The
-//! core's own record, apart from the events told to add-ons.
+//! waiting reason, its priority, its customer and its assignee, with its instant and who or what made
+//! it. The core's own record, apart from the events told to add-ons.
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -33,6 +33,29 @@ pub(crate) enum NewValue {
     Priority(Priority),
     /// The customer it moves to.
     Customer(Uuid),
+}
+
+/// What a ticket's assignee changes to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum NewAssignee {
+    /// What somebody asked for: an agent, or nobody.
+    Asked(Option<Uuid>),
+    /// Nobody, as another change takes the assignee off.
+    Lost(UnassignedBecause),
+}
+
+/// The change that took the assignee off a ticket, which nobody asked for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum UnassignedBecause {
+    /// The assignee was deactivated.
+    AgentDeactivated,
+    /// The assignee was given a customer access without the ticket's customer.
+    CustomerAccessChanged,
+    /// The ticket moved to a customer the assignee has no access to: the move comes just before, at
+    /// the same instant.
+    TicketMoved,
 }
 
 /// The SQL expression for the last instant on the ticket `t`: of its opening, its turn, its last
@@ -84,7 +107,7 @@ pub(crate) async fn instant_on(
 /// Returns the tickets that change, each with the instant of its change.
 ///
 /// The database refuses a change of a ticket's state, waiting reason, priority or customer that is
-/// not here (migrations 0076 and 0078).
+/// not here (migrations 0076 and 0078), as one of its assignee, which [`record_assignee`] writes.
 pub(crate) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
@@ -146,6 +169,41 @@ pub(crate) async fn record(
     .await
 }
 
+/// Writes in the history, as [`record`] does, that the assignee of each of `tickets` changes to `to`,
+/// but of those that have it already. The agent `by` made the change, or none did, as when one is
+/// deactivated from the command line; they are locked by the caller before the tickets, and so are the
+/// assignees the tickets had and the one they get, whom the history refers to.
+pub(crate) async fn record_assignee(
+    tx: &mut Transaction<'_, Postgres>,
+    tickets: &[Uuid],
+    to: NewAssignee,
+    by: Option<Uuid>,
+    at: OffsetDateTime,
+) -> sqlx::Result<()> {
+    let (assignee, because) = match to {
+        NewAssignee::Asked(assignee) => (assignee, None),
+        NewAssignee::Lost(because) => (None, Some(because)),
+    };
+    sqlx::query(concat!(
+        "INSERT INTO ticket_history (ticket_id, changed_at, old_assignee_id, new_assignee_id,
+                                     unassigned_because, agent_id)
+         SELECT t.id, greatest($2, ",
+        last_instant!(),
+        "), t.assignee_id, $3, $4, $5
+         FROM tickets t
+         WHERE t.id = ANY($1) AND t.assignee_id IS DISTINCT FROM $3
+         ORDER BY t.number"
+    ))
+    .bind(tickets)
+    .bind(at)
+    .bind(assignee)
+    .bind(because)
+    .bind(by)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// A change in a ticket's history.
 #[derive(Serialize, ToSchema)]
 pub struct TicketChange {
@@ -187,6 +245,15 @@ pub enum TicketChanged {
         old: Option<ChangedCustomer>,
         new: Option<ChangedCustomer>,
     },
+    /// The ticket was assigned to an agent, passed from one to another, or left to nobody. Null is
+    /// nobody, never on both sides. The assignee a ticket had before the help desk ran the release that
+    /// records these changes is known only from the first one after.
+    Assignee {
+        old: Option<Party>,
+        new: Option<Party>,
+        /// Why the ticket lost its assignee, when nobody asked for that itself. Null when somebody did.
+        because: Option<UnassignedBecause>,
+    },
 }
 
 /// What a ticket waited for.
@@ -211,7 +278,8 @@ pub struct ChangedCustomer {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TicketChangedBy {
     /// An agent: by hand, with a reply, by attaching an inbox message to the ticket, by accepting a
-    /// proposal, by moving its requester, or by resolving the children of a parent ticket.
+    /// proposal, by moving its requester, by resolving the children of a parent ticket, or by the
+    /// change of an agent that took the assignee off their tickets.
     Agent { agent: Party },
     /// A received message that reopened the ticket, one of those on it: null when the ticket does
     /// not show it to the agent, as a parent ticket does not a message of another customer's.
@@ -222,6 +290,9 @@ pub enum TicketChangedBy {
         addon: String,
         display_name: Option<String>,
     },
+    /// No agent known to the core: a ticket lost its assignee as they were deactivated from the command
+    /// line.
+    Nobody,
 }
 
 /// The history of the ticket numbered `number`, newest first, as an agent with `access` reads it:
@@ -247,6 +318,11 @@ pub async fn of_ticket(
         old_customer_name: Option<String>,
         new_customer_id: Option<Uuid>,
         new_customer_name: Option<String>,
+        old_assignee_id: Option<Uuid>,
+        old_assignee_name: Option<String>,
+        new_assignee_id: Option<Uuid>,
+        new_assignee_name: Option<String>,
+        unassigned_because: Option<UnassignedBecause>,
         agent_id: Option<Uuid>,
         agent_name: Option<String>,
         by_message: bool,
@@ -269,6 +345,8 @@ pub async fn of_ticket(
                 h.old_waiting_reason, h.old_agreed_date, h.new_waiting_reason, h.new_agreed_date,
                 o.id AS old_customer_id, o.name AS old_customer_name,
                 n.id AS new_customer_id, n.name AS new_customer_name,
+                h.old_assignee_id, f.name AS old_assignee_name,
+                h.new_assignee_id, g.name AS new_assignee_name, h.unassigned_because,
                 h.agent_id, a.name AS agent_name, h.message_id IS NOT NULL AS by_message,
                 CASE WHEN ",
         message_shown!("$2", "$3"),
@@ -279,6 +357,8 @@ pub async fn of_ticket(
                               AND ($2::uuid[] IS NULL OR o.id = ANY($2))
          LEFT JOIN customers n ON n.id = h.new_customer_id
                               AND ($2::uuid[] IS NULL OR n.id = ANY($2))
+         LEFT JOIN agents f ON f.id = h.old_assignee_id
+         LEFT JOIN agents g ON g.id = h.new_assignee_id
          LEFT JOIN agents a ON a.id = h.agent_id
          LEFT JOIN messages m ON m.id = h.message_id
          LEFT JOIN addons d ON d.id = h.addon_id
@@ -293,9 +373,15 @@ pub async fn of_ticket(
     let customer = |id: Option<Uuid>, name: Option<String>| {
         id.zip(name).map(|(id, name)| ChangedCustomer { id, name })
     };
+    let agent =
+        |id: Option<Uuid>, name: Option<String>| id.zip(name).map(|(id, name)| Party { id, name });
     Ok(rows
         .into_iter()
         .map(|row| {
+            let assignees = (
+                agent(row.old_assignee_id, row.old_assignee_name),
+                agent(row.new_assignee_id, row.new_assignee_name),
+            );
             let change = match (
                 row.old_state.zip(row.new_state),
                 row.old_waiting_reason.zip(row.new_waiting_reason),
@@ -318,9 +404,17 @@ pub async fn of_ticket(
                     },
                 },
                 (None, None, Some((old, new))) => TicketChanged::Priority { old, new },
-                (None, None, None) => TicketChanged::Customer {
-                    old: customer(row.old_customer_id, row.old_customer_name),
-                    new: customer(row.new_customer_id, row.new_customer_name),
+                // A move can have neither customer here: both can be outside the access.
+                (None, None, None) => match assignees {
+                    (None, None) => TicketChanged::Customer {
+                        old: customer(row.old_customer_id, row.old_customer_name),
+                        new: customer(row.new_customer_id, row.new_customer_name),
+                    },
+                    (old, new) => TicketChanged::Assignee {
+                        old,
+                        new,
+                        because: row.unassigned_because,
+                    },
                 },
             };
             let made_by = if let Some((id, name)) = row.agent_id.zip(row.agent_name) {
@@ -331,11 +425,13 @@ pub async fn of_ticket(
                 TicketChangedBy::Message {
                     message_id: row.message_id,
                 }
-            } else {
+            } else if let Some(addon) = row.addon {
                 TicketChangedBy::Addon {
-                    addon: row.addon.unwrap_or_default(),
+                    addon,
                     display_name: row.addon_display_name,
                 }
+            } else {
+                TicketChangedBy::Nobody
             };
             TicketChange {
                 at: row.changed_at,

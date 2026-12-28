@@ -54,14 +54,15 @@ describe('the conversation of a ticket', () => {
     expect(kinds).toEqual(['reply', 'customer', 'priority'])
   })
 
-  it('has the changes of state, of priority and of customer, not those of what a waiting ticket waits for', () => {
+  it('has the changes of state, of priority, of customer and of assignee, not those of what a waiting ticket waits for', () => {
     const history: TicketChange[] = [
       { at: '2026-12-01T12:00:00Z', made_by: nora, change: { kind: 'waiting_reason', old: { reason: 'customer' }, new: { reason: 'third_party' } } },
       state('2026-12-01T11:00:00Z', 'open', 'waiting'),
       { at: '2026-12-01T10:00:00Z', made_by: nora, change: { kind: 'priority', old: 'low', new: 'high' } },
       { at: '2026-12-01T09:00:00Z', made_by: nora, change: { kind: 'customer', old: null, new: oakmont } },
+      { at: '2026-12-01T08:00:00Z', made_by: nora, change: { kind: 'assignee', old: null, new: nora.agent } },
     ]
-    expect(order([], history)).toEqual(['2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z'])
+    expect(order([], history)).toEqual(['2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z'])
   })
 })
 
@@ -151,6 +152,53 @@ describe('a change, in one sentence', () => {
     expect(said({ kind: 'customer', old: null, new: null }, nora)).toEqual([
       'Nora moved the ticket between two customers outside your customer access',
       'Nora ha spostato il ticket tra due clienti fuori dal tuo accesso ai clienti',
+    ])
+  })
+
+  const omar = { id: 'a2', name: 'Omar' }
+  const pia = { id: 'a3', name: 'Pia' }
+  const nobody: MadeBy = { kind: 'nobody' }
+  it.each<[string, typeof omar | null, typeof omar | null, MadeBy, string, string]>([
+    ['assigned', null, omar, nora, 'Nora assigned the ticket to Omar', 'Nora ha assegnato il ticket a Omar'],
+    ['taken', null, nora.agent, nora, 'Nora took the ticket', 'Nora ha preso in carico il ticket'],
+    ['taken from another', omar, nora.agent, nora, 'Nora took the ticket from Omar', 'Nora ha preso in carico il ticket, che era assegnato a Omar'],
+    ['passed on by the assignee', nora.agent, omar, nora, 'Nora passed the ticket on to Omar', 'Nora ha passato il ticket a Omar'],
+    ['passed on by another', omar, pia, nora, 'Nora passed the ticket on from Omar to Pia', 'Nora ha passato il ticket da Omar a Pia'],
+    ['given up', nora.agent, null, nora, 'Nora gave the ticket up and left it to nobody', 'Nora ha lasciato il ticket, che non è più assegnato a nessuno'],
+    ['taken off another', omar, null, nora, 'Nora took the ticket off Omar and left it to nobody', 'Nora ha tolto il ticket a Omar: non è più assegnato a nessuno'],
+    ['assigned, by nobody known', null, omar, nobody, 'The ticket was assigned to Omar', 'Il ticket è stato assegnato a Omar'],
+    ['passed on, by nobody known', omar, pia, nobody, 'The ticket was passed on from Omar to Pia', 'Il ticket è passato da Omar a Pia'],
+    ['left to nobody, by nobody known', omar, null, nobody, 'The ticket was left to nobody: it was assigned to Omar', 'Il ticket non è più assegnato a nessuno: era assegnato a Omar'],
+  ])('says that a ticket was %s', (_, old, now, made_by, inEnglish, italianWords) => {
+    expect(said({ kind: 'assignee', old, new: now, because: null }, made_by)).toEqual([inEnglish, italianWords])
+  })
+
+  it('says why a ticket lost its assignee when nobody asked for that, and who did what caused it', () => {
+    const lost = (because: 'agent_deactivated' | 'customer_access_changed' | 'ticket_moved', by: MadeBy) =>
+      said({ kind: 'assignee', old: omar, new: null, because }, by)
+    expect(lost('agent_deactivated', nora)).toEqual([
+      'The ticket was left to nobody, as Nora deactivated Omar',
+      "Il ticket non è più assegnato a nessuno: Nora ha disattivato l'account di Omar",
+    ])
+    expect(lost('agent_deactivated', nobody)).toEqual([
+      'The ticket was left to nobody, as Omar was deactivated',
+      "Il ticket non è più assegnato a nessuno: l'account di Omar è stato disattivato",
+    ])
+    expect(lost('agent_deactivated', { kind: 'agent', agent: omar })).toEqual([
+      'The ticket was left to nobody, as Omar deactivated their own account',
+      'Il ticket non è più assegnato a nessuno: Omar ha disattivato il proprio account',
+    ])
+    expect(lost('customer_access_changed', nora)).toEqual([
+      "The ticket was left to nobody, as Nora took its customer out of Omar's customer access",
+      "Il ticket non è più assegnato a nessuno: Nora ha tolto il cliente del ticket dall'accesso ai clienti di Omar",
+    ])
+    expect(lost('customer_access_changed', nobody)).toEqual([
+      "The ticket was left to nobody, as its customer was taken out of Omar's customer access",
+      "Il ticket non è più assegnato a nessuno: il cliente del ticket è stato tolto dall'accesso ai clienti di Omar",
+    ])
+    expect(lost('ticket_moved', nora)).toEqual([
+      'The ticket was left to nobody, as Omar had no access to the customer it moved to',
+      'Il ticket non è più assegnato a nessuno: Omar non aveva accesso al cliente a cui è stato spostato',
     ])
   })
 

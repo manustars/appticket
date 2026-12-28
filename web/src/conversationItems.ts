@@ -7,7 +7,7 @@ import type { I18n } from './i18n/translate'
 
 type Changed = TicketChange['change']
 
-/** A change of the history that the conversation shows: of state, of priority, or of customer. */
+/** A change of the history that the conversation shows: of state, of priority, of customer or of assignee. */
 export type ShownChange = TicketChange & { change: Exclude<Changed, { kind: 'waiting_reason' }> }
 
 export type ConversationItem =
@@ -16,6 +16,7 @@ export type ConversationItem =
 
 const isShown = (change: TicketChange): change is ShownChange =>
   change.change.kind === 'state' || change.change.kind === 'priority' || change.change.kind === 'customer'
+    || change.change.kind === 'assignee'
 
 /** An instant's digits under the second, up to nanoseconds: the core leaves out those that are 0 at the end. */
 const fraction = (at: string) => (/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(9, '0')
@@ -60,6 +61,7 @@ type OfTicket = Pick<TicketDetail, 'timeline'> & { requester?: WithAddresses | n
  */
 export function changeWords({ change, made_by: by }: ShownChange, ticket: OfTicket, t: I18n['t']): string {
   if (change.kind === 'customer') return moveWords(change, by, t)
+  if (change.kind === 'assignee') return assigneeWords(change, by, t)
   if (change.kind === 'priority') {
     const values = { old: t(`priority.${change.old}`), new: t(`priority.${change.new}`) }
     return by.kind === 'agent' ? t('entry.priorityChanged.agent', { ...values, name: by.agent.name }) : t('entry.priorityChanged', values)
@@ -106,6 +108,41 @@ function moveWords(
     return name === null ? t('entry.customerChanged.fromOutside', values) : t('entry.customerChanged.agent.fromOutside', { ...values, name })
   }
   return name === null ? t('entry.customerChanged.bothOutside') : t('entry.customerChanged.agent.bothOutside', { name })
+}
+
+/**
+ * A change of assignee: assigned, taken by who made it, passed on, or left to nobody, and then why when
+ * nobody asked for that itself. Who moved the ticket is in the line of the move, just before.
+ */
+function assigneeWords(
+  { old: from, new: to, because }: Extract<Changed, { kind: 'assignee' }>, by: TicketChange['made_by'], t: I18n['t'],
+): string {
+  const agent = by.kind === 'agent' ? by.agent : null
+  const name = agent?.name ?? ''
+  if (to) {
+    if (!from) {
+      if (!agent) return t('entry.assignee.assigned', { new: to.name })
+      return agent.id === to.id ? t('entry.assignee.taken', { name }) : t('entry.assignee.assigned.agent', { name, new: to.name })
+    }
+    if (!agent) return t('entry.assignee.passedOn', { old: from.name, new: to.name })
+    if (agent.id === to.id) return t('entry.assignee.takenFrom', { name, old: from.name })
+    return agent.id === from.id ? t('entry.assignee.passedOn.assignee', { name, new: to.name })
+      : t('entry.assignee.passedOn.agent', { name, old: from.name, new: to.name })
+  }
+  const old = from?.name ?? ''
+  const oneself = agent !== null && agent.id === from?.id
+  switch (because) {
+    case 'agent_deactivated':
+      if (oneself) return t('entry.assignee.deactivated.oneself', { old })
+      return agent ? t('entry.assignee.deactivated.agent', { name, old }) : t('entry.assignee.deactivated', { old })
+    case 'customer_access_changed':
+      return agent ? t('entry.assignee.access.agent', { name, old }) : t('entry.assignee.access', { old })
+    case 'ticket_moved':
+      return t('entry.assignee.moved', { old })
+    default:
+      if (oneself) return t('entry.assignee.left.assignee', { name })
+      return agent ? t('entry.assignee.left.agent', { name, old }) : t('entry.assignee.left', { old })
+  }
 }
 
 /**

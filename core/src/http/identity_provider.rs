@@ -745,9 +745,15 @@ pub(super) mod tests {
         agent(&db, "ada@helpdesk.test", "Ada").await;
         agent(&db, "otto.vale@example.com", "Otto").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
-        crate::agents::deactivate(&db, &Grant::command_line(), piet)
-            .await
-            .unwrap();
+        crate::agents::deactivate(
+            &db,
+            &crate::clock::Clock::system(),
+            &Grant::command_line(),
+            None,
+            piet,
+        )
+        .await
+        .unwrap();
         for (user, reason) in [
             ("otto", "email_not_verified"),
             ("nadia", "not_an_agent"),
@@ -920,9 +926,15 @@ pub(super) mod tests {
         let state = state_with_group(&db, GROUP, "groups");
         agent(&db, "ada@helpdesk.test", "Ada").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
-        crate::agents::deactivate(&db, &Grant::command_line(), piet)
-            .await
-            .unwrap();
+        crate::agents::deactivate(
+            &db,
+            &crate::clock::Clock::system(),
+            &Grant::command_line(),
+            None,
+            piet,
+        )
+        .await
+        .unwrap();
         let answer = sign_in_as(&state, "piet").await;
         assert_eq!(answer.location, "/?sign_in_error=deactivated");
         assert!(answer.cookie("hd_session").is_none());

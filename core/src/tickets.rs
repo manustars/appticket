@@ -19,7 +19,7 @@ use crate::roles::Permission;
 use crate::slas::TicketSla;
 use crate::solution::{self, Written};
 use crate::ticket_deadlines::{self, Kind, TicketDeadline};
-use crate::ticket_history::{self, Changer, NewValue};
+use crate::ticket_history::{self, Changer, NewAssignee, NewValue, UnassignedBecause};
 use crate::waiting::{
     AgreedDateReached, NewState, Waiting, WaitingReason, WaitingRefused, agreed_date_as_written,
 };
@@ -317,6 +317,9 @@ pub(crate) async fn lock_of_requester(
         .await?;
     Ok(())
 }
+
+/// The refusal of a change to a ticket that is no longer as it was read before it was locked.
+const JUST_CHANGED: &str = "the ticket has just changed; reload and try again";
 
 pub(crate) fn not_closed(state: TicketState) -> Result<()> {
     if state == TicketState::Closed {
@@ -711,18 +714,35 @@ async fn move_state(
     Ok(found)
 }
 
-/// Makes `agent` the ticket's assignee, or leaves it unassigned when `None`. The assignee must be
-/// active and have access to the ticket's customer; the refusal names no customer, and tells the
-/// caller only what the choice of assignee lists anyway.
-pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> Result<()> {
+/// A change of a ticket's assignee that an agent asks for.
+#[derive(Debug, Clone, Copy)]
+pub struct Assigning {
+    /// Who the ticket was assigned to when `by` was found allowed to make the change.
+    pub from: Option<Uuid>,
+    pub to: Option<Uuid>,
+    /// The agent who makes the change.
+    pub by: Uuid,
+}
+
+/// Makes `to` the ticket's assignee, or leaves it to nobody when `None`. The assignee must be active
+/// and have access to the ticket's customer; the refusal names no customer, and tells the caller only
+/// what the choice of assignee lists anyway. A ticket that has `to` already is left as it is, and one
+/// whose assignee is no longer `from` is refused: whether the agent may change it depends on that.
+pub async fn assign(db: &PgPool, clock: &Clock, number: i64, assigning: Assigning) -> Result<()> {
+    let Assigning {
+        from,
+        to: agent,
+        by,
+    } = assigning;
     let mut tx = db.begin().await?;
-    // The assignee is locked before the ticket, as narrowing their customer access and
-    // deactivating them lock them before their tickets: a change of theirs under way is waited
-    // for and then read, and one that comes later finds the ticket assigned and unassigns it.
-    if let Some(agent) = agent {
-        lock_agents(&mut tx, &[agent]).await?;
-    }
-    let (ticket_id, state) = lock(&mut tx, number).await?;
+    // The assignees and who makes the change are locked before the ticket, as narrowing their customer
+    // access and deactivating them lock them before their tickets: a change of theirs under way is
+    // waited for and then read, and one that comes later finds the ticket assigned and unassigns it.
+    // The one the ticket had is among them, as its history refers to them.
+    let agents: Vec<Uuid> = [from, agent, Some(by)].into_iter().flatten().collect();
+    lock_agents(&mut tx, &agents).await?;
+    let access = crate::agents::lock_signed_in(&mut tx, by).await?;
+    let (ticket_id, state) = lock_within(&mut tx, number, &access).await?;
     not_closed(state)?;
     if let Some(agent) = agent {
         let assignee: Option<(bool, bool)> = sqlx::query_as(concat!(
@@ -748,6 +768,19 @@ pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> Result<()>
             Some((true, true)) => {}
         }
     }
+    let now: Option<Uuid> = sqlx::query_scalar("SELECT assignee_id FROM tickets WHERE id = $1")
+        .bind(ticket_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if now == agent {
+        return Ok(());
+    }
+    if now != from {
+        return rule(JUST_CHANGED);
+    }
+    let at = ticket_history::instant_on(&mut tx, ticket_id, clock).await?;
+    let to = NewAssignee::Asked(agent);
+    ticket_history::record_assignee(&mut tx, &[ticket_id], to, Some(by), at).await?;
     sqlx::query("UPDATE tickets SET assignee_id = $2, updated_at = now() WHERE id = $1")
         .bind(ticket_id)
         .bind(agent)
@@ -842,7 +875,7 @@ pub async fn reply(
             .fetch_one(&mut *tx)
             .await?;
     if now != (customer, requester) {
-        return rule("the ticket has just changed; reload and try again");
+        return rule(JUST_CHANGED);
     }
     let recipients = match keys {
         Some(keys) => keys.into_iter().map(|key| key.contact_address).collect(),
@@ -1364,8 +1397,9 @@ pub async fn move_to_customer(
     access.require_customer(now.0, "ticket")?;
     not_closed(state)?;
     if now != (current, requester_id) {
-        return rule("the ticket has just changed; reload and try again");
+        return rule(JUST_CHANGED);
     }
+    hold_assignees(&mut tx, &[ticket_id]).await?;
     let moved = match moving {
         Some(moving) => {
             crate::requesters::move_requester(&mut tx, clock, moving, customer, mover).await?
@@ -1387,7 +1421,7 @@ pub async fn move_to_customer(
             .execute(&mut *tx)
             .await?;
             ticket_deadlines::start_again(&mut tx, ticket_id, at).await?;
-            unassign_without_access(&mut tx, &[ticket_id]).await?;
+            unassign_without_access(&mut tx, &[ticket_id], mover, at).await?;
             Moved { moved: 1, unlinked }
         }
     };
@@ -1398,28 +1432,31 @@ pub async fn move_to_customer(
 
 /// Takes the assignee off those of `tickets`, just moved to another customer, that are not closed
 /// and whose assignee has no access to their customer now: a ticket is assigned only to an agent
-/// with access to its customer, while a closed ticket never changes.
+/// with access to its customer, while a closed ticket never changes. The history says it after the
+/// move, which `mover` makes at `at`. The assignees are locked ([`hold_assignees`]), so that the access
+/// read here is never one that a narrowing under way is about to change.
 pub(crate) async fn unassign_without_access(
     tx: &mut Transaction<'_, Postgres>,
     tickets: &[Uuid],
+    mover: Uuid,
+    at: OffsetDateTime,
 ) -> Result<()> {
-    // The callers locked the assignees before the tickets; an assignee given to one of the tickets
-    // since is locked now, so that the access read below is never one that a narrowing under way
-    // is about to change. Waiting for that narrowing while it waits for one of these tickets is a
-    // deadlock that the database ends by failing one of the two, which leaves no assignee
-    // without access either.
-    let assignees = assignees(tx, tickets).await?;
-    lock_agents(tx, &assignees).await?;
-    sqlx::query(concat!(
-        "UPDATE tickets t SET assignee_id = NULL
+    let losing: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT t.id FROM tickets t
          WHERE t.id = ANY($1) AND t.state <> 'closed' AND t.assignee_id IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = t.assignee_id AND ",
         crate::customer_access::agent_has_ticket_customer!(),
         ")"
     ))
     .bind(tickets)
-    .execute(&mut **tx)
+    .fetch_all(&mut **tx)
     .await?;
+    let to = NewAssignee::Lost(UnassignedBecause::TicketMoved);
+    ticket_history::record_assignee(tx, &losing, to, Some(mover), at).await?;
+    sqlx::query("UPDATE tickets SET assignee_id = NULL WHERE id = ANY($1)")
+        .bind(&losing)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -1459,6 +1496,26 @@ pub(crate) async fn lock_mover_and_assignees(
     agents.push(mover);
     lock_agents(tx, &agents).await?;
     crate::agents::lock_signed_in(tx, mover).await
+}
+
+/// Holds the [`assignees`] of `tickets`, just locked, that [`lock_mover_and_assignees`] locked before
+/// them, and any given to one of them since. That one is not waited for, as whoever holds them may be
+/// waiting for one of these tickets: the move is refused, before it writes anything.
+pub(crate) async fn hold_assignees(
+    tx: &mut Transaction<'_, Postgres>,
+    tickets: &[Uuid],
+) -> Result<()> {
+    let assignees = assignees(tx, tickets).await?;
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM agents WHERE id = ANY($1) ORDER BY id FOR SHARE SKIP LOCKED",
+    )
+    .bind(&assignees)
+    .fetch_all(&mut **tx)
+    .await?;
+    if held.len() < assignees.len() {
+        return rule(JUST_CHANGED);
+    }
+    Ok(())
 }
 
 /// Guards a ticket moving alone: `customer` must exist and not be offboarded, and the ticket must
@@ -2306,7 +2363,10 @@ mod tests {
             testing::set_state(&db, n, TicketState::Open).await,
             Err(Error::Rule(_))
         ));
-        assert!(matches!(assign(&db, n, Some(a)).await, Err(Error::Rule(_))));
+        assert!(matches!(
+            testing::assign(&db, n, Some(a)).await,
+            Err(Error::Rule(_))
+        ));
         assert!(matches!(
             reply(
                 &db,
@@ -2351,7 +2411,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assign(&db, n, Some(a)).await.unwrap();
+        testing::assign(&db, n, Some(a)).await.unwrap();
 
         let ticket = detail_without_remote_sessions(&db, n).await.unwrap();
         let kinds: Vec<&str> = ticket
@@ -3184,12 +3244,9 @@ mod tests {
         .execute(db)
         .await
         .unwrap();
-        sqlx::query("UPDATE tickets SET assignee_id = $2 WHERE number = ANY($1)")
-            .bind(assigned)
-            .bind(bo)
-            .execute(db)
-            .await
-            .unwrap();
+        for &number in assigned {
+            testing::assign(db, number, Some(bo)).await.unwrap();
+        }
         let mut narrowing = db.begin().await.unwrap();
         sqlx::query("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE")
             .bind(bo)
@@ -3213,7 +3270,7 @@ mod tests {
         let (bo, narrowing) = narrowing_bo(&db, &[c], &[]).await;
         let assigning = tokio::spawn({
             let db = db.clone();
-            async move { assign(&db, n, Some(bo)).await }
+            async move { testing::assign(&db, n, Some(bo)).await }
         });
         assert!(testing::some_statement_waits_for_a_lock(&db).await);
         narrowing.commit().await.unwrap();

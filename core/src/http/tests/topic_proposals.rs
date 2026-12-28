@@ -562,7 +562,7 @@ async fn accepting_a_topic_and_deactivating_the_agent_are_both_done(db: PgPool) 
         &CustomerAccess::All,
     )
     .await;
-    crate::tickets::assign(&db, number, Some(lena.agent))
+    testing::assign(&db, number, Some(lena.agent))
         .await
         .unwrap();
     let deactivate = format!("/api/admin/agents/{}/deactivate", lena.agent);

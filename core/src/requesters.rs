@@ -924,6 +924,7 @@ pub(crate) async fn lock_for_move(
     access.require_customer(current, what)?;
     access.require_customer(customer, "customer")?;
     crate::tickets::lock_of_requester(tx, requester).await?;
+    crate::tickets::hold_assignees(tx, &tickets).await?;
     Ok(current)
 }
 
@@ -960,7 +961,8 @@ pub(crate) async fn move_requester(
     crate::catalog::pass_held(tx, requester, None).await?;
     crate::portal::end_sessions(&mut **tx, requester).await?;
     let (to, by) = (NewValue::Customer(customer), Changer::Agent(mover));
-    let moved = crate::ticket_history::record(tx, &tickets, to, by, clock.now()).await?;
+    let at = clock.now();
+    let moved = crate::ticket_history::record(tx, &tickets, to, by, at).await?;
     // The foreign key cascades the new customer to every ticket of the requester.
     sqlx::query("UPDATE requesters SET customer_id = $2, site_id = NULL WHERE id = $1")
         .bind(requester)
@@ -984,7 +986,7 @@ pub(crate) async fn move_requester(
             crate::ticket_deadlines::start_again(tx, ticket, at).await?;
         }
     }
-    crate::tickets::unassign_without_access(tx, &tickets).await?;
+    crate::tickets::unassign_without_access(tx, &tickets, mover, at).await?;
     Ok(crate::tickets::Moved {
         moved: tickets.len() as i64,
         unlinked,

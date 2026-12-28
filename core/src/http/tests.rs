@@ -79,6 +79,7 @@ mod supervisor_role;
 mod ticket_actions_within_access;
 mod ticket_deadlines;
 mod ticket_history;
+mod ticket_history_assignee;
 mod ticket_list_bench_rows;
 mod ticket_list_pages;
 mod ticket_origin;
@@ -811,12 +812,7 @@ async fn tickets_can_be_filtered(db: PgPool) {
     testing::set_state(&db, b, crate::tickets::TicketState::Closed)
         .await
         .unwrap();
-    sqlx::query("UPDATE tickets SET assignee_id = $2 WHERE number = $1")
-        .bind(c)
-        .bind(api.agent)
-        .execute(&db)
-        .await
-        .unwrap();
+    testing::assign(&db, c, Some(api.agent)).await.unwrap();
 
     assert_eq!(numbers(&api.get("/api/tickets").await), [a, b, c]);
     assert_eq!(

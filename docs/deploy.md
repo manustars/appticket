@@ -348,14 +348,18 @@ are listed by how long they have waited. Set it again in Administration, SLA. A 
 `agreed_date_reached` (`today`, `passed` or null), on the ticket and in the ticket list.
 
 The core keeps the [history](../GLOSSARY.md#work) of every ticket: each change of its state, of what
-it waits for, of its priority and of its customer, with when it was made and who or what made it.
-Agents read the changes of state, of priority and of customer in the ticket's conversation, and all
-of it through the API (`/api/tickets/{number}/history`); nobody changes or deletes it. The
+it waits for, of its priority, of its customer and of its assignee, with when it was made and who or
+what made it. Agents read the changes of state, of priority, of customer and of assignee in the
+ticket's conversation, and all of it through the API (`/api/tickets/{number}/history`); nobody changes or deletes it. The
 upgrade that brings it fills it with the changes of state the help desk recorded since it ran
 release 0.5.0.
-Earlier changes of state, and every change of priority and every move to another customer made
-before the upgrade, were never recorded: they stay unknown, and the history of a ticket without
-recorded changes is empty until it changes again. When tickets are opened and written on, and
+Earlier changes of state, and every change of priority or of assignee and every move to another
+customer made before the upgrade, were never recorded: they stay unknown, and the history of a ticket without
+recorded changes is empty until it changes again. A ticket that loses its assignee as the agent is
+deactivated, or loses the ticket's customer, or as the ticket moves, says so with who made that change;
+after `hd agent deactivate` it names nobody. So the history says which agent had each ticket and when,
+to every agent who can read the ticket, whether or not [figures per agent](#agents-and-roles) are on.
+When tickets are opened and written on, and
 the instants of their history, are read from the clock of the machine the core runs on, no longer
 from the database's: keep it set by the network, as Kubernetes nodes and most systems do, on every
 machine that runs the core, and on the database's, which still gives when a ticket was last changed.

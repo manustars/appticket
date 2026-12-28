@@ -1872,7 +1872,7 @@ async fn an_agent_who_links_by_hand_and_a_change_of_that_agent_wait_for_each_oth
             &CustomerAccess::All,
         )
         .await;
-        crate::tickets::assign(&db, number, Some(lena.agent))
+        testing::assign(&db, number, Some(lena.agent))
             .await
             .unwrap();
 
@@ -2086,9 +2086,7 @@ async fn linking_by_hand_and_deactivating_the_assignee_of_its_tickets_are_both_d
     // Assigned last, the first ticket is the last one the database comes across.
     for number in [second, first] {
         link_ticket(&api, number, &host).await;
-        crate::tickets::assign(&db, number, Some(ivo.agent))
-            .await
-            .unwrap();
+        testing::assign(&db, number, Some(ivo.agent)).await.unwrap();
     }
 
     let deactivate = format!("/api/admin/agents/{}/deactivate", ivo.agent);

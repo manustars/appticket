@@ -61,14 +61,19 @@ async fn every_open_ticket_of_the_agent_counts_however_many(db: PgPool) {
     let brightfield = testing::customer(&db, "Brightfield").await;
     let ada = Client::new(&db).await;
     sqlx::query(
-        "INSERT INTO tickets (id, origin, customer_id, title, assignee_id)
-         SELECT gen_random_uuid(), 'agent', $1, 'Disk full', $2 FROM generate_series(1, 201)",
+        "INSERT INTO tickets (id, origin, customer_id, title)
+         SELECT gen_random_uuid(), 'agent', $1, 'Disk full' FROM generate_series(1, 201)",
     )
     .bind(brightfield)
-    .bind(ada.agent)
     .execute(&db)
     .await
     .unwrap();
+    testing::let_tickets_change_past_the_core(&db).await;
+    sqlx::query("UPDATE tickets SET assignee_id = $1")
+        .bind(ada.agent)
+        .execute(&db)
+        .await
+        .unwrap();
     assert_eq!(count(&ada).await, 201);
 }
 
@@ -94,6 +99,7 @@ async fn a_limited_agent_s_tickets_count_within_their_customer_access(db: PgPool
         )
         .await;
     }
+    testing::let_tickets_change_past_the_core(&db).await;
     sqlx::query("UPDATE tickets SET assignee_id = $1")
         .bind(limited.agent)
         .execute(&db)
