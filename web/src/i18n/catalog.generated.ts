@@ -1179,9 +1179,9 @@ export interface Messages {
   "statistics.paper.none": { plural: false; placeholders: never; tags: never }
   "statistics.paper.barsCut": { plural: false; placeholders: "drawn" | "of"; tags: never }
   "statistics.paper.noNames": { plural: false; placeholders: never; tags: never }
-  "statistics.paper.nowCut": { plural: false; placeholders: "listed" | "of"; tags: never }
-  "statistics.paper.missedCut": { plural: false; placeholders: "listed" | "of"; tags: never }
-  "statistics.paper.mostCut": { plural: false; placeholders: "listed" | "of"; tags: never }
+  "statistics.paper.cut": { plural: false; placeholders: "of" | "shown"; tags: never }
+  "statistics.paper.cutTickets": { plural: false; placeholders: "of" | "shown"; tags: never }
+  "statistics.paper.cutTicketsInReport": { plural: false; placeholders: "of" | "shown"; tags: never }
   "statistics.report": { plural: false; placeholders: never; tags: never }
   "statistics.report.hint": { plural: false; placeholders: never; tags: never }
   "statistics.report.notOfAgent": { plural: false; placeholders: never; tags: never }

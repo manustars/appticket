@@ -146,9 +146,10 @@ function CountCell({ count, most }: { count: number; most: number }) {
   )
 }
 
-/** The tickets opened by the topic they have now, retired topics too. */
+/** The tickets opened by the topic they have now, retired topics too. On paper every one, as the table there is the chart's. */
 function Topics({ rows }: { rows: StatisticsCustomers['by_topic'] }) {
   const { t, locale } = useI18n()
+  const onPaper = useOnPaper()
   const { shown, more } = useFirstRows(rows, 'statistics.times.allTopics')
   const name = (topic: (typeof rows)[number]['topic']) => {
     if (!topic) return t('statistics.times.noTopic')
@@ -158,14 +159,14 @@ function Topics({ rows }: { rows: StatisticsCustomers['by_topic'] }) {
   return (
     <BarCard title={t('statistics.customers.byTopic')} line={t('statistics.customers.byTopicLine')}
       none={rows.length > 0 ? undefined : t('statistics.noneOpened')}
-      slotHeading={t('filters.topic')} counted={t('statistics.times.tickets')} more={more}
-      rows={shown.map(({ topic, tickets }) => ({ name: name(topic), value: tickets }))} />
+      slotHeading={t('filters.topic')} counted={t('statistics.times.tickets')} more={onPaper ? undefined : more}
+      rows={(onPaper ? rows : shown).map(({ topic, tickets }) => ({ name: name(topic), value: tickets }))} />
   )
 }
 
 function Requesters({ answer: { of, requesters } }: { answer: StatisticsCustomers['requesters'] }) {
   const { t } = useI18n()
-  const { shown, more } = useFirstRows(requesters, 'statistics.customers.allRequesters')
+  const { shown, more } = useFirstRows(requesters, 'statistics.customers.allRequesters', { of })
   return (
     <MostTickets title={t('statistics.customers.requesters')} line={t('statistics.customers.openedLine')}
       none={t('statistics.customers.noRequester')} headings={[t('statistics.customers.requester'), t('filters.customer')]}
@@ -180,7 +181,7 @@ function Requesters({ answer: { of, requesters } }: { answer: StatisticsCustomer
 function Assets({ answer: { of, assets } }: { answer: StatisticsCustomers['assets'] }) {
   const { t } = useI18n()
   const forCustomer = useCustomerReport() !== null
-  const { shown, more } = useFirstRows(assets, 'statistics.customers.allAssets')
+  const { shown, more } = useFirstRows(assets, 'statistics.customers.allAssets', { of })
   return (
     <MostTickets title={t('statistics.customers.assets')} line={t('statistics.customers.assetsLine')}
       none={t('statistics.customers.noAsset')}
@@ -234,8 +235,8 @@ function MostTickets({ title, line, none, headings, rows, most, listed, of, more
         </table>
       </div>
       {more}
-      {of > listed && (
-        <p className="hint">{t(onPaper ? 'statistics.paper.mostCut' : 'statistics.customers.cut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
+      {!onPaper && of > listed && (
+        <p className="hint">{t('statistics.customers.cut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
       )}
     </Card>
   )
