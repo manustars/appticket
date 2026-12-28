@@ -562,7 +562,7 @@
   "composer.notePlaceholder": "Scrivi una nota per gli operatori…",
   "composer.then": "Stato da dare al ticket",
   "composer.thenAsItIs": "Lascialo com'è",
-  "composer.thenForCustomer": "Con questa risposta il ticket resta in attesa del cliente. Motivo attuale: {reason}.",
+  "composer.thenForCustomer": "Con questa risposta il ticket resta in attesa del cliente. Il motivo attuale è “{reason}”.",
   "composer.to": "A",
   "composer.chooseAddress": "Scegliere un indirizzo…",
   "composer.sendToKeyRequesters": {
@@ -1034,7 +1034,7 @@
   "slaEditor.whoHasThem": "Un ticket aperto dal messaggio di un richiedente ha entrambe le scadenze, uno aperto a mano da un operatore solo quella di soluzione, uno aperto da un add-on nessuna.",
   "slaEditor.stops": "Quando il tempo si ferma",
   "slaEditor.stopsWaiting": "Il tempo di soluzione si ferma solo mentre il ticket è in attesa: del cliente, di un fornitore o di un altro terzo, o di un intervento concordato per una data. Una scadenza già passata a quel punto è mancata, e non si ferma.",
-  "slaEditor.stopsAgain": "Riparte da dove si era fermato quando il ticket torna Aperto. Passata la data di un intervento concordato resta fermo fino ad allora.",
+  "slaEditor.stopsAgain": "Riparte da dove si era fermato quando il ticket torna Aperto. La data di un intervento concordato non lo fa ripartire: anche dopo, il tempo resta fermo finché il ticket non torna Aperto.",
   "slaEditor.stopsResolved": "Finisce quando il ticket è risolto. Se il ticket viene riaperto, prosegue con quello che restava.",
   "slaEditor.stopsPriority": "Se cambia la priorità, o il ticket passa a un altro cliente, i tempi ricominciano da quel momento, come li dà lo SLA che ha allora. La prima risposta no, se un operatore ha già risposto.",
   "slaEditor.stopsFirst": "Il tempo di prima risposta non si ferma mai.",

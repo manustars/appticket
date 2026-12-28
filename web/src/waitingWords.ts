@@ -8,7 +8,7 @@ import { formattingLocale, type Locale } from './i18n/locale'
 export type WaitsFor = Pick<TicketDetail, 'waiting_reason' | 'agreed_date'>
 
 /** The same with how the day agreed stands, where the core says it: to agents alone, by its own clock. */
-export type WaitsStill = WaitsFor & Partial<Pick<TicketDetail, 'agreed_date_reached'>>
+export type WaitsForAsItStands = WaitsFor & Partial<Pick<TicketDetail, 'agreed_date_reached'>>
 
 export const reasonOf = ({ waiting_reason = null, agreed_date = null }: WaitsFor): WaitsFor => ({ waiting_reason, agreed_date })
 
@@ -34,7 +34,7 @@ const agreedKeys = { today: 'waiting.agreedToday', passed: 'waiting.agreedPassed
  * The ticket's waiting reason for agents, with the day agreed, and whether that is today or has passed;
  * null for one that does not wait.
  */
-export function waitingWords(ticket: WaitsStill, { t, locale }: Words): string | null {
+export function waitingWords(ticket: WaitsForAsItStands, { t, locale }: Words): string | null {
   const { waiting_reason: reason, agreed_date: date, agreed_date_reached: reached } = ticket
   if (!reason) return null
   if (reason === 'agreed_intervention' && date) {

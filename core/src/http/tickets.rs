@@ -459,7 +459,8 @@ impl Place {
     }
 }
 
-/// A stretch of the list that the database reads by one index, in its order, from a place on.
+/// A stretch of the list, from a place on, that the database finds by one index. All but `Passed`
+/// it also reads in the order of that index.
 enum Stretch {
     /// The whole list, the last changed first, after the ticket last changed then with that number.
     Updated(Option<(OffsetDateTime, i64)>),
@@ -468,7 +469,7 @@ enum Stretch {
     /// The open tickets, before the waiting ones.
     Open(Turn),
     /// The waiting tickets whose agreed date has passed on `day`, by that date, then by the longest
-    /// wait; after the one of that date and turn.
+    /// wait; after the one of that date and turn. The index is of the date alone: they are sorted.
     Passed { day: Date, date: Date, turn: Turn },
     /// The other waiting tickets and the groups after them.
     NotPassed { day: Date, after: Turn },
@@ -614,33 +615,34 @@ const UPDATED_NEXT_PAGE: &str = list_query!(
     updated_order!()
 );
 
-/// The order of the bench, and what comes after the place of a ticket of the group `$16` whose
-/// turn it is since `$14`, with the number `$15`.
+/// The order of the bench.
 macro_rules! bench_order {
     () => {
         concat!(bench_place!("t.state", "t.turn_since"), ", t.number")
     };
 }
+
+/// What comes, in that order, after the place of a ticket of the group `$16` whose turn it is since
+/// `$14`, with the number `$15`.
+macro_rules! after_bench_place {
+    () => {
+        concat!(
+            " AND (",
+            bench_order!(),
+            ") > (",
+            bench_place!("$16::text", "$14::timestamptz"),
+            ", $15::bigint)"
+        )
+    };
+}
 const BENCH_FIRST_PAGE: &str = list_query!("", bench_order!());
-const BENCH_NEXT_PAGE: &str = list_query!(
-    concat!(
-        " AND (",
-        bench_order!(),
-        ") > (",
-        bench_place!("$16::text", "$14::timestamptz"),
-        ", $15::bigint)"
-    ),
-    bench_order!()
-);
+const BENCH_NEXT_PAGE: &str = list_query!(after_bench_place!(), bench_order!());
 
 /// The open tickets alone, which are before half the way to the waiting ones.
 const BENCH_OPEN: &str = list_query!(
     concat!(
-        " AND (",
-        bench_order!(),
-        ") > (",
-        bench_place!("$16::text", "$14::timestamptz"),
-        ", $15::bigint) AND ",
+        after_bench_place!(),
+        " AND ",
         bench_place!("t.state", "t.turn_since"),
         " < interval '500000 days'"
     ),
@@ -651,11 +653,8 @@ const BENCH_OPEN: &str = list_query!(
 /// have none.
 const BENCH_NOT_PASSED: &str = list_query!(
     concat!(
-        " AND (",
-        bench_order!(),
-        ") > (",
-        bench_place!("$16::text", "$14::timestamptz"),
-        ", $15::bigint) AND (t.agreed_date < $17::date) IS NOT TRUE"
+        after_bench_place!(),
+        " AND (t.agreed_date < $17::date) IS NOT TRUE"
     ),
     bench_order!()
 );
@@ -780,44 +779,35 @@ async fn list_tickets(
         if left == 0 {
             break;
         }
-        let query = sqlx::query_as(match stretch {
-            Stretch::Updated(None) => UPDATED_FIRST_PAGE,
-            Stretch::Updated(Some(_)) => UPDATED_NEXT_PAGE,
-            Stretch::ByTurn(None) => BENCH_FIRST_PAGE,
-            Stretch::ByTurn(Some(_)) => BENCH_NEXT_PAGE,
-            Stretch::Open(_) => BENCH_OPEN,
-            Stretch::Passed { .. } => BENCH_PASSED,
-            Stretch::NotPassed { .. } => BENCH_NOT_PASSED,
-        })
-        .bind(states.as_deref())
-        .bind(unassigned)
-        .bind(assignee)
-        .bind(customer)
-        .bind(pattern.as_deref())
-        .bind(number)
-        .bind(requester)
-        .bind(site)
-        .bind(agent.customer_access.narrowing())
-        .bind(asset)
-        .bind(topic)
-        .bind(at_risk.as_deref())
-        .bind(i64::try_from(left).unwrap_or(i64::MAX));
+        let filtered = |query: &'static str| {
+            sqlx::query_as(query)
+                .bind(states.as_deref())
+                .bind(unassigned)
+                .bind(assignee)
+                .bind(customer)
+                .bind(pattern.as_deref())
+                .bind(number)
+                .bind(requester)
+                .bind(site)
+                .bind(agent.customer_access.narrowing())
+                .bind(asset)
+                .bind(topic)
+                .bind(at_risk.as_deref())
+                .bind(i64::try_from(left).unwrap_or(i64::MAX))
+        };
+        let after = |query, turn: Turn| filtered(query).bind(turn.since).bind(turn.number);
         let query = match stretch {
-            Stretch::Updated(None) | Stretch::ByTurn(None) => query,
-            Stretch::Updated(Some((updated_at, number))) => query.bind(updated_at).bind(number),
-            Stretch::ByTurn(Some(turn)) | Stretch::Open(turn) => {
-                query.bind(turn.since).bind(turn.number).bind(turn.group)
+            Stretch::Updated(None) => filtered(UPDATED_FIRST_PAGE),
+            Stretch::Updated(Some((updated_at, number))) => {
+                filtered(UPDATED_NEXT_PAGE).bind(updated_at).bind(number)
             }
-            Stretch::Passed { day, date, turn } => query
-                .bind(turn.since)
-                .bind(turn.number)
-                .bind(date)
-                .bind(day),
-            Stretch::NotPassed { day, after } => query
-                .bind(after.since)
-                .bind(after.number)
-                .bind(after.group)
-                .bind(day),
+            Stretch::ByTurn(None) => filtered(BENCH_FIRST_PAGE),
+            Stretch::ByTurn(Some(turn)) => after(BENCH_NEXT_PAGE, turn).bind(turn.group),
+            Stretch::Open(turn) => after(BENCH_OPEN, turn).bind(turn.group),
+            Stretch::Passed { day, date, turn } => after(BENCH_PASSED, turn).bind(date).bind(day),
+            Stretch::NotPassed { day, after: turn } => {
+                after(BENCH_NOT_PASSED, turn).bind(turn.group).bind(day)
+            }
         };
         tickets.append(&mut query.fetch_all(&mut *tx).await?);
     }

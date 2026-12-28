@@ -331,9 +331,11 @@ Decided in [ADR 0008](adr/0008-identity-providers-authenticate-the-product-autho
   message reopens it. The date has passed from the day after it, by the installation's time zone. So
   that the ticket is not forgotten, agents read on it and on its row that the date is today, and then
   that it has passed, and those whose date has passed come first among the waiting ones (see the order
-  of the bench below). A later date or another reason takes that away. While the core does not know
-  the time zone no date is said to have come. Add-ons are told nothing as a date passes, and
-  requesters go on reading the date in the portal, which does not say that it has passed.
+  of the bench below). A later date or another reason takes that away, and such a change, as any
+  other away from a date that has passed, is not undone, as that date could not be given again.
+  While the core does not know the time zone no date is said to have come. Add-ons are told nothing
+  as a date passes, and requesters go on reading the date in the portal, which does not say that it
+  has passed.
 - A ticket that is waiting when an installation upgrades is waiting for the customer. The changes
   to Waiting made before then stay in its history without a reason, as none was asked for.
 - A ticket keeps since when it is the turn its state says. On an open ticket the help desk owes
