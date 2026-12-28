@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { addNote, reply, Unauthorized, type DraftMode, type TicketDetail, type TicketState } from './api/client'
 import {
-  canSend, composerMode, isSendKey, replyPossible, replyTo, solutionNotice, thenOf, thenStates, type MayWrite,
+  canSend, isSendKey, replyPossible, replyTo, solutionNotice, thenOf, thenStates, type MayWrite,
 } from './composerRules'
 import type { SaveState } from './drafts'
 import { useI18n } from './i18n/context'
@@ -23,7 +23,7 @@ export interface CaretRequest {
 const composerMaxHeight = () => Math.min(window.innerHeight * 0.6, 520)
 
 export function Composer({
-  ticket, mayWrite, mayResolve, body, chosen: picked, then: pickedState, wasNote, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
+  ticket, mayWrite, mayResolve, body, mode, then: pickedState, wasNote, draftFrom, caretAsked, saveState, onBody, onChoose, onThen,
   onLeave, onBeforeSend, onSendFailed, onDone, onTakeDraft, onChanged, onSignedOut,
 }: {
   ticket: TicketDetail
@@ -32,11 +32,11 @@ export function Composer({
   /** Whether the agent can write the solution the ticket is resolved with. */
   mayResolve: boolean
   body: string
-  /** The mode the agent picked; null for the default. The poll never changes it. */
-  chosen: DraftMode | null
+  /** What it writes (`composerMode`). */
+  mode: DraftMode
   /** The state the agent chose for the ticket once the text is sent; null until they do. */
   then: TicketState | null
-  /** The text is an internal note that became a reply. */
+  /** It writes a reply with a text that is an internal note (`noteInReply`). */
   wasNote: boolean
   /** The add-on whose accepted draft reply is in the composer, not sent yet, as agents read it. */
   draftFrom: string | null
@@ -80,11 +80,17 @@ export function Composer({
   // Without a requester there is nobody to reply to, and a closed ticket gets no more replies.
   const closed = ticket.state === 'closed'
   const canReply = replyPossible(ticket, mayWrite)
-  const mode: DraftMode = composerMode(ticket, picked, mayWrite)
   const offered = thenStates(ticket, mode, mayResolve)
   const then = thenOf(pickedState, offered)
   const solution = solutionNotice(ticket, mode, pickedState)
-  const noticed = solution !== null || wasNote ? `${id}-solution ` : ''
+  const notice = [solution !== null && t(`composer.solution.${solution}`), wasNote && t('composer.wasNote')].filter(Boolean).join(' ')
+  const noticed = notice ? `${id}-solution ` : ''
+  // The notice that came as the keyboard was put on the text, which is read with it: any other is said
+  // on its own, as it comes from the buttons and the state below, or from the ticket while one types.
+  const [readWithText, setReadWithText] = useState({ seq: 0, notice: '' })
+  const asked = caretAsked?.focus ? caretAsked.seq : 0
+  if (asked > readWithText.seq) setReadWithText({ seq: asked, notice })
+  else if (readWithText.notice && readWithText.notice !== notice) setReadWithText({ ...readWithText, notice: '' })
   const to = replyTo(requester, pickedTo)
   // Without a requester, a reply goes to each key requester of the customer, at their contact address.
   const keyContacts = requester ? [] : (ticket.key_requesters ?? []).map((k) => k.contact_address)
@@ -203,12 +209,10 @@ export function Composer({
       <label className="visually-hidden" htmlFor={`${id}-body`}>
         {mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersLabel' : 'composer.replyLabel') : t('composer.noteLabel')}
       </label>
-      {/* Read with the text and with the state it is sent with, one of which has the keyboard when it comes. */}
-      {(solution !== null || wasNote) && (
-        <p className="solution-notice" id={`${id}-solution`}>
-          {solution !== null && t(`composer.solution.${solution}`)} {wasNote && t('composer.wasNote')}
-        </p>
-      )}
+      {/* Read with the text and with the state it is sent with, once the keyboard is on one of them. */}
+      {notice && <p className="solution-notice" id={`${id}-solution`}>{notice}</p>}
+      {/* Always in the page, so that screen readers hear the notice when it comes by itself. */}
+      <p className="visually-hidden" role="status">{notice === readWithText.notice ? '' : notice}</p>
       {/* Read-only while it is sent: what was typed meanwhile would go away with the text. */}
       <textarea ref={textarea} id={`${id}-body`} rows={5} value={body} readOnly={busy} aria-describedby={`${noticed}${id}-hint`}
         placeholder={mode === 'reply' ? t(toKeys ? 'composer.replyKeyRequestersPlaceholder' : 'composer.replyPlaceholder') : t('composer.notePlaceholder')}

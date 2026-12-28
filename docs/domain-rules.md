@@ -546,7 +546,8 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   sent it on another. So a ticket resolved with a reply nobody had replied to before, as one solved on
   the phone, ends its first response time at that reply. A solution written as a note, with nobody to
   reply to, ends it too, as closing the ticket does (see below): one missed by then is missed, one not
-  missed counts neither as met nor as missed. Until the ticket is closed nothing else stops the first
+  missed counts neither as met nor as missed; while the ticket stays resolved with it no other starts,
+  whatever its priority or its customer becomes. Until the ticket is closed nothing else stops the first
   response time: not waiting, nor an add-on resolving a ticket without a text.
 - The solution time ends when the ticket is resolved: the deadline is met up to its due instant,
   that instant included, and missed after it. It stops while the ticket is waiting, whatever the
@@ -565,12 +566,12 @@ Decided in [ADR 0019](adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-
   reopened once more. A time that counts at all hours always has an answer.
 - When the priority of a ticket changes, its solution time starts again from the change, with the
   time its SLA gives the new priority as the SLA reads at that moment; its first response time
-  starts again too, if no reply was written yet, and on a ticket whose requester awaits one. The
-  deadlines that had not ended end then: missed after their due instant, that instant not included,
-  else neither met nor missed, as others take their place. On a ticket that is waiting the new
-  solution deadline is stopped until the ticket is open again, with all its time left. The
-  priority the ticket has already, given again, changes nothing. Every change is in the ticket's
-  history, and tickets whose priority changed are counted.
+  starts again too, if no reply was written yet, on a ticket whose requester awaits one and that is
+  not resolved with a note. The deadlines that had not ended end then: missed after their due
+  instant, that instant not included, else neither met nor missed, as others take their place. On a
+  ticket that is waiting the new solution deadline is stopped until the ticket is open again, with
+  all its time left. The priority the ticket has already, given again, changes nothing. Every
+  change is in the ticket's history, and tickets whose priority changed are counted.
 - When a ticket moves to another customer it takes that customer's SLA as it reads at that
   moment, and its times start again from the move as on a change of priority; moved to a customer
   without an SLA, it has none from then on. A closed ticket that moves with its requester takes the

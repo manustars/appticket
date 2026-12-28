@@ -66,22 +66,32 @@ export function solutionNotice(ticket: TicketDetail, mode: DraftMode, chosen: Ti
 }
 
 /**
- * Whether the composer's text is an internal note that became a reply, whichever way: as `body`, in a
- * composer that writes `from`, is made `to`, or while it stays so (`was`). The composer says it until
- * the text is sent, emptied or a note again.
+ * What the text in the composer is, once edited to `body` while the composer writes `mode`: what it was
+ * begun as (`was`), or a note once anything of it is written in one. Null while there is no text.
  */
-export const noteInReply = (to: DraftMode, from: DraftMode, was: boolean, body: string): boolean =>
-  to === 'reply' && body.trim() !== '' && (was || from === 'note')
+export function writtenAs(was: DraftMode | null, mode: DraftMode, body: string): DraftMode | null {
+  if (body.trim() === '') return null
+  return mode === 'note' ? 'note' : (was ?? mode)
+}
 
-/** The draft kept of the text: a note that became a reply stays a note, so that it is never read back as one. */
-export const draftOf = (mode: DraftMode, wasNote: boolean, body: string): { mode: DraftMode; body: string } =>
-  ({ mode: wasNote ? 'note' : mode, body })
+/**
+ * Whether the composer writes a reply with a text that is an internal note, whichever way it came to:
+ * it says so until the text is sent, emptied or in a note again.
+ */
+export const noteInReply = (mode: DraftMode, written: DraftMode | null): boolean => mode === 'reply' && written === 'note'
 
-/** What the composer writes: the agent's pick when both are possible, else the one that is. */
-export function composerMode(ticket: TicketDetail, picked: DraftMode | null, mayWrite: MayWrite): DraftMode {
+/** The draft kept of the text: a note in a reply stays a note, so that it is never read back as a reply. */
+export const draftOf = (mode: DraftMode, written: DraftMode | null, body: string): { mode: DraftMode; body: string } =>
+  ({ mode: noteInReply(mode, written) ? 'note' : mode, body })
+
+/**
+ * What the composer writes: the agent's pick when both are possible, else the one that is. Until they
+ * pick, a text goes on as what it was `written` as, also when the other becomes possible meanwhile.
+ */
+export function composerMode(ticket: TicketDetail, picked: DraftMode | null, mayWrite: MayWrite, written: DraftMode | null = null): DraftMode {
   if (!replyPossible(ticket, mayWrite)) return 'note'
   if (!mayWrite.note) return 'reply'
-  return picked ?? 'reply'
+  return picked ?? written ?? 'reply'
 }
 
 /**

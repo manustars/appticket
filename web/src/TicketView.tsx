@@ -17,7 +17,7 @@ import {
 import { useI18n } from './i18n/context'
 import { AssetsOnTicket } from './AssetsOnTicket'
 import { Composer, type CaretRequest } from './Composer'
-import { composerMode, draftOf, noteInReply, replyPossible, solutionMode, whyNotResolve, type MayWrite } from './composerRules'
+import { composerMode, draftOf, noteInReply, replyPossible, solutionMode, whyNotResolve, writtenAs, type MayWrite } from './composerRules'
 import { Conversation } from './Conversation'
 import { useDraftKeeper } from './drafts'
 import { PageHead } from './PageHead'
@@ -102,8 +102,8 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
   const [chosen, setChosen] = useState<DraftMode | null>(null)
   // The state the agent chose for the ticket once the text is sent; null until they do.
   const [then, setThen] = useState<TicketState | null>(null)
-  // The text in the composer is an internal note that became a reply (`noteInReply`).
-  const [wasNote, setWasNote] = useState(false)
+  // What the text in the composer is (`writtenAs`), which it stays when the composer's mode changes.
+  const [written, setWritten] = useState<DraftMode | null>(null)
   const resolveHint = useId()
   // The add-on whose accepted draft is in the composer, unsent.
   const [draftFrom, setDraftFrom] = useState<string | null>(null)
@@ -213,12 +213,12 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
         const picked = pickedMode.current
         setDraft(saved.body)
         const mode = picked ?? saved.mode
-        const wasNote = noteInReply(mode, saved.mode, false, saved.body)
+        const written = writtenAs(null, saved.mode, saved.body)
         setChosen(mode)
-        setWasNote(wasNote)
+        setWritten(written)
         askCaret(false)
         known({ mode: saved.mode, body: saved.body })
-        if (picked !== null) keep(draftOf(mode, wasNote, saved.body))
+        if (picked !== null) keep(draftOf(mode, written, saved.body))
       } else {
         known({ mode: 'reply', body: '' })
       }
@@ -312,7 +312,7 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
   function takeDraft(addon: string, body: string) {
     setDraft(body)
     setChosen('reply')
-    setWasNote(false)
+    setWritten('reply')
     setDraftFrom(addon)
     // Accepting saved it as this agent's draft; saving it again, after any save still on its way,
     // makes sure an older text typed before cannot land last.
@@ -337,6 +337,7 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
   const notesClosed = ticket.is_parent && !allCustomers
   const mayWrite: MayWrite = { reply: can('tickets.reply'), note: canWork && !notesClosed }
   const canReply = replyPossible(ticket, mayWrite)
+  const mode = composerMode(ticket, chosen, mayWrite, written)
   const writable = mayWrite.note || canReply
   const cannotResolve = whyNotResolve(ticket, canWork, mayWrite)
   const resolveHintShown = cannotResolve !== null && (canWork || writable)
@@ -347,10 +348,8 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
     const mode = composerMode(ticket, picked, mayWrite)
     pickedMode.current = mode
     setChosen(picked)
-    const nowNote = noteInReply(mode, composerMode(ticket, chosen, mayWrite), wasNote, draft)
-    setWasNote(nowNote)
     // Until the agent's draft is read the text in the composer is not theirs to save.
-    if (touched.current || draftRead.current) keep(draftOf(mode, nowNote, draft))
+    if (touched.current || draftRead.current) keep(draftOf(mode, written, draft))
   }
 
   /** Opens the composer for the solution the ticket is resolved with, on the text that is in it. */
@@ -397,17 +396,16 @@ export function TicketView({ number, backHref, now, row, onRead, undoings, onUnd
             onDiscarded={() => notice.current?.focus()} onChanged={changed} onSignedOut={onSignedOut} />
         )}
         {writable && (
-          <Composer ticket={ticket} mayWrite={mayWrite} mayResolve={cannotResolve === null} body={draft} chosen={chosen} draftFrom={draftFrom}
-            then={then} wasNote={wasNote} onThen={setThen}
+          <Composer ticket={ticket} mayWrite={mayWrite} mayResolve={cannotResolve === null} body={draft} mode={mode} draftFrom={draftFrom}
+            then={then} wasNote={noteInReply(mode, written)} onThen={setThen}
             caretAsked={caretAsked} saveState={keeper.saveState}
             onBody={(body) => {
               touched.current = true
               setDraft(body)
               if (!body.trim()) setDraftFrom(null)
-              const mode = composerMode(ticket, chosen, mayWrite)
-              const stillNote = noteInReply(mode, mode, wasNote, body)
-              setWasNote(stillNote)
-              keep(draftOf(mode, stillNote, body))
+              const now = writtenAs(written, mode, body)
+              setWritten(now)
+              keep(draftOf(mode, now, body))
             }}
             onChoose={choose}
             onLeave={keeper.flush}

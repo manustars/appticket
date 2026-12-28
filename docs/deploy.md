@@ -267,15 +267,17 @@ by an agent, and with it its deadlines, counted from its opening: when its solut
 one from mail or from the portal, when its first response is, which ends with the first reply an agent
 writes, the one that resolves the ticket included. The solution's stops while the ticket waits, and is
 due again after what was left once the ticket is open; reopening a resolved ticket has it run on,
-without the time spent resolved; and closing, which only a resolved ticket can be, ends a first
-response still owed, as missed if it was past, else as neither met nor missed.
+without the time spent resolved. A solution written as a note, with nobody to reply to, ends a first
+response still owed, as missed if it was past, else as neither met nor missed; and so does closing,
+which only a resolved ticket can be.
 When a ticket's priority changes, its times start again from the change, with those its SLA gives the
 new priority as the SLA reads then; when it moves to another customer they start again under that
 customer's SLA, or it has none from then on. The first response's starts again only while no agent
-has replied. The solution's is stopped while the ticket waits, and on a resolved ticket it starts,
-whole, only once the ticket is reopened or put in Waiting: until then the ticket stays judged as it
-was resolved. A closed ticket that moves with its requester takes the SLA and starts no time. A
-deadline missed before stays on the ticket beside the new one.
+has replied, and not on a ticket resolved with a note. The solution's is stopped while the ticket
+waits, and on a resolved ticket it starts, whole, only once the ticket is reopened or put in
+Waiting: until then the ticket stays judged as it was resolved. A closed ticket that moves with its
+requester takes the SLA and starts no time. A deadline missed before stays on the ticket beside the
+new one.
 Agents see a ticket's nearest deadline on the bench: on its row, by when, how much is left once it is
 at risk, or by how much it was missed; and on the open ticket in a sentence, with the SLA's name and
 the time it gives the ticket's priority, or that the solution time is stopped and why. How late a

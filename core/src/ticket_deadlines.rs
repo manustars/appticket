@@ -96,8 +96,9 @@ enum Outcome {
 /// Starts at `at` those of the deadlines of `kinds` that the ticket has, under the version of an SLA
 /// it holds and with the priority, the origin and the state it has now, as its row says: the
 /// solution's unless it is resolved, stopped while it waits; and, on a ticket from mail or from the
-/// portal, whose requester awaits a reply, the first response's unless an agent replied already; none
-/// of a kind the version gives the priority no time for. The ticket has none of `kinds` that has not
+/// portal, whose requester awaits a reply, the first response's unless an agent replied already, or
+/// resolved it with a note, as there was nobody to reply to, and it is resolved still; none of a
+/// kind the version gives the priority no time for. The ticket has none of `kinds` that has not
 /// ended, and is locked by the caller, or being opened.
 ///
 /// When a due instant cannot be worked out, which a later change of the installation's settings can
@@ -117,10 +118,18 @@ pub(crate) async fn start(
         priority: Priority,
         state: TicketState,
         version: Option<Uuid>,
+        /// Whether it is resolved with a note, written at the instant of the change.
+        solved_in_a_note: bool,
         replied: bool,
     }
     let row: Row = sqlx::query_as(concat!(
         "SELECT t.number, t.origin, t.priority, t.state, t.sla_version_id AS version,
+                t.state = 'resolved' AND EXISTS (
+                    SELECT 1 FROM notes n
+                    WHERE n.ticket_id = t.id AND n.author_id IS NOT NULL
+                      AND n.created_at = (SELECT h.changed_at FROM ticket_history h
+                                          WHERE h.ticket_id = t.id AND h.new_state = 'resolved'
+                                          ORDER BY h.id DESC LIMIT 1)) AS solved_in_a_note,
                 EXISTS (SELECT 1 FROM messages m WHERE m.ticket_id = t.id AND ",
         is_a_reply!("m"),
         ") AS replied
@@ -134,7 +143,7 @@ pub(crate) async fn start(
     };
     let awaits_a_reply = match row.origin {
         TicketOrigin::Mail | TicketOrigin::Portal => {
-            !row.replied && row.state != TicketState::Closed
+            !row.replied && !row.solved_in_a_note && row.state != TicketState::Closed
         }
         TicketOrigin::Agent | TicketOrigin::Addon => false,
     };

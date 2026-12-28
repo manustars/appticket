@@ -666,6 +666,52 @@ async fn a_solution_in_a_note_ends_a_first_response_nobody_can_give(db: PgPool) 
     );
 }
 
+/// Once the solution was written in a note nobody awaits a first response, on a child too: another
+/// priority, or a move, does not start it again, until the ticket is reopened.
+#[sqlx::test]
+async fn a_solution_in_a_note_is_not_followed_by_another_first_response(db: PgPool) {
+    let desk = desk(db).await;
+    make(&desk.admin, "Standard", office_hours()).await;
+    let own = testing::help_desk(&desk.db).await;
+    let parent = opened(&desk, own, None).await;
+    let [alone, child, by_an_addon] = [
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+        desk.ada_writes().await,
+    ];
+    testing::attach(&desk.db, child, parent).await.unwrap();
+    ada_leaves(&desk).await;
+    desk.at("2026-03-02T10:00:00Z");
+    assert_eq!(notes(&desk.admin, alone, "Restarted it.").await.0, CREATED);
+    let resolve = uri(parent, "resolve-children");
+    let body = json!({"body": "Mail works again."});
+    desk.admin
+        .does("POST", &resolve, body, StatusCode::OK)
+        .await;
+    // Resolved with nothing written, as an add-on does and as before the upgrade: still owed.
+    desk.admin.moves_as_before(by_an_addon, "resolved").await;
+    desk.at("2026-03-02T10:30:00Z");
+    for number in [alone, child, by_an_addon] {
+        desk.gives(number, "high").await;
+    }
+    let solved = "Standard 1: solution by 2026-03-05T09:00:00Z met";
+    assert_eq!(desk.stands(alone).await, solved, "another priority");
+    assert_eq!(desk.stands(child).await, solved, "a child");
+    let owed = desk.stands(by_an_addon).await;
+    assert!(
+        owed.contains("first_response by 2026-03-02T11:30:00Z"),
+        "{owed}"
+    );
+    let oakmont = testing::customer(&desk.db, "Oakmont").await;
+    desk.moves_to(alone, oakmont, "remove").await;
+    assert_eq!(desk.stands(alone).await, solved, "a move");
+    desk.at("2026-03-02T10:40:00Z");
+    desk.admin.moves(alone, "open").await;
+    desk.gives(alone, "urgent").await;
+    let again = desk.stands(alone).await;
+    assert!(again.contains("first_response"), "reopened: {again}");
+}
+
 /// A solution sent as a reply is the first response of a ticket that had none, met or missed by its
 /// instant, also on a child whose requester got it on another; every figure counts it so.
 #[sqlx::test]
