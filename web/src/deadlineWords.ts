@@ -8,7 +8,7 @@ import { formattingLocale } from './i18n/locale'
 import type { I18n } from './i18n/translate'
 import { hoursAndMinutes, waitWords } from './queue'
 import { priorityTimesWords, timeWords } from './slaWords'
-import type { Standing } from './StandingTag'
+import type { Standing, StandingLine } from './StandingTag'
 import { agreedDayWords } from './waitingWords'
 
 /**
@@ -205,10 +205,10 @@ export function ticketDeadline(
  */
 export function atRiskLines(
   { tickets, missed }: AtRiskCount, t: I18n['t'],
-): { standing: 'near' | 'past'; words: string }[] {
+): StandingLine[] {
   const near = (tickets ?? 0) - missed
-  const lines = []
-  if (missed > 0) lines.push({ standing: 'past' as const, words: t('bench.box.atRisk.past', { count: missed }) })
-  if (near > 0) lines.push({ standing: 'near' as const, words: t('bench.box.atRisk.near', { count: near }) })
+  const lines: StandingLine[] = []
+  if (missed > 0) lines.push({ standing: 'past', words: t('bench.box.atRisk.past', { count: missed }) })
+  if (near > 0) lines.push({ standing: 'near', words: t('bench.box.atRisk.near', { count: near }) })
   return lines
 }

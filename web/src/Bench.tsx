@@ -7,7 +7,7 @@ import { addonName } from './addon'
 import { Avatar } from './Avatar'
 import { CountBox } from './CountBox'
 import {
-  chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
+  atRiskPressed, chooseOpen, emptyGroupWords, emptyWords, filtersInForce, groupRows, isLongWait, placeOf, rowWhen, step, switchChoices,
   type FilterInForce, type FilterName, type Group, type OpenTicket, type Place,
 } from './queue'
 import { atRiskLines, rowDeadline } from './deadlineWords'
@@ -19,10 +19,10 @@ import { NewTicketPanel, type JustOpened } from './NewTicket'
 import { queueShowing } from './newTicketRules'
 import { PageHeadSlot } from './pageHeadSlot'
 import { PriorityTag } from './PriorityTag'
-import { defaultFilters, go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
+import { go, inboxHref, ticketHref, ticketName, useHash, type TicketFilters } from './route'
 import { Segmented } from './Segmented'
 import { useSession } from './session'
-import { StandingIcon, StandingTag } from './StandingTag'
+import { StandingIcon, StandingTag, type StandingLine } from './StandingTag'
 import { Tag } from './Tag'
 import { TicketFilterBar } from './Tickets'
 import { TicketView } from './TicketView'
@@ -305,10 +305,7 @@ const whoseLabel = { me: 'bench.mine', none: 'bench.unassigned', '': 'bench.ever
  * it again, as `atRiskKnown` says of the tickets at risk, where the inbox's keeps its last number, as
  * the bar's does. The last two boxes say in words how many are past their time or near it.
  *
- * The tickets at risk are counted among all those the agent has access to, so pressing their box asks
- * for exactly those: the filters in force before give way, and so does whose tickets the switch
- * shows. Pressed again, it removes that filter alone, as the filter's pill does. Without an SLA there
- * is no such box, nor before the core says that there is one.
+ * Without an SLA there is no box of the tickets at risk, nor before the core says that there is one.
  */
 function BenchTop({ mine, inbox, atRisk, atRiskKnown, filters, onFilters }: {
   mine: number | null
@@ -324,7 +321,7 @@ function BenchTop({ mine, inbox, atRisk, atRiskKnown, filters, onFilters }: {
   const box = (count: number | null) => ({
     value: count === null ? '…' : formatNumber(count), tone: 'warn' as const, empty: !count,
   })
-  const standings = (lines: { standing: 'near' | 'past'; words: string }[]) => lines.length > 0
+  const standings = (lines: StandingLine[]) => lines.length > 0
     && lines.map(({ standing, words }) => (
       <span key={standing} className="standing"><StandingIcon standing={standing} />{words}</span>
     ))
@@ -341,7 +338,7 @@ function BenchTop({ mine, inbox, atRisk, atRiskKnown, filters, onFilters }: {
           <CountBox label={t('bench.box.atRisk')} {...box(atRiskKnown ? atRisk.tickets : null)}
             tone={atRisk.missed > 0 ? 'danger' : 'warn'}
             line={atRiskKnown && standings(atRiskLines(atRisk, t))} pressed={filters.atRisk}
-            onPress={() => onFilters(filters.atRisk ? { ...filters, atRisk: false } : { ...defaultFilters, atRisk: true })} />
+            onPress={() => onFilters(atRiskPressed(filters))} />
         )}
         {can('inbox.triage') && (
           <CountBox label={t('bench.box.inbox')} {...box(inbox?.waiting ?? null)} href={inboxHref}

@@ -902,8 +902,7 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
-/// Whether the help desk has any SLA. Once it has one it always does: an SLA is never deleted, and the
-/// default is never retired.
+/// Whether the help desk has any SLA, retired ones included.
 pub(crate) async fn any(db: impl PgExecutor<'_>) -> Result<bool> {
     let any = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM slas)");
     Ok(any.fetch_one(db).await?)

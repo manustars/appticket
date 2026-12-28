@@ -19,6 +19,7 @@ use crate::testing;
 const COUNT: &str = "/api/tickets/at-risk-count";
 const ADMIN: &str = "marco@northgate.test";
 const LENA: &str = "lena@northgate.test";
+const OMAR: &str = "omar@northgate.test";
 /// When the tickets are read.
 const NOW: &str = "2026-03-03T12:00:00Z";
 /// Openings with, at that time, a solution missed two hours ago, one at risk and one in time.
@@ -145,7 +146,35 @@ async fn the_tickets_at_risk_are_read_in_full_pages_with_the_other_filters(db: P
     let assignee = json!({"agent_id": admin.get("/api/session").await["id"]});
     desk.puts(&format!("/api/tickets/{}/assignee", at_risk[0]), assignee)
         .await;
+    // Two of them with a topic, one with an asset, and Ada's at her site: each filter also has a
+    // ticket in time to leave out, but the site.
+    let site = crate::sites::create(&desk.db, desk.brightfield, "Head office", "Via dei Tigli 1");
+    let site = site.await.unwrap();
+    let topic = json!({"names": {"en": "Printers", "it": "Stampanti"}});
+    let topic = admin.does("POST", "/api/topics", topic, StatusCode::CREATED);
+    let topic = topic.await["id"].as_str().unwrap().to_owned();
+    let asset = testing::asset(&desk.db, desk.brightfield, "Printer", "PRN-1").await;
+    let in_time = at_risk[0] + 1;
+    for number in [at_risk[0], at_risk[1], in_time] {
+        let uri = format!("/api/tickets/{number}/topic");
+        desk.puts(&uri, json!({"topic_id": topic})).await;
+    }
+    sqlx::query(
+        "INSERT INTO ticket_assets (ticket_id, customer_id, asset_id)
+         SELECT id, customer_id, $2 FROM tickets WHERE number = ANY($1)",
+    )
+    .bind([at_risk[1], in_time])
+    .bind(asset)
+    .execute(&desk.db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE requesters SET site_id = $1")
+        .bind(site)
+        .execute(&desk.db)
+        .await
+        .unwrap();
     let all = [&at_risk[..], &of_oakmont].concat();
+    let unassigned: Vec<i64> = all.iter().copied().filter(|n| *n != at_risk[0]).collect();
     let open: Vec<i64> = all.iter().copied().filter(|n| *n != waits).collect();
     for (filter, expected) in [
         (String::new(), all.clone()),
@@ -155,6 +184,11 @@ async fn the_tickets_at_risk_are_read_in_full_pages_with_the_other_filters(db: P
         ("&state=resolved".into(), vec![]),
         ("&state=closed,resolved".into(), vec![]),
         ("&assignee=me".into(), vec![at_risk[0]]),
+        ("&assignee=none".into(), unassigned),
+        (format!("&topic={topic}"), at_risk[..2].to_vec()),
+        (format!("&topic={topic}&assignee=none"), vec![at_risk[1]]),
+        (format!("&asset={asset}"), vec![at_risk[1]]),
+        (format!("&site={site}"), vec![waits]),
         (format!("&customer={oakmont}"), of_oakmont.clone()),
         (format!("&customer={oakmont}&assignee=me"), vec![]),
         ("&q=oakmont".into(), of_oakmont.clone()),
@@ -205,7 +239,7 @@ async fn a_customer_s_own_threshold_says_which_of_its_tickets_are_at_risk(db: Pg
 }
 
 /// An agent limited to some customers finds and counts their tickets only, also asking for another
-/// customer's.
+/// customer's; one limited to none, no ticket.
 #[sqlx::test]
 async fn a_limited_agent_finds_the_tickets_at_risk_of_their_customers(db: PgPool) {
     let desk = desk_with_its_sla(db).await;
@@ -217,6 +251,8 @@ async fn a_limited_agent_finds_the_tickets_at_risk_of_their_customers(db: PgPool
     desk.finds_at_risk(ADMIN, &[theirs, missed], 1).await;
     desk.finds_at_risk(LENA, &[theirs], 0).await;
     let lena = desk.signed_in(LENA).await;
+    agent_with(&desk.db, OMAR, &[], &CustomerAccess::Only(vec![])).await;
+    desk.finds_at_risk(OMAR, &[], 0).await;
     let of_oakmont = format!("at_risk=true&customer={oakmont}");
     assert_eq!(listed(&lena, &of_oakmont, 200).await, [0; 0]);
 }

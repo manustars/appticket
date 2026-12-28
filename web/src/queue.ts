@@ -241,6 +241,15 @@ export function filtersInForce(filters: TicketFilters): FilterInForce[] {
 }
 
 /**
+ * What the box that counts the tickets at risk asks for when it is pressed. They are counted among all
+ * those the agent has access to, so it asks for exactly those: the filters in force give way, and so
+ * does whose tickets the switch shows. Pressed again, it removes that filter alone, as its pill does.
+ */
+export function atRiskPressed(filters: TicketFilters): TicketFilters {
+  return filters.atRisk ? { ...filters, atRisk: false } : { ...defaultFilters, atRisk: true }
+}
+
+/**
  * What a queue without a ticket says to do next, for each position of the switch: where else to
  * look, or, while a filter other than the state is in force, to remove one, and where the closed
  * tickets are when they are left out, unless the tickets at risk alone are asked for, which no closed
