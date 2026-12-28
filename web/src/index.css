@@ -2260,7 +2260,7 @@ button.compact-select.reason::after { content: ''; flex: none; width: 5px; heigh
   .statistics-paper .card { display: block; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
   .statistics-paper .card > * { margin: 0 0 0.5rem; }
   .statistics-paper :is(h2, h3, .card-head, .card-line, caption) { break-after: avoid; }
-  /* What a list leaves out stays with its last rows. */
+  /* The line that ends a card stays with what it is about: the last rows of a list, a chart, what an SLA says. */
   .statistics-paper .card > .hint { break-before: avoid; }
   .statistics-paper .card h3 { margin: 0; color: var(--text); font-size: 1.0667rem; font-weight: 700; }
   .statistics-paper .table-scroll { overflow: visible; }
