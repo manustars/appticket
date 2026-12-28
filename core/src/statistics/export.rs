@@ -1,6 +1,6 @@
 //! The tickets opened in the period as a CSV file (docs/domain-rules.md, "Statistics"; ADR 0021): one
 //! row for each, under the same rules as the page it comes from. Each time and each outcome is what the
-//! page counts of the ticket.
+//! page counts of the ticket. No file names a ticket's assignee beside its times.
 
 use std::collections::HashMap;
 
@@ -62,8 +62,8 @@ const COLUMNS: [&str; 22] = [
     "priority_changed",
 ];
 
-/// The last column, where there is one: elsewhere it is left out rather than empty, which would read as
-/// no ticket being assigned.
+/// The last column, where there is one: only in a file filtered on an agent. Elsewhere it is left out
+/// rather than empty, which would read as no ticket being assigned.
 const ASSIGNEE: &str = "assignee";
 
 /// The most characters of a customer's name in the name of a file.
@@ -214,8 +214,8 @@ pub struct Making {
     pub hours: Hours,
     /// The language of who reads it.
     pub language: Language,
-    /// Whether it goes to the customer it is filtered on: it then never says the assignee, and leaves empty
-    /// the title of a parent ticket, which requesters never see and can name other customers, and the due
+    /// Whether it goes to the customer it is filtered on: it then names no agent, and leaves empty the
+    /// title of a parent ticket, which requesters never see and can name other customers, and the due
     /// instant of a deadline that has no outcome yet or that another customer's SLA gave.
     pub for_customer: bool,
     /// How long the database may take over the tickets before it gives the query up.
@@ -254,10 +254,11 @@ pub async fn tickets_file(
 ) -> Result<TicketsFile> {
     let (mut tx, span) =
         begin_read(db, reader, asked, filters, CountedFrom::AlwaysKept, now).await?;
-    let with_assignee =
-        span.covered.figures_per_agent.on && reader.sees_others() && !making.for_customer;
-    limit_each_query(&mut tx, making.for_the_database).await?;
     let times_told = span.covered.times_told;
+    // Never beside the times, from which those of each agent could be added up. They are left out only
+    // of a file filtered on an agent, which `begin_read` refuses while figures per agent are off.
+    let with_assignee = !times_told && reader.sees_others() && !making.for_customer;
+    limit_each_query(&mut tx, making.for_the_database).await?;
     // A ticket of the period can be replied to and resolved after it.
     let (hours, counters) = counting_in(&mut tx, making.hours, span.end.max(now)).await?;
     let mut file = File {
@@ -434,6 +435,7 @@ struct File {
     /// empty, and so are the instants of its first response and of its solution, which beside that of
     /// its opening tell how long they took.
     times_told: bool,
+    /// Never together with the times.
     with_assignee: bool,
     csv: csv::Writer<Vec<u8>>,
 }

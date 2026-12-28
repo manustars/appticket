@@ -8386,7 +8386,7 @@
         "tags": [
           "statistics"
         ],
-        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nFiltered on an agent, those columns, `first_response_at` and `solution_at` are empty, and the name of the file says so.\nOnly while figures per agent are on, and for an agent who may see those of others, a last column,\n`assignee`, names who each ticket is assigned to; never in the file of a report for the customer,\nwhich also leaves out the due instant of a deadline with no outcome yet, or that another customer's\nSLA gave, and the title of a parent ticket.\nIn a cell of text an apostrophe stands before each sign that a spreadsheet would start a formula at.\nOnly tickets of customers within the agent's customer access are in it: a filter on another customer\nfinds none, as one on a customer that does not exist.",
+        "summary": "The tickets opened in the period as a CSV file to go on with in a spreadsheet, one row for each by\nnumber: separated by semicolons, in UTF-8 with a byte order mark, its columns named in the first row.\nA ticket's times are in hours and counted as on the Times tab, in the hours asked for; those of its\ndeadlines are of the last of each kind that did not end as neither met nor missed, or else the last;\nof one from before the ticket moved to another customer the time the SLA gave is left out.\nFiltered on an agent, those columns, `first_response_at` and `solution_at` are empty, and the name of the file says so.\nOnly then, and for an agent who may see the figures of others, a last column, `assignee`, names who\neach ticket is assigned to: no file has it beside the times.\nThe file of a report for the customer leaves out the due instant of a deadline with no outcome yet, or\nthat another customer's SLA gave, and the title of a parent ticket.\nIn a cell of text an apostrophe stands before each sign that a spreadsheet would start a formula at.\nOnly tickets of customers within the agent's customer access are in it: a filter on another customer\nfinds none, as one on a customer that does not exist.",
         "operationId": "statistics_export",
         "parameters": [
           {
@@ -8513,7 +8513,7 @@
           {
             "name": "for_customer",
             "in": "query",
-            "description": "`true` for the file of the report that goes to the customer filtered on: it has no `assignee`,\nwhatever is turned on and whoever asks, and leaves empty the title of a parent ticket and the due\ninstant of a deadline that has no outcome yet, or that another customer's SLA gave. It needs a\nfilter on a customer, and takes none on an agent.",
+            "description": "`true` for the file of the report that goes to the customer filtered on: it leaves empty the title\nof a parent ticket and the due instant of a deadline that has no outcome yet, or that another\ncustomer's SLA gave. It needs a filter on a customer, and takes none on an agent.",
             "required": false,
             "schema": {
               "type": "boolean"

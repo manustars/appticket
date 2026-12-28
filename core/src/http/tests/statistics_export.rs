@@ -28,7 +28,7 @@ use crate::testing;
 pub(super) const EXPORT: &str = "/api/statistics/export";
 const CREATED: StatusCode = StatusCode::CREATED;
 const MARCH: &str = "from=2026-03-01&to=2026-03-31";
-const COLUMNS: &str = "number;title;opened_at;customer;topic;priority;origin;asset;state;\
+pub(super) const COLUMNS: &str = "number;title;opened_at;customer;topic;priority;origin;asset;state;\
                        first_response_at;first_response_hours;first_response_sla_hours;\
                        first_response_outcome;solution_at;solution_hours;\
                        solution_hours_without_waiting;solution_sla_hours;solution_due_at;\
@@ -602,7 +602,8 @@ async fn a_cell_that_would_be_a_formula_is_text(db: PgPool) {
         let uri = format!("/api/tickets/{number}/assignee");
         desk.puts(&uri, json!({"agent_id": agent})).await;
     }
-    let file = File::of(&admin, MARCH).await;
+    // The one file that says the assignee.
+    let file = File::of(&admin, &format!("{MARCH}&agent={agent}")).await;
     assert_eq!(
         file.column("title"),
         [

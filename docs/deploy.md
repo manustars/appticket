@@ -417,11 +417,11 @@ assigned to them, and the whole page can be filtered on them. With the permissio
 every agent, on the customers of one's customer access. The table of the Team tab counts tickets
 and tells no time, in the order of the agents' names, never ranked. The page filtered on an agent
 counts the tickets assigned to them, on every tab, and tells no times and no deadlines, neither on paper
-nor in its CSV file, to anyone. The CSV file of the tickets that
-the statistics export names who each is assigned to only while they are on, and only to who has the
-permission; for anyone else it has no such column. Made without the filter on an agent, that file has the
-assignee beside each ticket's times and deadlines, from which times per agent can be worked out: weigh it
-before giving the permission.
+nor in its CSV file, to anyone. No CSV file of the tickets has a ticket's assignee beside its times and
+deadlines. Made without the filter on an agent, it has the times and no column for the assignee, whoever
+makes it and whether figures per agent are on or off. Filtered on an agent, it has no times, and a last
+column, `assignee`, only for who has the permission. Each ticket still shows its assignee and its times to
+every agent who can read it.
 
 That file has a row for each ticket opened in the period, for the filters of the page, with what became
 of the ticket since:
@@ -437,8 +437,9 @@ of the ticket since:
 - A ticket opened before the help desk kept changes of state has no times, and says whether it was
   reopened, or its priority changed, only where that is known. The replies of a resolved ticket are
   those until its solution.
-- Of the page filtered on an agent it has the same columns, with those of times and deadlines,
-  `first_response_at` and `solution_at` empty; its name then ends in `_without-times-and-deadlines`.
+- Of the page filtered on an agent it has the same columns, besides the assignee's, with those of times
+  and deadlines, `first_response_at` and `solution_at` empty; its name then ends in
+  `_without-times-and-deadlines`.
 - An apostrophe stands before each `=`, `+`, `-` or `@` that would start a cell in a title or a name,
   so that a spreadsheet reads a text and not a formula.
 
@@ -467,7 +468,7 @@ turned on. It is not made while the page is filtered on an agent. The titles of 
 in it as agents wrote them, except those of parent tickets, so a title is no place for what the customer
 should not read. With its headers and footers on, the browser's print dialog also adds the address of the
 page, which is the help desk's: switch them off there.
-The CSV file is the one above without the assignee, and is named after the customer, as in
+The CSV file has the columns of the one above, and is named after the customer, as in
 `tickets_2026-03-01_2026-03-31_for-Brightfield.csv`. It does not tell when a deadline is due that is still
 to come, or that was set by the SLA of a customer the ticket was moved from.
 
