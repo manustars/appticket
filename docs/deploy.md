@@ -429,9 +429,10 @@ seconds for its turn, and one that takes over 20 seconds is given up. The SLA ca
 
 The PDF of the statistics is made by the browser, from its print dialog: every tab for the period and the
 filters of the page, with what the agent who makes it sees there, the figures per agent included, and with
-nothing kept by the core. It holds the names of requesters and the titles of tickets too, so it is worth a
-look before it is handed to someone outside the help desk. The browser's own print command prints only the
-tab on the page, and says so.
+nothing kept by the core. Of a long list it has the first ten rows, as the page does, with how many there
+are; the tickets opened in the period are all in the CSV file. It holds the names of requesters and the
+titles of tickets too, so it is worth a look before it is handed to someone outside the help desk. The
+browser's own print command prints only the tab on the page, and says so.
 
 What is meant for a customer is the report for the customer, which the page offers while it is filtered on
 one, as a PDF and as a CSV file. It has that customer's volumes, times, shares and missed deadlines, with its

@@ -821,6 +821,12 @@ Decided in [ADR 0021](adr/0021-figures-per-agent-are-off-until-the-help-desk-tur
   period alone.
 - Agents are never ranked: no figure orders them from best to worst. They are in the order of their
   names.
+- On paper a list that the page cuts at its first ten rows has those ten, in the page's order and whatever
+  rows are open on the page, and says of how many: of every one there is, also where the core lists only
+  the first of them. Under a list of tickets, or of their deadlines, it also says that the tickets opened
+  in the period are all in the CSV export: the list can have older ones, which are not. A list of ten or
+  fewer says nothing. The table that stands beside a chart has every row. The report for a customer goes
+  by the same rule, and names its own CSV file.
 - An export is made by the core, one row per ticket, under the same rules as the page it comes
   from: the customers of the agent's customer access, and the assignee only for an agent who may
   see the figures of other agents while figures per agent are on.

@@ -1,5 +1,6 @@
-// On paper a page has no controls to press, so its pieces show at once what those would: the statistics
-// (StatisticsPaper.tsx) are drawn there by the same pieces as on the screen, which ask here where they are.
+// On paper a page has no controls to press, so its pieces show at once what those would, or say what is left
+// out: the statistics (StatisticsPaper.tsx) are drawn there by the same pieces as on the screen, which ask here
+// where they are.
 import { createContext, useContext } from 'react'
 
 export const OnPaper = createContext(false)

@@ -41,7 +41,7 @@ function TicketLink({ number, title }: { number: number; title: string }) {
 /** The open tickets with a deadline that has not ended, whatever the period, the nearest first. */
 export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
   const { t, formatNumber } = useI18n()
-  const { shown, more } = useFirstRows(now.tickets, 'statistics.sla.allNow')
+  const { shown, more } = useFirstRows(now.tickets, 'statistics.sla.allNow', { of: now.of, ofTickets: true })
   const listed = now.tickets.length
   const onPaper = useOnPaper()
   return (
@@ -61,8 +61,8 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
         </ul>
       )}
       {more}
-      {now.of > listed && (
-        <p className="hint">{t(onPaper ? 'statistics.paper.nowCut' : 'statistics.sla.nowCut', { listed: formatNumber(listed), of: formatNumber(now.of) })}</p>
+      {!onPaper && now.of > listed && (
+        <p className="hint">{t('statistics.sla.nowCut', { listed: formatNumber(listed), of: formatNumber(now.of) })}</p>
       )}
     </Card>
   )
@@ -72,7 +72,7 @@ export function OpenByDeadline({ now }: { now: StatisticsSla['now'] }) {
 export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_deadlines']; of: number }) {
   const i18n = useI18n()
   const { t, formatNumber } = i18n
-  const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', 'statistics.firstRowsFeminine')
+  const { shown, more } = useFirstRows(missed, 'statistics.sla.allMissed', { first: 'statistics.firstRowsFeminine', of, ofTickets: true })
   const listed = missed.length
   const onPaper = useOnPaper()
   const forCustomer = useCustomerReport() !== null
@@ -114,8 +114,8 @@ export function MissedDeadlines({ missed, of }: { missed: StatisticsSla['missed_
         </table>
       </div>
       {more}
-      {of > listed && (
-        <p className="hint">{t(onPaper ? 'statistics.paper.missedCut' : 'statistics.sla.missedCut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
+      {!onPaper && of > listed && (
+        <p className="hint">{t('statistics.sla.missedCut', { listed: formatNumber(listed), of: formatNumber(of) })}</p>
       )}
     </Card>
   )

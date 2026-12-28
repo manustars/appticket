@@ -2254,12 +2254,14 @@ button.compact-select.reason::after { content: ''; flex: none; width: 5px; heigh
   /* A box at the very edge would lose its border to the margin. */
   .statistics-paper .count-boxes { gap: 0.5rem; padding-inline: 1px; }
   .statistics-paper .notice { margin-bottom: 0.6rem; padding: 0.5rem 0.8rem; }
-  .statistics-paper :is(.count-box, .notice, .chart-card, tr, li) { break-inside: avoid; }
+  .statistics-paper :is(.count-box, .notice, .chart-card, .card-line, tr, li) { break-inside: avoid; }
   .statistics-paper .count-box { box-shadow: none; background: none; }
   /* A card is no box, which would be left open where a page ends, but its heading and what it holds. */
   .statistics-paper .card { display: block; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
   .statistics-paper .card > * { margin: 0 0 0.5rem; }
   .statistics-paper :is(h2, h3, .card-head, .card-line, caption) { break-after: avoid; }
+  /* What a list leaves out stays with its last rows. */
+  .statistics-paper .card > .hint { break-before: avoid; }
   .statistics-paper .card h3 { margin: 0; color: var(--text); font-size: 1.0667rem; font-weight: 700; }
   .statistics-paper .table-scroll { overflow: visible; }
   .statistics-paper table { font-size: 0.8667rem; }
