@@ -126,8 +126,8 @@ pub enum StateChangedBy {
     Message { message_id: Uuid },
     /// An add-on, by name, that resolved a ticket it opened.
     Addon { addon: String },
-    /// The core itself, with no one asking: the ticket waited for an intervention agreed for a date,
-    /// and returned to Open on that day.
+    /// The product itself, with nobody asking: the ticket waited for an intervention agreed for a
+    /// date, and returned to Open on that day.
     Product,
     /// A kind this version of the SDK does not know; newer cores may send more kinds.
     #[serde(other)]

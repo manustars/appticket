@@ -903,7 +903,7 @@
     "other": "Dismettere lo SLA {name}? Non si potrà più scegliere per nessun cliente, e non si può riattivare. {count} clienti lo hanno e lo conservano, anche per i nuovi ticket, finché nella pagina di ciascun cliente non viene scelto altro. Anche un cliente dismesso che lo ha lo conserva."
   },
   "slas.retired": "{name} è dismesso.",
-  "slas.hint": "Gli SLA si dismettono, non si cancellano: uno SLA dismesso resta ai clienti e ai ticket che lo hanno. Il predefinito si dismette solo dopo averne reso predefinito un altro. Un nuovo predefinito vale per i ticket che i clienti con lo SLA predefinito ricevono da ora in poi, e da subito per il tempo limite della posta in arrivo, anche sui messaggi già in attesa. I clienti dismessi non sono contati.",
+  "slas.hint": "Gli SLA si dismettono, non si cancellano: uno SLA dismesso resta ai clienti e ai ticket che lo hanno. Il predefinito si dismette solo dopo averne reso predefinito un altro. Un nuovo predefinito vale per i ticket che i clienti con lo SLA predefinito ricevono da ora in poi, e da subito per il tempo limite della posta in arrivo, anche sui messaggi già in attesa, e per quando tornano aperti i ticket senza SLA che aspettano una data concordata. I clienti dismessi non sono contati.",
   "slas.values": "Valori standard",
   "slas.valuesHint": "Valgono per ogni cliente senza valori propri, che si impostano nella pagina del cliente. Una nuova soglia di rischio vale subito, anche per i ticket aperti e per la posta in arrivo.",
   "slas.valuesSaved": "Valori standard cambiati.",
@@ -911,7 +911,7 @@
   "slas.country": "Paese delle festività nazionali",
   "slas.timeZone": "Fuso orario",
   "slas.timeZoneHint": "Il suo nome nel database IANA dei fusi orari, lettera per lettera, per esempio Europe/Rome.",
-  "slas.countryAndTimeZoneHint": "Il prodotto calcola le festività nazionali del paese, e ogni SLA dice se sono giorni di chiusura. Gli orari degli SLA sono quelli del fuso orario. Cambiare l'uno o l'altro lascia ai ticket aperti le scadenze che hanno, ma cambia subito quanto tempo resta, quindi se sono a rischio, e il tempo limite della posta in arrivo, anche sui messaggi già in attesa. Cambiare il fuso orario cambia subito anche i giorni delle statistiche, passati compresi.",
+  "slas.countryAndTimeZoneHint": "Il prodotto calcola le festività nazionali del paese, e ogni SLA dice se sono giorni di chiusura. Gli orari degli SLA sono quelli del fuso orario. Cambiare l'uno o l'altro lascia ai ticket aperti le scadenze che hanno, ma cambia subito quanto tempo resta, quindi se sono a rischio, e il tempo limite della posta in arrivo, anche sui messaggi già in attesa, e quando tornano aperti i ticket che aspettano una data concordata. Cambiare il fuso orario cambia subito anche i giorni delle statistiche, passati compresi.",
   "slas.countryAndTimeZoneSaved": "Paese e fuso orario cambiati.",
   "slas.new": "Nuovo SLA",
   "slas.first": "Crea il primo SLA",

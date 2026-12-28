@@ -104,11 +104,11 @@ pub(crate) async fn record(
         NewValue::State(new) => new.waiting(),
         NewValue::Priority(_) | NewValue::Customer(_) => None,
     };
-    let (agent, message, addon) = match by {
-        Changer::Agent(id) => (Some(id), None, None),
-        Changer::Message(id) => (None, Some(id), None),
-        Changer::Addon(id) => (None, None, Some(id)),
-        Changer::Product => (None, None, None),
+    let (agent, message, addon, product) = match by {
+        Changer::Agent(id) => (Some(id), None, None, false),
+        Changer::Message(id) => (None, Some(id), None, false),
+        Changer::Addon(id) => (None, None, Some(id), false),
+        Changer::Product => (None, None, None, true),
     };
     sqlx::query_as(concat!(
         "INSERT INTO ticket_history (ticket_id, changed_at, old_state, new_state,
@@ -146,7 +146,7 @@ pub(crate) async fn record(
     .bind(addon)
     .bind(waiting.map(Waiting::reason))
     .bind(waiting.and_then(Waiting::agreed_date))
-    .bind(matches!(by, Changer::Product))
+    .bind(product)
     .fetch_all(&mut **tx)
     .await
 }
