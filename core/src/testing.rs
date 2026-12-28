@@ -304,6 +304,12 @@ pub async fn assign(db: &PgPool, number: i64, agent: Option<Uuid>) -> crate::err
     crate::tickets::assign(db, &Clock::system(), number, assigning).await
 }
 
+/// Deactivates the agent as `hd agent deactivate` does, which no agent makes; how many tickets lost them.
+pub async fn deactivate(db: &PgPool, agent: Uuid) -> crate::error::Result<u64> {
+    let cli = crate::roles::Grant::command_line();
+    crate::agents::deactivate(db, &Clock::system(), &cli, None, agent).await
+}
+
 /// Lets a test change a ticket's state, priority, customer or assignee in the database itself, past the
 /// core and so without its history, which the database otherwise refuses (migrations 0076 and 0089).
 pub async fn let_tickets_change_past_the_core(db: &PgPool) {

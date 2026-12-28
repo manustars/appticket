@@ -375,7 +375,6 @@ mod tests {
 
     #[sqlx::test]
     async fn a_deactivated_agent_in_the_group_is_refused_and_not_recreated(db: PgPool) {
-        let cli = Grant::command_line();
         agent(&db, "lena.marsh@example.com", "Lena").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
         let rhea = agent(&db, "rhea.dunn@example.com", "Rhea").await;
@@ -384,12 +383,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
-            .await
-            .unwrap();
-        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, rhea)
-            .await
-            .unwrap();
+        crate::testing::deactivate(&db, piet).await.unwrap();
+        crate::testing::deactivate(&db, rhea).await.unwrap();
 
         for refused in [
             member("sub-piet", "piet.oak@example.com", true, "Piet Oak"),
@@ -645,7 +640,6 @@ mod tests {
 
     #[sqlx::test]
     async fn a_deactivated_agent_is_refused_and_stays_deactivated(db: PgPool) {
-        let cli = Grant::command_line();
         agent(&db, "lena.marsh@example.com", "Lena").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
         let rhea = agent(&db, "rhea.dunn@example.com", "Rhea").await;
@@ -654,12 +648,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
-            .await
-            .unwrap();
-        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, rhea)
-            .await
-            .unwrap();
+        crate::testing::deactivate(&db, piet).await.unwrap();
+        crate::testing::deactivate(&db, rhea).await.unwrap();
 
         // Not linked yet: found by e-mail, and not linked.
         let piet_at_provider = identity("sub-piet", "piet.oak@example.com", true, "Piet Oak");
@@ -734,12 +724,9 @@ mod tests {
     /// The database keeps a deactivated agent from being linked or signed in, whatever the code.
     #[sqlx::test]
     async fn the_database_links_and_opens_sessions_for_active_agents_only(db: PgPool) {
-        let cli = Grant::command_line();
         agent(&db, "lena.marsh@example.com", "Lena").await;
         let piet = agent(&db, "piet.oak@example.com", "Piet").await;
-        crate::agents::deactivate(&db, &crate::clock::Clock::system(), &cli, None, piet)
-            .await
-            .unwrap();
+        crate::testing::deactivate(&db, piet).await.unwrap();
         let link = sqlx::query(
             "INSERT INTO agent_identities (issuer, subject, agent_id) VALUES ($1, 'sub-piet', $2)",
         )

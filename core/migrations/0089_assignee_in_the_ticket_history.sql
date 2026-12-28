@@ -39,13 +39,12 @@ ALTER TABLE ticket_history
     ADD CONSTRAINT ticket_history_why_a_ticket_lost_its_assignee CHECK (
         unassigned_because IS NULL OR (old_assignee_id IS NOT NULL AND new_assignee_id IS NULL)
     ),
-    -- One maker, but for an agent deactivated or given another customer access by no agent, as from
-    -- the command line: then the tickets they lose name none.
+    -- One maker, but for an agent deactivated from the command line, which no agent does: then the
+    -- tickets they lose name none.
     ADD CONSTRAINT ticket_history_one_maker CHECK (
         num_nonnulls(agent_id, message_id, addon_id) = 1
         OR (num_nonnulls(agent_id, message_id, addon_id) = 0
-            AND coalesce(unassigned_because IN ('agent_deactivated', 'customer_access_changed'),
-                         false))
+            AND unassigned_because IS NOT DISTINCT FROM 'agent_deactivated')
     );
 
 -- As migration 0078 made it, and now also refuses a change of the assignee that is not the last one of
@@ -100,8 +99,9 @@ CREATE TRIGGER tickets_changes_are_in_their_history
           OR OLD.assignee_id IS DISTINCT FROM NEW.assignee_id)
     EXECUTE FUNCTION tickets_changes_are_in_their_history();
 
--- A ticket is opened with no assignee, as its history can refer to it only once it is there: one opened
--- for somebody is assigned to them after, in the same transaction, which the history then says.
+-- Nothing opens a ticket with an assignee, and its history could not say so before the ticket is there.
+-- The rule for whoever adds such an opening: open the ticket with none and assign it after, in the same
+-- transaction, which its history then says.
 CREATE FUNCTION tickets_are_opened_unassigned() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'a ticket is opened with no assignee, and assigned after, for its history to say it'

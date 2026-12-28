@@ -14,7 +14,7 @@ use crate::customer_access::{
 };
 use crate::error::{Error, Result, rule};
 use crate::roles::{self, Grant, Permission};
-use crate::ticket_history::{NewAssignee, UnassignedBecause};
+use crate::ticket_history::NewAssignee;
 
 /// The shortest password an agent may choose; generated ones are longer.
 pub const MIN_PASSWORD_CHARS: usize = 12;
@@ -425,8 +425,8 @@ pub async fn set_customer_access(
             .bind(&wanted)
             .execute(&mut *tx)
             .await?;
-            let because = UnassignedBecause::CustomerAccessChanged;
-            unassign(&mut tx, clock, agent, &wanted, because, Some(actor)).await?
+            let lost = NewAssignee::CustomerAccessChanged { by: actor };
+            unassign(&mut tx, clock, agent, &wanted, lost).await?
         }
     };
     tx.commit().await?;
@@ -434,15 +434,14 @@ pub async fn set_customer_access(
 }
 
 /// Takes the agent off the tickets assigned to them that are not closed, but those of the
-/// customers in `keep`: every one of them when `keep` is empty. Their history says why and who, if an
-/// agent, made the change that did it, locked by the caller as `agent` is. Returns how many.
+/// customers in `keep`: every one of them when `keep` is empty. Their history says it as
+/// `lost`, whose maker the caller locked as it did `agent`. Returns how many.
 async fn unassign(
     tx: &mut Transaction<'_, Postgres>,
     clock: &Clock,
     agent: Uuid,
     keep: &[Uuid],
-    because: UnassignedBecause,
-    actor: Option<Uuid>,
+    lost: NewAssignee,
 ) -> Result<u64> {
     // By number, as linking an asset into another by hand takes the ones it changes.
     let tickets: Vec<Uuid> = sqlx::query_scalar(
@@ -455,8 +454,7 @@ async fn unassign(
     .bind(keep)
     .fetch_all(&mut **tx)
     .await?;
-    let to = NewAssignee::Lost(because);
-    crate::ticket_history::record_assignee(tx, &tickets, to, actor, clock.now()).await?;
+    crate::ticket_history::record_assignee(tx, &tickets, lost, clock.now()).await?;
     Ok(
         sqlx::query("UPDATE tickets SET assignee_id = NULL, updated_at = now() WHERE id = ANY($1)")
             .bind(&tickets)
@@ -640,8 +638,8 @@ pub async fn deactivate(
         .bind(agent)
         .execute(&mut *tx)
         .await?;
-    let because = UnassignedBecause::AgentDeactivated;
-    let unassigned = unassign(&mut tx, clock, agent, &[], because, actor).await?;
+    let lost = NewAssignee::AgentDeactivated { by: actor };
+    let unassigned = unassign(&mut tx, clock, agent, &[], lost).await?;
     an_administrator_remains(&mut tx).await?;
     tx.commit().await?;
     Ok(unassigned)
@@ -820,7 +818,7 @@ mod tests {
             Err(Error::Rule(_))
         ));
         assert!(matches!(
-            deactivate(&db, &Clock::system(), &cli, None, ada).await,
+            testing::deactivate(&db, ada).await,
             Err(Error::Rule(_))
         ));
 
@@ -829,9 +827,7 @@ mod tests {
             .await
             .unwrap()
             .id;
-        deactivate(&db, &Clock::system(), &cli, None, bo)
-            .await
-            .unwrap();
+        testing::deactivate(&db, bo).await.unwrap();
         // A deactivated Administrator does not count.
         assert!(matches!(
             set_role(&db, &cli, ada, agent).await,
@@ -925,12 +921,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            deactivate(&db, &Clock::system(), &cli, None, bo)
-                .await
-                .unwrap(),
-            1
-        );
+        assert_eq!(testing::deactivate(&db, bo).await.unwrap(), 1);
         assert!(!auth::tests::works(&db, &token).await);
         assert!(
             auth::sign_in(&db, "bo@helpdesk.test", "bo's password", auth::tests::now())

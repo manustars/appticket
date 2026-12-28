@@ -13,7 +13,7 @@ use super::{ADA, Client, addon, agent_with, crossed, ticket_id};
 use crate::addons::TICKETS_READ;
 use crate::clock::Clock;
 use crate::customer_access::CustomerAccess;
-use crate::roles::{Grant, Permission};
+use crate::roles::Permission;
 use crate::testing;
 
 const DONE: StatusCode = StatusCode::NO_CONTENT;
@@ -61,6 +61,8 @@ async fn every_change_of_assignee_asked_for_is_in_the_history(db: PgPool) {
         }
         ticket
     };
+    let last_changed =
+        async || marco.get(&format!("/api/tickets/{number}")).await["updated_at"].clone();
     let before = ticket().await;
     let (of_marco, of_nora) = (named(&marco, "marco"), named(&nora, "nora"));
     let nobody = Value::Null;
@@ -84,10 +86,11 @@ async fn every_change_of_assignee_asked_for_is_in_the_history(db: PgPool) {
         ),
         (&marco, "marco", None, passed(&of_nora, &nobody)),
     ] {
-        // The second time it changes nothing.
-        for _ in 0..2 {
-            assert_eq!(assigns(who, number, to).await.0, DONE, "{change}");
-        }
+        assert_eq!(assigns(who, number, to).await.0, DONE, "{change}");
+        // The second time it changes nothing, not even when the ticket last changed.
+        let changed = last_changed().await;
+        assert_eq!(assigns(who, number, to).await.0, DONE, "{change}");
+        assert_eq!(last_changed().await, changed, "{change}");
         expected.insert(0, (change, by(who, name)));
     }
     assert_eq!(told(&history(&marco, number).await), expected);
@@ -130,10 +133,7 @@ async fn a_ticket_that_loses_its_assignee_says_why_and_by_whom(db: PgPool) {
 
         let of_agent = format!("/api/admin/agents/{}", agent.agent);
         if name == "omar" {
-            let cli = Grant::command_line();
-            crate::agents::deactivate(&db, &Clock::system(), &cli, None, agent.agent)
-                .await
-                .unwrap();
+            testing::deactivate(&db, agent.agent).await.unwrap();
         } else if name == "nora" {
             let uri = format!("{of_agent}/deactivate");
             marco.does("POST", &uri, json!({}), OK).await;
@@ -321,37 +321,53 @@ async fn the_upgrade_makes_up_no_change_of_assignee(db: PgPool) {
     assert_eq!(told(&history(&marco, number).await), expected);
 }
 
-/// No figure changes with the changes of assignee: with the tickets assigned as before, every tab, the
-/// file, the trial of an SLA and the deadlines are the same after many of them.
+/// No figure counts the changes of assignee, made before a solution and after it: every tab, the file,
+/// the trial of an SLA and the deadlines are the same as with none of them in the history.
 #[sqlx::test]
 async fn the_statistics_do_not_count_changes_of_assignee(db: PgPool) {
     let desk = super::statistics_sla::desk(db).await;
-    let marco = desk.admin().await;
     let agent = async |email: &str| agent_with(&desk.db, email, &[], &CustomerAccess::All).await;
     let (nora, omar) = (
         agent("nora@northgate.test").await,
         agent("omar@northgate.test").await,
     );
+    let passes_around = async |number: i64, instant: &str| {
+        desk.at(instant);
+        let marco = desk.admin().await;
+        for to in [Some(nora.agent), Some(omar.agent), None] {
+            assert_eq!(assigns(&marco, number, to).await.0, DONE);
+        }
+    };
     let mut tickets = Vec::new();
     for changes in [
         &[
-            ("waiting", "2026-03-03T08:30:00Z"),
+            ("waiting", "2026-03-03T08:20:00Z"),
             ("resolved", "2026-03-03T09:00:00Z"),
         ][..],
         &[
-            ("resolved", "2026-03-03T08:30:00Z"),
+            ("resolved", "2026-03-03T08:20:00Z"),
             ("open", "2026-03-03T09:00:00Z"),
         ],
-        &[("waiting", "2026-03-03T09:00:00Z")],
+        &[("waiting", "2026-03-03T08:20:00Z")],
         &[],
     ] {
         let number = desk.opens(desk.brightfield, "2026-03-03T08:00:00Z").await;
-        desk.moves(number, changes).await;
+        passes_around(number, "2026-03-03T08:10:00Z").await;
+        for change in changes {
+            desk.moves(number, &[*change]).await;
+            // Between the first change and the second, and after the second.
+            let later = change
+                .1
+                .replace(":00:00Z", ":30:00Z")
+                .replace(":20:", ":40:");
+            passes_around(number, &later).await;
+        }
         tickets.push(number);
     }
     let day = "from=2026-03-03&to=2026-03-03";
     let figures = async || {
         desk.at("2026-03-03T11:00:00Z");
+        let marco = desk.admin().await;
         let mut read = Vec::new();
         for tab in ["overview", "sla", "times", "customers", "team"] {
             read.push(marco.get(&format!("/api/statistics/{tab}?{day}")).await);
@@ -364,17 +380,16 @@ async fn the_statistics_do_not_count_changes_of_assignee(db: PgPool) {
         for column in ["reopened", "priority_changed", "solution_at", "state"] {
             read.push(json!(file.column(column)));
         }
+        let draft = super::statistics_sla::at_all_hours();
+        read.push(desk.what_if("Standard", &draft).await);
         read
     };
-    let before = figures().await;
-    desk.at("2026-03-03T10:00:00Z");
-    for &number in &tickets {
-        for to in [Some(nora.agent), Some(omar.agent), None] {
-            assert_eq!(assigns(&marco, number, to).await.0, DONE);
-        }
-        assert!(history(&marco, number).await.len() >= 3);
-    }
-    assert_eq!(figures().await, before);
+    let with_them = figures().await;
+    let removed = "ALTER TABLE ticket_history DISABLE TRIGGER ticket_history_never_changed;
+                   DELETE FROM ticket_history
+                   WHERE num_nonnulls(old_assignee_id, new_assignee_id) > 0";
+    sqlx::raw_sql(removed).execute(&desk.db).await.unwrap();
+    assert_eq!(figures().await, with_them);
 }
 
 const HOLD_TICKET: &str = "SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE";
@@ -559,8 +574,10 @@ async fn a_move_waits_for_no_assignee_given_meanwhile(db: PgPool) {
         crate::ticket_history::record_assignee(
             &mut assigning,
             &[ticket],
-            crate::ticket_history::NewAssignee::Asked(Some(omar)),
-            Some(omar),
+            crate::ticket_history::NewAssignee::Asked {
+                to: Some(omar),
+                by: omar,
+            },
             Clock::system().now(),
         )
         .await
@@ -621,8 +638,10 @@ async fn a_requester_s_move_and_the_deactivation_of_an_assignee_given_meanwhile_
         crate::ticket_history::record_assignee(
             &mut assigning,
             &[first_id],
-            crate::ticket_history::NewAssignee::Asked(Some(omar)),
-            Some(omar),
+            crate::ticket_history::NewAssignee::Asked {
+                to: Some(omar),
+                by: omar,
+            },
             Clock::system().now(),
         )
         .await

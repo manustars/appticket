@@ -150,15 +150,7 @@ async fn the_choice_of_assignee_offers_the_agents_with_access_to_the_ticket_s_cu
     let d = desk(&db).await;
     let admin = Client::new(&db).await;
     let dora = agent_with(&db, "dora@northgate.test", &[], &CustomerAccess::All).await;
-    crate::agents::deactivate(
-        &db,
-        &crate::clock::Clock::system(),
-        &crate::roles::Grant::command_line(),
-        None,
-        dora.agent,
-    )
-    .await
-    .unwrap();
+    crate::testing::deactivate(&db, dora.agent).await.unwrap();
     let choice = |number: i64| format!("/api/tickets/{number}/assignable-agents");
 
     for api in [&d.lena, &d.ines, &d.omar, &admin] {
