@@ -231,6 +231,9 @@ mail, and agents resolve every ticket with an internal note, which the requester
 With it and without `HD_SMTP_URL` the help desk counts as sending mail: replies are written, resolve
 tickets, and wait in the outbox until the server is set.
 
+The core makes each CSV file of the statistics in memory, of 32 MB at most and two at a time
+([The CSV file](guide/statistics.md#the-csv-file)): allow for it in the memory you give the core.
+
 When tickets are opened and written on, and the instants of their history, are read from the clock of
 the machine the core runs on, not from the database's: keep it set by the network, as Kubernetes nodes
 and most systems do, on every machine that runs the core, and on the database's, which gives when a
@@ -994,3 +997,6 @@ settings once (it cannot be made private again), or install with credentials: si
 `helm registry login ghcr.io` for the chart, and for the images create a registry Secret and list
 it in `imagePullSecrets`. The same holds here for an image that a release publishes for the first
 time, such as a new add-on's: its package is made public once that release has published it.
+
+A final release also publishes the [documentation site](development.md#the-documentation-site) on the
+fork's GitHub Pages. Where they are not on, that run fails apart and the release is whole.

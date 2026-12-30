@@ -1,6 +1,7 @@
 // Where the documentation is: the site made from the repository's Markdown files (site/), which
-// describes the latest release. The one place in the UI that says so.
-const docs = 'https://manustars.github.io/appticket/'
+// describes the latest release. Its address is given as the UI is built, by HD_DOCS_URL
+// (vite.config.ts), and ends with a slash.
+const docs: string = import.meta.env.HD_DOCS_URL
 
 /** The guide for agents and administrators. */
 export const guideHref = `${docs}guide/`

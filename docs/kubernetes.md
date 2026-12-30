@@ -1201,8 +1201,8 @@ helm upgrade hd oci://ghcr.io/manustars/charts/hd --version <version> -n helpdes
 ```
 
 `<version>` is the version to upgrade to, usually the
-[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, and
-this guide as its tag has it, first.
+[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, what
+changes with it in [Upgrading](upgrading.md), and this guide as its tag has it, first.
 
 The chart of a version runs the images of that version, its `appVersion`: the core
 (`ghcr.io/manustars/hd-core`), the Assistant (`hd-assistant`), the Zabbix add-on (`hd-zabbix`)

@@ -31,8 +31,8 @@ password, this guide, and **Sign out**.
 Two things decide it, and whoever manages roles and agents sets them
 ([Administration](administration.md)):
 
-- your **role** says what you may do beyond reading, such as replying to requesters;
-- your **customer access** says for which customers: all of them, or a list. A customer outside it
+- your role says what you may do beyond reading, such as replying to requesters;
+- your customer access says for which customers: all of them, or a list. A customer outside it
   does not exist for you, in any page or count.
 
 So a button these pages name may be missing for you. Ask whoever manages agents.

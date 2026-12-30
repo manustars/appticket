@@ -490,7 +490,14 @@ npm run build    # fails on a link to a page or a heading that is not there
 CI builds it on every pull request. Each final release publishes it on GitHub Pages
 (`.github/workflows/docs-site.yml`), with the version it describes beside its name. To publish it by
 hand, `gh workflow run docs-site.yml -f version=1.2.3`, or without a version for `main`, which the site
-then says. In a fork, choose "GitHub Actions" first as the source under Settings, Pages.
+then says; the versions before `site/` cannot be published. In another repository, choose "GitHub Actions" first as the source under Settings, Pages.
+
+The site's address is `HD_DOCS_URL`, which the UI is built with too, for its links to the guide. The
+release and publishing workflows take it from the repository's variable of that name
+(`gh variable set HD_DOCS_URL --body https://docs.example.com/`) or, without it, from the repository
+itself: `https://<owner>.github.io/<repository>/`. So a repository moved to another organization needs
+no change, unless its site has a domain of its own. The UI has the address of its own build: installs
+get a new one with the next version.
 
 `npm audit` lists vulnerabilities of packages that only build the site, from files of this
 repository: none of them is in what is published.

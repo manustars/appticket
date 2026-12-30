@@ -1,9 +1,10 @@
 name: Documentation site
 
-# Publishes the documentation site (site/) on GitHub Pages, https://manustars.github.io/appticket/:
-# of a version, whose tag its pages and the site itself are taken from, or of the branch main. The
-# release workflow starts it for each final version; it can be started by hand too, as to publish a
-# version again. CI builds the site on every pull request, and does not publish it.
+# Publishes the documentation site (site/) on GitHub Pages: of a version, whose tag its pages and
+# the site itself are taken from, or of the branch main. The release workflow starts it for each
+# final version; it can be started by hand too, as to publish a version again. CI builds the site on
+# every pull request, and does not publish it. Publishing an older version, as when its release runs
+# again, puts it in place of the newer one: publish that again afterwards.
 #
 # It runs on main, also for a version: GitHub lets only main publish the pages. The repository's
 # Settings, Pages, Source must be "GitHub Actions".
@@ -32,6 +33,10 @@ jobs:
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
       HD_DOCS_VERSION: ${{ inputs.version }}
+      # Where the site is: the repository's variable HD_DOCS_URL or, without it, the address GitHub
+      # Pages gives this repository. The same as in release.yml, which gives it to the UI.
+      HD_DOCS_URL: ${{ vars.HD_DOCS_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+      HD_DOCS_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
         with:
