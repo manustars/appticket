@@ -469,3 +469,28 @@ keeps whether its latest read was its own in a ref, `ownLatest` (`web/src/AssetP
 `web/src/api/schema.d.ts` from the core; run it after changing the API. It runs openapi-typescript
 through `npx` with its own TypeScript 5, because it does not support the TypeScript 7 the UI is
 built with.
+
+## The documentation site
+
+`site/` makes a site of the repository's Markdown files with
+[Starlight](https://starlight.astro.build/). The files stay where they are, readable on GitHub and
+named by the chart, the code and the scripts; `npm run pages` writes the copies Starlight reads, with
+the title it wants and with their links turned into those of the site or, for files it does not have,
+into links to GitHub. `site/settings.mjs` says which files are pages, in which order, and where the
+site is: add a new page there.
+
+```sh
+cd site
+npm ci
+npm run dev      # http://localhost:4321/appticket/; after changing a page, npm run pages
+npm test
+npm run build    # fails on a link to a page or a heading that is not there
+```
+
+CI builds it on every pull request. Each final release publishes it on GitHub Pages
+(`.github/workflows/docs-site.yml`), with the version it describes beside its name. To publish it by
+hand, `gh workflow run docs-site.yml -f version=1.2.3`, or without a version for `main`, which the site
+then says. In a fork, choose "GitHub Actions" first as the source under Settings, Pages.
+
+`npm audit` lists vulnerabilities of packages that only build the site, from files of this
+repository: none of them is in what is published.

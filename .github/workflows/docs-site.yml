@@ -1,0 +1,61 @@
+name: Documentation site
+
+# Publishes the documentation site (site/) on GitHub Pages, https://manustars.github.io/appticket/:
+# of a version, whose tag its pages and the site itself are taken from, or of the branch main. The
+# release workflow starts it for each final version; it can be started by hand too, as to publish a
+# version again. CI builds the site on every pull request, and does not publish it.
+#
+# It runs on main, also for a version: GitHub lets only main publish the pages. The repository's
+# Settings, Pages, Source must be "GitHub Actions".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, such as 1.2.3; empty for main, which the site then says
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One at a time, the last asked for last: one under way is not stopped halfway.
+concurrency:
+  group: docs-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      HD_DOCS_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.version && format('refs/tags/v{0}', inputs.version) || '' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

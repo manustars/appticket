@@ -1,0 +1,3 @@
+# Astro's cache, and the pages scripts/pages.mjs writes from the repository's Markdown files.
+.astro/
+src/content/docs/

@@ -9,6 +9,7 @@ import {
   type ConflictList, type NameListState, type OrderedAddon,
 } from './api/client'
 import { Card } from './Card'
+import { deployHref } from './docs'
 import { useI18n } from './i18n/context'
 import { Problem } from './Problem'
 import { RowProblem } from './RowProblem'
@@ -110,7 +111,12 @@ export function AdminAddons({ onSignedOut }: { onSignedOut: () => void }) {
             </table>
           </div>
         )}
-        <p className="hint">{rich('addons.register', { code: (inner) => <code>{inner}</code> })}</p>
+        <p className="hint">
+          {rich('addons.register', {
+            code: (inner) => <code>{inner}</code>,
+            link: (inner) => <a href={deployHref} target="_blank" rel="noopener noreferrer">{inner}</a>,
+          })}
+        </p>
       </Card>
       <LiveDetailsOrder order={order} action={ordering}
         switchedOff={new Set(addons.data?.filter((a) => !a.enabled).map((a) => a.name))} />

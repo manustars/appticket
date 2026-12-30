@@ -143,13 +143,18 @@ itself, a cluster through CloudNativePG (on Kubernetes), or
 
 ## Documentation
 
+The [documentation site](https://manustars.github.io/appticket/) has these pages as the latest
+release has them, with a search.
+
 | | |
 |---|---|
+| [Guide for agents and administrators](docs/guide/README.md) | The inbox, tickets, customers and assets, SLAs, statistics, administration |
 | [Deploying the help desk](docs/deploy.md) | What a release publishes, the first steps, mail, sessions, the portal, identity providers, the add-ons |
 | [Installing on Kubernetes](docs/kubernetes.md) | The Helm chart: database modes, Secrets, backups, upgrades |
 | [Installing with Compose](docs/compose.md) | A single host: install, HTTPS, backups, upgrades, restore |
 | [A PostgreSQL database of your own](docs/external-database.md) | What the DBA creates, how the core connects, secrets from files |
 | [Importing](docs/importing.md) | Customers, sites, requesters and assets from CSV files |
+| [Upgrading](docs/upgrading.md) | What changes with each version, also for scripts that use the API |
 | [Add-on contract](sdk/README.md) | Registering an add-on, events, the core's API for add-ons, live details |
 | [Local development](docs/development.md) | Running the core, the UI and the add-ons on a development machine, and the tests |
 

@@ -72,6 +72,7 @@ export interface Messages {
   "desk.statistics": { plural: false; placeholders: never; tags: never }
   "desk.admin": { plural: false; placeholders: never; tags: never }
   "desk.account": { plural: false; placeholders: never; tags: never }
+  "desk.guide": { plural: false; placeholders: never; tags: never }
   "desk.signOut": { plural: false; placeholders: never; tags: never }
   "desk.agentMenu": { plural: false; placeholders: "name"; tags: never }
   "find.label": { plural: false; placeholders: never; tags: never }
@@ -1868,7 +1869,7 @@ export interface Messages {
   "addons.order.off": { plural: false; placeholders: never; tags: never }
   "addons.order.up": { plural: false; placeholders: "name"; tags: never }
   "addons.order.down": { plural: false; placeholders: "name"; tags: never }
-  "addons.register": { plural: false; placeholders: never; tags: "code" }
+  "addons.register": { plural: false; placeholders: never; tags: "code" | "link" }
   "mail.hint": { plural: false; placeholders: never; tags: never }
   "mail.loading": { plural: false; placeholders: never; tags: never }
   "mail.reading": { plural: false; placeholders: never; tags: never }
