@@ -203,6 +203,26 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The documentation site (site/), made from the repository's Markdown files: its build fails on a
+  # link to a page or a heading that is not there. docs-site.yml publishes it.
+  site:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   clean:
     runs-on: ubuntu-latest
     steps:

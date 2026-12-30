@@ -48,6 +48,11 @@
 - **Installs** use the Helm chart or Compose, with the database standalone (the default),
   through CloudNativePG (chart only) or external
   ([ADR 0009](docs/adr/0009-two-ways-to-install-three-ways-to-get-the-database.md)).
+- **The guide for agents and administrators** is `docs/guide/`, a page per task: a change of what
+  they see or do updates its page, and what an upgrade changes, also for scripts that use the API,
+  goes in `docs/upgrading.md`; `docs/deploy.md` is for installing and configuring only. The site in
+  `site/` (Starlight) is made from the repository's Markdown files, which stay where they are:
+  `site/settings.mjs` lists its pages.
 - **Local development** runs PostgreSQL and a test mail server (GreenMail) in containers with
   Podman. Agents sign in with e-mail and password managed by the core; OpenID Connect and LDAP
   are planned, with the identity provider authenticating and the product authorizing

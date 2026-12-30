@@ -9,6 +9,8 @@ name: Release
 # hd-compose-1.2.3.tar.gz and its SHA-256 checksum, whose compose.yaml names the images of the
 # version (scripts/package-compose.sh, whose archive CI tests and installs on every pull request).
 #
+# After a final version's release it starts docs-site.yml, which publishes the documentation site.
+#
 # Nothing is published unless the tag agrees with the chart's version in deploy/chart/Chart.yaml:
 # v1.2.3 needs 1.2.3 there, and a pre-release such as v1.2.3-rc.1 needs 1.2.3-rc.1 or 1.2.3
 # (scripts/publish-chart.sh, which CI runs against a throwaway registry on every pull request),
@@ -211,5 +213,20 @@ jobs:
           case "${GITHUB_REF_NAME#v}" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The documentation site then describes the new version; a pre-release leaves it as it is. It is
+  # started on main, which alone may publish the pages, and runs apart: if it fails the release is
+  # whole, and docs-site.yml can be started again by hand.
+  docs-site:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Publish the documentation site of this version
+        run: gh workflow run docs-site.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${GITHUB_REF_NAME#v}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

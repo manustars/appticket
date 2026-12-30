@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { countAssetProblems, type InboxCount } from './api/client'
 import { Avatar } from './Avatar'
+import { guideHref } from './docs'
 import { Find, type FindOpen } from './Find'
 import type { Action } from './findRules'
 import { useI18n } from './i18n/context'
@@ -247,7 +248,7 @@ function AssetsSection({ label, href, current, onSignedOut }: {
 
 /**
  * The agent's own menu, at the end of the bar: its button is their avatar, and it holds who they
- * are, their role, the language, the way to their account and the way out. It is not a list of
+ * are, their role, the language, the way to their account, the guide and the way out. It is not a list of
  * commands (it holds words and a field), so it is what its button shows and hides, and the Tab key
  * goes through it.
  */
@@ -270,6 +271,7 @@ function AgentMenu({ accountCurrent, onLeave }: { accountCurrent: boolean; onLea
           </p>
           <label className="agent-language">{t('language.label')} <LanguageSwitcher /></label>
           <a href={accountHref} aria-current={accountCurrent ? 'page' : undefined} onClick={close}>{t('desk.account')}</a>
+          <a href={guideHref} target="_blank" rel="noopener noreferrer" onClick={close}>{t('desk.guide')}</a>
           <button type="button" onClick={() => { close(); onLeave() }}>{t('desk.signOut')}</button>
         </div>
       )}
