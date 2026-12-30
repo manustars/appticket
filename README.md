@@ -10,7 +10,7 @@ that reads each mail and proposes what to do with it, and connections to Zabbix 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tickets-dark.webp">
   <img src="docs/images/tickets-light.webp" width="100%"
-       alt="The ticket list: ten tickets of three customers, each with its topic, sites, assignee, state and priority, under filters by state, assignee, customer and topic.">
+       alt="The agents' bench: on the left the queue of tickets waiting for the help desk, with their priorities and deadlines; in the middle a ticket about a printer, with the requester's e-mail and the agent's reply; on the right its requester, asset, services and details.">
 </picture>
 
 **Status:** early development, installable. Each
@@ -30,8 +30,19 @@ replies and other automatic messages are kept without reopening a ticket or open
 
 **Tickets carry what the work needs.** A state (open, waiting, resolved, closed), a priority, an
 assignee, one topic from a translated list, internal notes beside the conversation, and links to
-the assets and the services they are about. One failure that affects several customers is a
-parent ticket, with each customer's ticket attached to it.
+the assets and the services they are about. A ticket waits only for a reason and is closed only
+once it is resolved, with its solution written; each keeps the history of who changed what. One
+failure that affects several customers is a parent ticket, with each customer's ticket attached to
+it.
+
+**SLAs with their own working hours.** The help desk defines its SLAs: when it works, which days it
+is closed, and for each priority how soon it replies and how soon it solves. A customer has one of
+them or none. The queue shows which tickets are near a deadline or past it, and the time to solve
+stops while a ticket waits.
+
+**Statistics to work with.** Tickets opened and resolved, times, deadlines met and missed, by
+customer, topic, priority and origin, over any period, exported to CSV or PDF; a report for one
+customer names no agent. Figures per agent are off until the help desk turns them on.
 
 **Customers are more than a name.** Each has its sites, its requesters, its mail domains and the
 names it goes by in other systems. Customers, sites, requesters and assets come in from
@@ -53,12 +64,12 @@ some customers. The UI is in English and Italian, light and dark.
 
 ## A look at it
 
-A ticket: the conversation by e-mail, an internal note, and what the ticket is about on the right.
+The statistics of the last thirty days, compared with the thirty before.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ticket-dark.webp">
-  <img src="docs/images/ticket-light.webp" width="100%"
-       alt="A ticket about a printer: the requester's e-mail, the agent's reply, the requester's answer and an internal note; on the right the customer, requester, state, priority, topic, assignee and the linked asset.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/statistics-dark.webp">
+  <img src="docs/images/statistics-light.webp" width="100%"
+       alt="The statistics: tickets opened and resolved, median times to the first response and to the solution, tickets open and at risk now, and a chart of the tickets opened and resolved each day.">
 </picture>
 
 The inbox: messages whose sender nobody knows wait for an agent.
@@ -66,7 +77,7 @@ The inbox: messages whose sender nobody knows wait for an agent.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.webp">
   <img src="docs/images/inbox-light.webp" width="100%"
-       alt="The inbox with two waiting messages, each with the actions Open ticket, Attach to ticket and Discard.">
+       alt="The inbox with two waiting messages, each with the actions Open a ticket, Attach to a ticket and Discard.">
 </picture>
 
 The portal, as a key requester sees it.
@@ -74,11 +85,10 @@ The portal, as a key requester sees it.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/portal-dark.webp">
   <img src="docs/images/portal-light.webp" width="100%"
-       alt="The requesters' portal: the tickets of the requester's customer, with who opened each, its topic, state and last change.">
+       alt="The requesters' portal: on the left the tickets of the requester's customer, with who opened each, its topic, state and last change; on the right the conversation of the one that is open.">
 </picture>
 
-The screens are those of version 0.13.0, with invented data: version 0.14.0 has a new look, SLAs
-and statistics, which they do not show yet.
+The screens are those of version 0.14.0, with invented data.
 
 ## Add-ons
 
