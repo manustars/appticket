@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "hd-assistant"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "hd-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1358,7 +1358,7 @@ dependencies = [
 
 [[package]]
 name = "hd-meshcentral"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "hd-zabbix"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "axum",
