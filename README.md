@@ -77,12 +77,8 @@ The portal, as a key requester sees it.
        alt="The requesters' portal: the tickets of the requester's customer, with who opened each, its topic, state and last change.">
 </picture>
 
-The screens are those of version 0.13.0, with invented data. The look is being redrawn, and SLAs
-and statistics are being built on what
-[ADR 0019](docs/adr/0019-a-customer-has-an-sla-and-its-timer-starts-again-when-the-priority-changes.md),
-[0020](docs/adr/0020-waiting-needs-a-reason-and-the-core-keeps-each-ticket-s-history.md) and
-[0021](docs/adr/0021-figures-per-agent-are-off-until-the-help-desk-turns-them-on.md) decided: no
-release has them yet.
+The screens are those of version 0.13.0, with invented data: version 0.14.0 has a new look, SLAs
+and statistics, which they do not show yet.
 
 ## Add-ons
 
