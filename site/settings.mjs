@@ -3,12 +3,14 @@
 /** The product's name, provisional. */
 export const name = 'appticket'
 
-/** Where the site is published: GitHub Pages of the repository. */
-export const origin = 'https://manustars.github.io'
-export const base = '/appticket'
+/** Where the site is published, as HD_DOCS_URL says, which the UI is built with too (web/vite.config.ts). */
+const url = new URL(process.env.HD_DOCS_URL || 'https://manustars.github.io/appticket/')
+export const origin = url.origin
+/** The path the site is under, without a slash at its end; empty at the top of a domain. */
+export const base = url.pathname.replace(/\/+$/, '')
 
 /** The repository, which links to files that are not in the site lead to. */
-export const repository = 'https://github.com/manustars/appticket'
+export const repository = process.env.HD_DOCS_REPOSITORY || 'https://github.com/manustars/appticket'
 
 /**
  * The version the site describes, such as 1.2.3, whose tag its files are taken from; without

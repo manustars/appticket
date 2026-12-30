@@ -27,6 +27,11 @@ test('a link to any other file leads to the repository, at the version of the si
   assert.equal(link('../adr/'), 'https://example.com/repository/tree/v1.2.3/docs/adr')
 })
 
+test('a link to no file says which page has it', () => {
+  const isDirectory = () => { throw new Error('ENOENT') }
+  assert.throws(() => convertLink('gone.md', 'docs/guide/inbox.md', { ...site, isDirectory }), /docs\/guide\/inbox\.md links to gone\.md/)
+})
+
 test('an address and an anchor of the same page stay as they are', () => {
   for (const target of ['https://example.com/a.md', 'mailto:a@example.com', '#here']) assert.equal(link(target), target)
 })

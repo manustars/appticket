@@ -34,8 +34,9 @@ works only for an address at one of the customer's mail domains.
 
 ## Replies and notes
 
-- **Reply** goes to the requester by e-mail, at the address they last wrote from on this ticket. On
-  a ticket without a requester it goes to every
+- **Reply** goes to the requester by e-mail, at the address they last wrote from on this ticket. Until
+  they write by e-mail, it is the one they signed in to the portal with to open the ticket; where
+  there is none and they have several, you choose it. On a ticket without a requester it goes to every
   [key requester](../../GLOSSARY.md#organizations-and-people) of the customer.
 - **Internal note** is read by agents only, and is never sent.
 
@@ -56,7 +57,8 @@ the filters and the statistics: it drives nothing.
 A ticket has one assignee at most, and other agents can still write on it. Anyone who works tickets
 takes one for themselves; giving it to someone else needs **Assign tickets to others**. Only an
 agent with access to the ticket's customer can be its assignee. After a change of state or of
-assignee, **Undo** is offered for a few seconds, but not for resolving and closing.
+assignee, **Undo** is offered for a few seconds, but not for what cannot be put back, such as resolving,
+closing or reopening a resolved ticket.
 
 ## Waiting
 
@@ -94,7 +96,7 @@ solution. Add-ons resolve the tickets they opened without a text, and an agent c
 ## Closing
 
 Only a resolved ticket can be closed, and closing is final: no more replies or changes, only internal
-notes. A new message from the requester opens a new ticket that **follows** the closed one, and each
+notes. A new message from the requester opens a new ticket that follows the closed one, and each
 shows the other.
 
 ## Moving a ticket to another customer
@@ -112,7 +114,7 @@ customer. A closed ticket moves only with its requester.
 
 ## One failure, several customers
 
-A failure that affects several customers is tracked on a **parent ticket**, a ticket of the help
+A failure that affects several customers is tracked on a parent ticket, a ticket of the help
 desk's own organization. On each customer's ticket, **Attach to a parent ticket** links it by number.
 From the parent:
 

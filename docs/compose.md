@@ -528,8 +528,8 @@ to list them and how to copy them off the host, which they share a disk with.
 Each version is a directory of its own: the new one is unpacked beside the old, takes its `.env`,
 its secrets and the add-ons' configurations, and finds the same volumes, named after the project.
 The new version, `1.2.4` here, is usually the
-[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, and
-this guide as its tag has it (`https://github.com/manustars/appticket/blob/v1.2.4/docs/compose.md`),
+[latest release](https://github.com/manustars/appticket/releases/latest): read its notes, what
+changes with it in [Upgrading](upgrading.md), and this guide as its tag has it (`https://github.com/manustars/appticket/blob/v1.2.4/docs/compose.md`),
 first. From the directory that holds the old version, `1.2.3` here:
 
 1. Download and check the new version's archive, copy the old version's `.env`, `secrets/` and

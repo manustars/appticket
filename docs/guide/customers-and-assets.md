@@ -36,12 +36,14 @@ A requester belongs to one customer and has one or more e-mail addresses: a mess
 identifies them. Their page also shows their tickets, the assets they hold and when they last signed
 in to the portal.
 
-- A **key requester** speaks for the customer. They receive the announcements, and the replies on
+- A key requester speaks for the customer. They receive the announcements, and the replies on
   tickets without a requester, at the address you choose. In the portal they see every ticket of the
   customer.
 - **Mark as departed**, for someone who left the customer: their history stays, no ticket is opened
-  for them, and their messages wait in the inbox. **Bring back** undoes it. Someone who goes to
-  another customer becomes a new requester there, and can keep their address.
+  for them, and their messages wait in the inbox. The assets they hold lose their holder, and they
+  stop being a key requester. **Bring back** opens tickets for them again, once they have an address
+  of their own; it gives back neither of the two. Someone who goes to another
+  customer becomes a new requester there, and can keep their address.
 - **Merge**, for two requesters of a customer who are one person. It cannot be undone.
 - **Wrong customer** moves a requester who was given to the wrong one, with all their tickets, closed
   ones included. The assets they hold stay with their customer.
@@ -70,15 +72,15 @@ deleted: it stays on its tickets, but no other ticket or service can link it.
 ### The same asset twice
 
 When an add-on would supply an asset the customer seems to have already, by hardware UUID, serial
-number or name, it creates nothing, and the customer's **Assets** tab shows a **link proposal**:
+number or name, it creates nothing, and the customer's **Assets** tab shows a link proposal:
 
 - **Accept** links the add-on to the asset that is there. The add-on then shows its live details, and
   changes nothing of it.
 - **Discard** makes the add-on create an asset of its own the next time.
 
 For two assets that no proposal matched, **Link to another asset…** on the page of the one an add-on
-supplied links it into the other and retires it. Its open tickets, services, other add-ons and, if
-the other has none, its holder pass over. It cannot be undone.
+supplied links it into the other and retires it. Its tickets that are not closed, its services, its other
+add-ons, its open link proposals and, if the other has none, its holder pass over. It cannot be undone.
 
 ### Remote access
 

@@ -19,7 +19,9 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+# The address of the documentation the UI links to; without it, the one of web/vite.config.ts.
+ARG HD_DOCS_URL=
+RUN HD_DOCS_URL="$HD_DOCS_URL" npm run build
 
 # The binaries, for the image's platform (TARGETARCH, set by the builder; the builder's own when
 # it is not). For the other platform, the Rust target and a C cross-compiler, which ring's C and

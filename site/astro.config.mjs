@@ -6,7 +6,7 @@ import { base, groups, name, origin, repository, version } from './settings.mjs'
 
 export default defineConfig({
   site: origin,
-  base,
+  base: base || '/',
   // The pages are shown as they are written: quotes and dashes too.
   markdown: { processor: satteri({ features: { smartPunctuation: false } }) },
   integrations: [

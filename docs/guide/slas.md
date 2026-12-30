@@ -14,11 +14,11 @@ values, Monday to Friday from 08:30 to 18:00, and saves nothing until you do.
 
 An SLA has:
 
-- its **coverage**, the days and hours in which its times count, with different hours on some days if
+- its coverage, the days and hours in which its times count, with different hours on some days if
   needed;
-- its **closed days**: the national holidays of the installation's country, and others you add;
-- its **times by priority**, in minutes, hours or working days. An empty one gives no deadline of that
-  kind. A priority can count **at all hours**, by the clock.
+- its closed days: the national holidays of the installation's country, and others you add;
+- its times by priority, in minutes, hours or working days. An empty one gives no deadline of that
+  kind. A priority can count at all hours, by the clock.
 
 An edit holds for the tickets opened from then on. Those already open keep their deadlines until
 their priority changes or they move to another customer. An edit of the default holds at once for the
@@ -49,8 +49,9 @@ it runs on changes nothing.
 
 Every customer starts on the default SLA, whichever it is at the time. In the tab **SLA** of a
 customer's page, agents who manage customers choose another one, or none, and give the customer its own
-share of deadlines to respect and its own threshold for at risk. A change holds for the tickets opened
-for the customer, or moved to it, from then on.
+share of deadlines to respect and its own threshold for at risk. Another SLA holds for the tickets opened
+for the customer, or moved to it, from then on. The two values hold at once: the threshold for the tickets
+already open too, and the share in the statistics of the past too.
 
 ## A ticket's deadlines
 
@@ -62,9 +63,9 @@ A ticket takes its customer's SLA, as it reads at that moment, when it is opened
 | by an agent, by hand | no | yes |
 | by an add-on | no | no |
 
-- The **first response** ends with the first reply an agent writes, also the one that resolves the
+- The first response ends with the first reply an agent writes, also the one that resolves the
   ticket. Its time never stops.
-- The **solution** ends when the ticket is resolved. Its time stops while the ticket waits, and goes
+- The solution ends when the ticket is resolved. Its time stops while the ticket waits, and goes
   on after with what was left. Reopening a resolved ticket lets it run on, without the time spent
   resolved.
 - A solution written as a note, with nobody to reply to or no mail to reply by, ends a first response
@@ -105,7 +106,8 @@ that deadline. The core's log has a warning with the ticket's number and the dea
 values again, or edit the SLA: the ticket gets that deadline only if its priority changes or it moves
 once more.
 
-A solution deadline already there, in the hours of a coverage, then stays as it was when it should
-start again, with a warning in the log, and a wait that did not stop it is not given back later. One
-that counts at all hours stops and runs on by the clock. While the time left cannot be counted, a
-deadline reads as running until it is due, never as at risk.
+A ticket that starts to wait, or is open again, meanwhile changes state all the same. Where its time is
+in the hours of a coverage, its solution deadline then stays as it was, with a warning in the log, and a
+wait that did not stop it is not given back later; one that counts at all hours stops and runs on by the
+clock. While the time left cannot be counted, a deadline reads as running until it is due, never as at
+risk.

@@ -5,6 +5,7 @@
 target
 web/node_modules
 web/dist
+site
 .env
 .env.*
 *.local

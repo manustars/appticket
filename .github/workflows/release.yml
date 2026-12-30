@@ -23,6 +23,11 @@ permissions:
   contents: read
   packages: write
 
+env:
+  # Where the documentation site is, which the UI links to: the repository's variable HD_DOCS_URL or,
+  # without it, the address GitHub Pages gives this repository. The same as in docs-site.yml.
+  HD_DOCS_URL: ${{ vars.HD_DOCS_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+
 jobs:
   tag-agrees-with-chart:
     runs-on: ubuntu-latest
@@ -79,6 +84,7 @@ jobs:
           context: .
           file: deploy/Dockerfile
           target: core
+          build-args: HD_DOCS_URL=${{ env.HD_DOCS_URL }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.core.outputs.tags }}

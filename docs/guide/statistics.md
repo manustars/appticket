@@ -54,8 +54,8 @@ and `solution_at` empty; its name ends in `_without-times-and-deadlines`; and it
 A file has at most 32 MB, over a hundred thousand tickets with titles of usual length: beyond that,
 choose a shorter period or a filter. Two are made at a time, counting those still being downloaded.
 Another export waits up to 30 seconds for its turn, and is then asked to try again in a minute. A file
-that takes over three minutes to make is given up. A download that takes nothing for 30 seconds, or
-lasts over five minutes, is broken off.
+that takes over three minutes to make, also because the database no longer answers, is given up. A
+download that takes nothing for 30 seconds, or lasts over five minutes, is broken off.
 
 ## The PDF
 

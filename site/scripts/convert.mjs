@@ -29,7 +29,13 @@ export function convertLink(target, file, site) {
   const hash = anchor ? `#${anchor}` : ''
   const page = site.pages.find((each) => each.file === to)
   if (page) return `${site.base}/${page.slug && `${page.slug}/`}${hash}`
-  return `${site.repository}/${site.isDirectory(to) ? 'tree' : 'blob'}/${site.ref}/${to}${hash}`
+  let directory
+  try {
+    directory = site.isDirectory(to)
+  } catch (cause) {
+    throw new Error(`${file} links to ${target}, which is not in the repository`, { cause })
+  }
+  return `${site.repository}/${directory ? 'tree' : 'blob'}/${site.ref}/${to}${hash}`
 }
 
 export function convertPage(text, page, site) {

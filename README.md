@@ -143,8 +143,8 @@ itself, a cluster through CloudNativePG (on Kubernetes), or
 
 ## Documentation
 
-The [documentation site](https://manustars.github.io/appticket/) has these pages as the latest
-release has them, with a search.
+The [documentation site](https://manustars.github.io/appticket/) has these pages, local
+development apart, as the latest release has them, with a search.
 
 | | |
 |---|---|
